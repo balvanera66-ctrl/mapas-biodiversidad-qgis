@@ -178,3 +178,49 @@ def test_metodos_no_sobredeclara(tmp_path):
     assert "1 quedó pendiente de revisión" in m
     assert "con aprobación de los autores, los registros con los criterios: sin_coordenadas (1 registro)" in m
     assert "sin aprobación registrada: en_mar (2 registros)" in m
+
+
+FRASE_ALT = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin "
+             "mapas-biodiversidad-qgis; las decisiones de los autores constan en la bitácora del proyecto.")
+
+
+def test_bitacora_corrupta(tmp_path):
+    p = _limpio(tmp_path)
+    (p / "bitacora.md").write_bytes(b"\xff\xfe\x80\x81")
+    r = revisar_proyecto(p)
+    assert any(x["gravedad"] == "ALTA" and "bitacora.md" in x["detalle"] for x in r)
+    assert any("sin_coordenadas" in x["detalle"] for x in r)  # motivo tratado como no aprobado
+    assert "sin aprobación registrada: sin_coordenadas" in redactar_metodos(p)
+
+
+def test_forma_incorrecta_dentro_de_archivos(tmp_path):
+    casos = [
+        ("02_depuracion/exclusiones.json", {"motivos": "en_mar"}),
+        ("02_depuracion/exclusiones.json", {"motivos": [["x"]]}),
+        ("05_mapas/mapa.json", {"qgz": "05_mapas/mapa.qgz", "png": "05_mapas/mapa.png",
+                                "pdf": "05_mapas/mapa.pdf", "faltantes": 5}),
+        ("05_mapas/mapa.json", {"qgz": "05_mapas/mapa.qgz", "png": "05_mapas/mapa.png",
+                                "pdf": "05_mapas/mapa.pdf", "faltantes": [], "siluetas": [["x"]]}),
+    ]
+    for i, (rel, datos) in enumerate(casos):
+        p = _limpio(tmp_path / str(i))
+        _json(p / rel, datos)
+        r = revisar_proyecto(p)
+        assert any(x["gravedad"] == "ALTA" and "formato inesperado" in x["detalle"] for x in r), (i, r)
+        redactar_metodos(p)
+    p = _limpio(tmp_path / "esp")
+    (p / "proyecto.yaml").write_text("especies: [[a], b]\n", encoding="utf-8")
+    assert any(x["gravedad"] == "ALTA" and "formato inesperado" in x["detalle"] for x in revisar_proyecto(p))
+
+
+def test_frase_ia_segun_pendientes(tmp_path):
+    p = _limpio(tmp_path)
+    assert IA in redactar_metodos(p) and FRASE_ALT not in redactar_metodos(p)
+    pd.DataFrame([{"nombre_original": "B b", "estado": "REVISAR"}]).to_csv(
+        p / "01_taxonomia" / "nombres.csv", index=False)
+    m = redactar_metodos(p)
+    assert FRASE_ALT in m and IA not in m
+    q = _limpio(tmp_path / "otro")
+    _json(q / "02_depuracion" / "exclusiones.json", {"motivos": ["en_mar"], "conteos": {}})
+    m = redactar_metodos(q)
+    assert FRASE_ALT in m and IA not in m

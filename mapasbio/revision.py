@@ -22,6 +22,8 @@ Problema = TypedDict("Problema", {"gravedad": str, "tema": str, "detalle": str})
 _ORDEN = ["ALTA", "MEDIA", "BAJA"]
 FRASE_IA = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin "
             "mapas-biodiversidad-qgis; todas las decisiones fueron revisadas y aprobadas por los autores.")
+FRASE_ALTERNA = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin "
+                 "mapas-biodiversidad-qgis; las decisiones de los autores constan en la bitácora del proyecto.")
 _ORIGINAL = re.compile(r"^(.+?)_(\d{4}-\d{2}-\d{2})(?:_\d+)?\.csv$")
 
 
@@ -72,11 +74,18 @@ def _src_proyecto(config: dict) -> Optional[str]:
         return None
 
 
-def _aprobadas(ruta: Path) -> List[str]:
+def _aprobadas(ruta: Path):
+    """(aprobaciones, error): bitácora ausente = sin aprobaciones; ilegible = error."""
     try:
-        return aprobaciones(ruta)
-    except OSError:
-        return []
+        return aprobaciones(ruta), None
+    except FileNotFoundError:
+        return [], None
+    except (OSError, ValueError) as e:  # UnicodeDecodeError es ValueError
+        return [], f"bitacora.md no se puede leer ({type(e).__name__}): ningún motivo cuenta como aprobado."
+
+
+def _lista_str(x) -> bool:
+    return isinstance(x, list) and all(isinstance(i, str) for i in x)
 
 
 def revisar_proyecto(ruta: Path) -> List[Problema]:
@@ -103,15 +112,21 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         for _, f in nombres[nombres["estado"].isin(["REVISAR", "NO_ENCONTRADO"])].iterrows():
             add("ALTA", "Taxonomía", f"Nombre sin resolver: {f['nombre_original']} ({f['estado']}).")
         esp = config.get("especies") or []
-        faltan = [e for e in esp if e not in set(nombres["nombre_original"])] if isinstance(esp, list) else []
+        if not _lista_str(esp):
+            add("ALTA", "Configuración", "proyecto.yaml: 'especies' tiene un formato inesperado.")
+            esp = []
+        faltan = [e for e in esp if e not in set(nombres["nombre_original"])]
         if nombres.empty or faltan:
             add("ALTA", "Taxonomía incompleta",
                 "Especies sin resultado en nombres.csv: " + (", ".join(map(str, faltan)) or "(archivo vacío)") + ".")
 
     excl = ok(_json(ruta / "02_depuracion" / "exclusiones.json", dict), "Depuración") or {}
-    aprobadas = _aprobadas(ruta)
+    aprobadas = ok(_aprobadas(ruta), "Bitácora") or []
     motivos = excl.get("motivos", [])
-    for m in motivos if isinstance(motivos, list) else []:
+    if not _lista_str(motivos):
+        add("ALTA", "Depuración", "exclusiones.json: 'motivos' tiene un formato inesperado.")
+        motivos = []
+    for m in motivos:
         if f"exclusión: {m}" not in aprobadas:  # coincidencia exacta (R12)
             add("ALTA", "Depuración", f"Exclusión sin aprobación en la bitácora: {m}.")
 
@@ -122,9 +137,11 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
             v = mapa.get(k)
             if not isinstance(v, str) or not v or not (ruta / v).exists():
                 add("ALTA", "Mapa", f"Falta la exportación {k}.")
-        if mapa.get("faltantes"):
-            add("ALTA", "Mapa", "Elementos faltantes en la composición: "
-                + ", ".join(map(str, mapa["faltantes"])) + ".")
+        falt = mapa.get("faltantes") or []
+        if not isinstance(falt, list):
+            add("ALTA", "Mapa", "mapa.json: 'faltantes' tiene un formato inesperado.")
+        elif falt:
+            add("ALTA", "Mapa", "Elementos faltantes en la composición: " + ", ".join(map(str, falt)) + ".")
     elif mapa_err[1] is None:
         add("ALTA", "Mapa", "Mapa no exportado: falta 05_mapas/mapa.json.")
 
@@ -146,10 +163,11 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     sin_credito = [r["imagen"] for _, r in cred.iterrows() if not r["credito"].strip()]
     con = set(cred["imagen"])
     sil = mapa.get("siluetas", []) if mapa else []
-    for s in sil if isinstance(sil, list) else []:
-        s = s.get("imagen") if isinstance(s, dict) else s
-        if s not in con:
-            sin_credito.append(str(s))
+    sil = [s.get("imagen") if isinstance(s, dict) else s for s in sil] if isinstance(sil, list) else None
+    if sil is None or not _lista_str(sil):
+        add("ALTA", "Mapa", "mapa.json: 'siluetas' tiene un formato inesperado.")
+        sil = []
+    sin_credito += [s for s in sil if s not in con]
     if sin_credito:
         add("MEDIA", "Imágenes sin crédito", ", ".join(sin_credito))
 
@@ -168,6 +186,7 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     ruta = Path(ruta)
     config, _ = _config(ruta)
     frases = []
+    pendientes = False
 
     fechas = {}
     originales = ruta / "00_originales"
@@ -176,7 +195,7 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         if m:
             fechas.setdefault(m.group(1), []).append(m.group(2))
     fuentes = config.get("fuentes") or []
-    fuentes = list(dict.fromkeys((fuentes if isinstance(fuentes, list) else []) + list(fechas)))
+    fuentes = list(dict.fromkeys((fuentes if _lista_str(fuentes) else []) + list(fechas)))
     if fuentes:
         partes = [f"{f} (descargado el {', '.join(fechas[f])})" if f in fechas else str(f) for f in fuentes]
         frases.append("Los registros de presencia se obtuvieron de " + "; ".join(partes) + ".")
@@ -187,6 +206,7 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         res = nombres[nombres["estado"].isin(["ACEPTADO", "SINONIMO"])]
         sinon = int((res["estado"] == "SINONIMO").sum())
         pend = len(nombres) - len(res)
+        pendientes = pend > 0
         f = (f"Los nombres científicos se validaron con {aut}: se {'resolvió' if len(res) == 1 else 'resolvieron'} "
              f"{_n(len(res), 'nombre', 'nombres')}, {_n(sinon, 'de ellos sinónimo actualizado', 'de ellos sinónimos actualizados')} "
              "al nombre aceptado")
@@ -196,16 +216,17 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
 
     excl, _ = _json(ruta / "02_depuracion" / "exclusiones.json", dict)
     motivos = (excl or {}).get("motivos")
-    if motivos and isinstance(motivos, list):
+    if motivos and _lista_str(motivos):
         c = excl.get("conteos", {})
         c = c if isinstance(c, dict) else {}
-        aprobadas = _aprobadas(ruta)
+        aprobadas, _ = _aprobadas(ruta)
         si = [m for m in motivos if f"exclusión: {m}" in aprobadas]
         no = [m for m in motivos if m not in si]
         det = lambda ms: "; ".join(f"{m} ({_n(c.get(m, 0), 'registro', 'registros')})" for m in ms)
         if si:
             frases.append("La depuración excluyó, con aprobación de los autores, los registros con los criterios: " + det(si) + ".")
         if no:
+            pendientes = True
             frases.append("Criterios de exclusión sin aprobación registrada: " + det(no) + ".")
 
     src = _src_proyecto(config)
@@ -213,7 +234,7 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         frases.append(f"El sistema de referencia de coordenadas del proyecto fue {src}.")
 
     frases.append(f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}.")
-    frases.append(FRASE_IA)
+    frases.append(FRASE_ALTERNA if pendientes else FRASE_IA)
     return " ".join(frases)
 
 
