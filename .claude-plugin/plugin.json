@@ -1,0 +1,7 @@
+{
+  "name": "mapas-biodiversidad-qgis",
+  "description": "Skill y subagentes para elaborar mapas de biodiversidad con QGIS: datos de ocurrencia, depuración, proyecto QGIS, exportación y revisión de calidad.",
+  "version": "0.1.0",
+  "author": { "name": "Genaro Balvanera Archundia" },
+  "license": "MIT"
+}

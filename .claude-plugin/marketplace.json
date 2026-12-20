@@ -1,0 +1,11 @@
+{
+  "name": "mapas-biodiversidad-qgis",
+  "owner": { "name": "Genaro Balvanera Archundia" },
+  "plugins": [
+    {
+      "name": "mapas-biodiversidad-qgis",
+      "source": "./",
+      "description": "Mapas de biodiversidad con QGIS: skill, subagentes revisores y paquete Python mapasbio."
+    }
+  ]
+}

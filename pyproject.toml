@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mapasbio"
+version = "0.1.0"
+description = "Utilidades para mapas de biodiversidad con QGIS"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Genaro Balvanera Archundia" }]
+# PyQGIS no se instala con pip: viene con QGIS.
+dependencies = [
+  "pandas",
+  "numpy",
+  "requests",
+  "rasterio",
+  "PyYAML",
+  "pystac-client",
+  "planetary-computer",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["mapasbio"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["qgis: requiere PyQGIS (se omite si QGIS no está disponible)"]
