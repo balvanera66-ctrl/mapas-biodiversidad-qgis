@@ -1,0 +1,91 @@
+"""Descarga de registros de GBIF e iNaturalist."""
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import requests
+
+COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institucion", "incertidumbre_m"]
+URL_GBIF = "https://api.gbif.org/v1/occurrence/search"
+URL_INAT = "https://api.inaturalist.org/v1/observations"
+_TOPE_GBIF = 100000  # la API de búsqueda de GBIF no pagina más allá de offset+limit = 100000
+_CABECERAS = {"User-Agent": "mapas-biodiversidad-qgis/0.1"}
+
+
+def _pedir(obtener, url, params, fuente):
+    try:
+        resp = obtener(url, params=params, headers=_CABECERAS, timeout=30)
+        resp.raise_for_status()
+        return resp.json()
+    except requests.RequestException as e:
+        raise RuntimeError(f"sin conexión o error del servicio {fuente}: {e}") from e
+
+
+def _tabla(filas: list[dict]) -> pd.DataFrame:
+    return pd.DataFrame(filas, columns=COLUMNAS)
+
+
+def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get) -> pd.DataFrame:
+    oeste, sur, este, norte = bbox
+    filas, offset, truncado = [], 0, False
+    while True:
+        limite = min(300, _TOPE_GBIF - offset)
+        datos = _pedir(obtener, URL_GBIF, {
+            "scientificName": nombre_aceptado, "hasCoordinate": "true",
+            "decimalLongitude": f"{oeste},{este}", "decimalLatitude": f"{sur},{norte}",
+            "limit": limite, "offset": offset}, "GBIF")
+        for r in datos.get("results", []):
+            filas.append({"id_registro": r.get("gbifID", r.get("key")),
+                          "especie": r.get("species") or r.get("scientificName"),
+                          "lat": r.get("decimalLatitude"), "lon": r.get("decimalLongitude"),
+                          "fecha": r.get("eventDate"), "fuente": "GBIF",
+                          "institucion": r.get("institutionCode"),
+                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters")})
+        offset += limite
+        if datos.get("endOfRecords", True) or not datos.get("results"):
+            break
+        if offset >= _TOPE_GBIF:
+            truncado = datos.get("count", 0) > _TOPE_GBIF
+            break
+    df = _tabla(filas)
+    df.attrs["truncado"] = truncado  # si es True, recomendar la descarga oficial de GBIF con DOI
+    return df
+
+
+def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=requests.get,
+                          por_pagina: int = 200) -> pd.DataFrame:
+    oeste, sur, este, norte = bbox
+    filas, ultimo = [], 0
+    while True:
+        datos = _pedir(obtener, URL_INAT, {
+            "taxon_name": nombre_aceptado, "swlat": sur, "swlng": oeste, "nelat": norte,
+            "nelng": este, "quality_grade": "research", "per_page": por_pagina,
+            "order_by": "id", "order": "asc", "id_above": ultimo}, "iNaturalist")
+        res = datos.get("results", [])
+        for r in res:
+            # obscurecidos o sin ubicación: se conservan con lat/lon NaN; el depurador los marca
+            coords = (r.get("geojson") or {}).get("coordinates") or [None, None]
+            filas.append({"id_registro": r["id"], "especie": (r.get("taxon") or {}).get("name"),
+                          "lat": coords[1], "lon": coords[0], "fecha": r.get("observed_on"),
+                          "fuente": "iNaturalist", "institucion": "iNaturalist",
+                          "incertidumbre_m": r.get("positional_accuracy")})
+        if len(res) < por_pagina:
+            break
+        ultimo = res[-1]["id"]
+    df = _tabla(filas)
+    df[["lat", "lon"]] = df[["lat", "lon"]].apply(pd.to_numeric, errors="coerce")
+    return df
+
+
+def guardar_crudo(df: pd.DataFrame, ruta_proyecto, fuente: str) -> Path:
+    carpeta = Path(ruta_proyecto) / "00_originales"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    base, n = f"{fuente}_{date.today().isoformat()}", 1
+    destino = carpeta / f"{base}.csv"
+    while destino.exists():
+        n += 1
+        destino = carpeta / f"{base}_{n}.csv"
+    df.to_csv(destino, index=False, encoding="utf-8")
+    return destino
