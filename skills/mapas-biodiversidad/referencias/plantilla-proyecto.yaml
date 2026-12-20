@@ -1,0 +1,13 @@
+# Configuración del proyecto de mapas de biodiversidad (UTF-8)
+especies: []          # nombres científicos
+grupo: ""             # p. ej. anfibios, aves
+area:
+  bbox: []            # [oeste, sur, este, norte] en grados (EPSG:4326)
+  poligono: ""        # alternativa: ruta a un vector del área
+tipo_mapa: ""         # p. ej. puntos, riqueza, distribución
+destino: ""           # p. ej. tesis, artículo, cartel
+src: ""               # vacío = automático
+autor: ""
+institucion: ""
+fuentes: []
+fechas: {}
