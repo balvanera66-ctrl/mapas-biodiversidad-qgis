@@ -1,0 +1,151 @@
+# Fuentes de datos: URL, licencia y cómo citar
+
+Las licencias cambian. Antes de publicar, verifica la licencia vigente en el sitio de cada
+fuente y anota la fecha de consulta en la bitácora. Donde aquí dice "verificar la licencia
+vigente en el sitio", no estamos seguros de los términos actuales.
+
+## Registros de ocurrencia
+
+### GBIF — Global Biodiversity Information Facility
+- URL: https://www.gbif.org/ · API: https://api.gbif.org/v1/
+- Licencia: cada conjunto de datos tiene la suya (CC0 1.0, CC BY 4.0 o CC BY-NC 4.0). Hay que
+  respetar la más restrictiva de los datos usados.
+- Cómo citar: con el **DOI de la descarga**, p. ej. `GBIF.org (<fecha>) GBIF Occurrence Download
+  https://doi.org/10.15468/dl.xxxxxx`. El DOI solo se obtiene con la descarga oficial desde
+  gbif.org con la cuenta del usuario (el plugin nunca maneja sus credenciales).
+- Límite: la API de búsqueda de ocurrencias no pagina más allá de 100 000 registros; si
+  `descargar_gbif` marca `truncado`, usa la descarga oficial. Para datos obtenidos por la API sin
+  DOI, GBIF permite registrar un "derived dataset" que asigna un DOI citable (ver gbif.org).
+
+### iNaturalist / NaturaLista
+- URL: https://www.inaturalist.org/ · NaturaLista (México, CONABIO): https://www.naturalista.mx/
+- Licencia: **por observación** y por foto (CC0, CC BY, CC BY-NC y otras; algunas con todos los
+  derechos reservados). El plugin solo descarga observaciones de **grado de investigación**.
+- Cómo citar: `iNaturalist (<año>). Observaciones de <taxón> descargadas el <fecha> de
+  https://www.inaturalist.org`. Las observaciones de grado de investigación también están en GBIF
+  como el conjunto "iNaturalist Research-grade Observations"; si usas ambas fuentes, habrá
+  duplicados.
+
+### SNIB-CONABIO (Sistema Nacional de Información sobre Biodiversidad)
+- URL: http://www.snib.mx/ (portal de CONABIO: https://www.gob.mx/conabio)
+- Licencia: verificar la licencia vigente en el sitio y en los metadatos de cada ejemplar o
+  proyecto.
+- Uso: descarga manual del CSV; el usuario lo deja en `00_originales/` y se importa con
+  `leer_csv_campo`.
+- Cómo citar: según la cita indicada en los metadatos del proyecto o la consulta descargada.
+
+### Datos abiertos UNAM
+- URL: https://datosabiertos.unam.mx/
+- Licencia: verificar la licencia vigente en el sitio (cada colección indica sus condiciones).
+- Uso: descarga manual del CSV en `00_originales/` y luego `leer_csv_campo`.
+- Cómo citar: con la cita que indica la ficha de la colección, más la fecha de consulta.
+
+## Capas geográficas
+
+### INEGI (Instituto Nacional de Estadística y Geografía)
+- URL: https://www.inegi.org.mx/ (Marco Geoestadístico, relieve, uso de suelo y vegetación)
+- Licencia: Términos de Libre Uso de la Información del INEGI; verificar la licencia vigente en
+  el sitio.
+- Cómo citar: `INEGI (<año>). <Nombre del producto>. Instituto Nacional de Estadística y
+  Geografía, Aguascalientes, México.`
+
+### Natural Earth
+- URL: https://www.naturalearthdata.com/
+- Licencia: dominio público.
+- Cómo citar: no es obligatorio; se recomienda `Made with Natural Earth` o
+  `Natural Earth (https://www.naturalearthdata.com/)`.
+
+### WorldClim
+- URL: https://www.worldclim.org/
+- Licencia: verificar la licencia vigente en el sitio.
+- Cómo citar (versión 2.1): Fick, S. E. y Hijmans, R. J. (2017). WorldClim 2: new 1-km spatial
+  resolution climate surfaces for global land areas. *International Journal of Climatology*,
+  37(12), 4302–4315.
+
+### CONANP — Áreas Naturales Protegidas de México
+- URL: https://www.gob.mx/conanp (sistema de información geográfica de la CONANP)
+- Licencia: verificar la licencia vigente en el sitio.
+- Cómo citar: `CONANP (<año>). Áreas Naturales Protegidas Federales de México. Comisión
+  Nacional de Áreas Naturales Protegidas.`
+
+### WDPA — World Database on Protected Areas (Protected Planet)
+- URL: https://www.protectedplanet.net/
+- Licencia: términos de uso propios de UNEP-WCMC; restringen el uso comercial y la
+  redistribución de los datos. Verificar la licencia vigente en el sitio. La descarga requiere
+  aceptar los términos: la hace el usuario.
+- Cómo citar: `UNEP-WCMC e IUCN (<año>). Protected Planet: The World Database on Protected Areas
+  (WDPA) [en línea], <mes/año>. Cambridge, Reino Unido: UNEP-WCMC e IUCN.
+  www.protectedplanet.net`.
+
+## Imágenes de satélite
+
+### Microsoft Planetary Computer
+- URL: https://planetarycomputer.microsoft.com/ · STAC: https://planetarycomputer.microsoft.com/api/stac/v1
+- Colecciones usadas: `sentinel-2-l2a` (Sentinel-2 Nivel 2A) y `landsat-c2-l2` (Landsat
+  Colección 2 Nivel 2).
+- Licencia:
+  - Sentinel-2: datos Copernicus de acceso libre y abierto. Cita:
+    `Contiene datos modificados de Copernicus Sentinel <año>`, procesados vía Microsoft Planetary
+    Computer.
+  - Landsat: dominio público (USGS). Cita: `Landsat Collection 2 Level-2, cortesía del U.S.
+    Geological Survey`, vía Microsoft Planetary Computer.
+- Anota en el informe el id de cada escena y su fecha.
+
+## Siluetas e imágenes de organismos
+
+### PhyloPic
+- URL: https://www.phylopic.org/
+- Licencia: **por silueta** (CC0, dominio público, CC BY, CC BY-SA, CC BY-NC y otras). La de cada
+  imagen está en su página.
+- Cómo citar: si la licencia es CC BY o similar, el crédito es obligatorio:
+  `<Taxón>: <autor>, PhyloPic, <licencia>`. El plugin lo imprime en el texto de fuentes del mapa
+  (`Siluetas: …`) y lo guarda en `05_mapas/creditos.csv`.
+
+## Autoridades taxonómicas
+
+### GBIF Backbone Taxonomy
+- URL: https://www.gbif.org/dataset/d7dddbf4-2cf0-4f39-9b2a-bb099caae36c ·
+  API: https://api.gbif.org/v1/species/match
+- Licencia: CC BY 4.0 (verificar la licencia vigente en el sitio).
+- Cómo citar: `GBIF Secretariat (<año>). GBIF Backbone Taxonomy. Checklist dataset
+  https://doi.org/10.15468/39omei consultado vía GBIF.org el <fecha>.`
+
+### World Spider Catalog (arañas)
+- URL: https://wsc.nmbe.ch/
+- Licencia: verificar la licencia vigente en el sitio.
+- Cómo citar: `World Spider Catalog (<año>). World Spider Catalog. Versión <n>. Natural History
+  Museum Bern, en línea en http://wsc.nmbe.ch, consultado el <fecha>.`
+
+### The Reptile Database (reptiles)
+- URL: https://reptile-database.reptarium.cz/
+- Licencia: verificar la licencia vigente en el sitio.
+- Cómo citar: `Uetz, P., Freed, P., Aguilar, R. y Hošek, J. (eds.) (<año>). The Reptile
+  Database, http://www.reptile-database.org, consultado el <fecha>.` (revisa en el sitio la lista
+  de editores vigente).
+
+### Amphibian Species of the World (anfibios)
+- URL: https://amphibiansoftheworld.amnh.org/
+- Licencia: verificar la licencia vigente en el sitio.
+- Cómo citar: `Frost, D. R. (<año>). Amphibian Species of the World: an Online Reference.
+  Versión <n>. American Museum of Natural History, Nueva York. https://amphibiansoftheworld.amnh.org/,
+  consultado el <fecha>.`
+
+### World Flora Online y POWO (plantas)
+- World Flora Online: https://www.worldfloraonline.org/
+- POWO (Plants of the World Online, Royal Botanic Gardens, Kew): https://powo.science.kew.org/
+- Licencia: verificar la licencia vigente en cada sitio.
+- Cómo citar: `WFO (<año>). World Flora Online. http://www.worldfloraonline.org, consultado el
+  <fecha>.` · `POWO (<año>). Plants of the World Online. Royal Botanic Gardens, Kew.
+  https://powo.science.kew.org/, consultado el <fecha>.`
+
+### Catalogue of Life (otros grupos)
+- URL: https://www.catalogueoflife.org/
+- Licencia: verificar la licencia vigente en el sitio.
+- Cómo citar: con la cita de la versión mensual o anual que indica el sitio.
+
+## Software
+
+- QGIS: `QGIS.org (<año>). QGIS Geographic Information System. QGIS Association.
+  https://www.qgis.org` (con la versión usada).
+- Uso de IA: el párrafo de métodos del revisor lo declara (Claude, Anthropic, mediante el plugin
+  mapas-biodiversidad-qgis).
