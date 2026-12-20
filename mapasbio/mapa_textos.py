@@ -1,0 +1,84 @@
+"""Textos y registros del mapa final (sin dependencias de QGIS)."""
+from __future__ import annotations
+
+import csv
+import json
+import os
+from pathlib import Path
+
+ELEMENTOS_OBLIGATORIOS = ("titulo", "mapa", "escala", "norte", "leyenda", "cuadricula",
+                          "mapa_ubicacion", "src", "fuentes", "autor")
+# Okabe-Ito: paleta categórica apta para daltonismo.
+PALETA = ("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000")
+
+
+def proteger_originales(salida) -> None:
+    if "00_originales" in Path(salida).resolve().parts:
+        raise ValueError(f"No se escribe dentro de 00_originales/: {salida}")
+
+
+def _relativa(ruta, proyecto: Path) -> str:
+    ruta = Path(ruta)
+    try:
+        return ruta.resolve().relative_to(Path(proyecto).resolve()).as_posix()
+    except ValueError:
+        return ruta.as_posix()  # fuera del proyecto: se guarda tal cual
+
+
+def leer_capas(ruta_proyecto: Path) -> list:
+    archivo = Path(ruta_proyecto) / "03_capas" / "capas.json"
+    if not archivo.exists():
+        return []
+    return json.loads(archivo.read_text(encoding="utf-8"))
+
+
+def texto_fuentes(capas: list, fuentes_registros: list) -> str:
+    vistas = []
+    for c in capas:
+        par = f"{c.get('fuente', '')} ({c.get('licencia', '')})"
+        if par not in vistas:
+            vistas.append(par)
+    linea1 = "; ".join(vistas) or "(sin capas registradas)"
+    linea2 = ", ".join(str(f) for f in fuentes_registros or []) or "(sin fuentes)"
+    return f"Fuentes: {linea1}\nRegistros: {linea2}"
+
+
+def texto_autor(autor: str, institucion: str, anio: int) -> str:
+    return f"{autor} – {institucion}, {anio}"
+
+
+def texto_src(authid: str, descripcion: str) -> str:
+    return f"SRC: {authid} – {descripcion}"
+
+
+def intervalo_grados(extension: float) -> float:
+    """Intervalo 'redondo' de la cuadrícula para que quepan como máximo 6 líneas en la extensión (grados)."""
+    for paso in (0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30):
+        if extension / paso <= 6:
+            return paso
+    return 30
+
+
+def guardar_resultado(ruta_proyecto: Path, resultado: dict) -> Path:
+    """Escribe 05_mapas/mapa.json con rutas relativas al proyecto."""
+    proyecto = Path(ruta_proyecto)
+    datos = {k: (v if k == "faltantes" else _relativa(v, proyecto)) for k, v in resultado.items()}
+    archivo = proyecto / "05_mapas" / "mapa.json"
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    temporal = archivo.with_suffix(".json.tmp")
+    temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporal, archivo)
+    return archivo
+
+
+def registrar_credito(ruta_proyecto: Path, imagen, credito: str) -> Path:
+    proyecto = Path(ruta_proyecto)
+    archivo = proyecto / "05_mapas" / "creditos.csv"
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    nuevo = not archivo.exists()
+    with open(archivo, "a", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        if nuevo:
+            w.writerow(["imagen", "credito"])
+        w.writerow([_relativa(imagen, proyecto), credito])
+    return archivo
