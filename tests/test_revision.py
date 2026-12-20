@@ -125,3 +125,56 @@ def test_escribir_informe_sobrescribe(tmp_path):
     d = escribir_informe(p, revisar_proyecto(p), redactar_metodos(p))
     t = d.read_text(encoding="utf-8")
     assert d == p / "informes" / "revision.md" and "viejo" not in t and IA in t
+
+
+def _temas_alta(p):
+    return [x["tema"] for x in revisar_proyecto(p) if x["gravedad"] == "ALTA"]
+
+
+def test_archivos_corruptos_son_problema_alta(tmp_path):
+    for rel, texto, tema in [
+        ("02_depuracion/exclusiones.json", "{no json", "Depuración"),
+        ("03_capas/capas.json", "{}", "Capas"),
+        ("03_capas/capas.json", "[1, 2]", "Capas"),
+        ("05_mapas/mapa.json", "[1]", "Mapa"),
+        ("01_taxonomia/nombres.csv", "a,b\n1,2\n", "Taxonomía"),
+        ("05_mapas/creditos.csv", "x,y\n1,2\n", "Créditos"),
+        ("proyecto.yaml", "a: [", "Configuración"),
+    ]:
+        p = _limpio(tmp_path / rel.replace("/", "_"))
+        (p / rel).write_text(texto, encoding="utf-8")
+        r = revisar_proyecto(p)
+        assert any(x["gravedad"] == "ALTA" and x["tema"] == tema for x in r), rel
+        redactar_metodos(p)  # tampoco falla
+
+
+def test_exclusion_exacta(tmp_path):
+    p = _limpio(tmp_path)
+    registrar(p, "exclusión: en_mar_x", aprobado=True)
+    _json(p / "02_depuracion" / "exclusiones.json", {"motivos": ["en_mar"], "conteos": {"en_mar": 1}})
+    r = revisar_proyecto(p)
+    assert len(r) == 1 and "en_mar" in r[0]["detalle"]
+
+
+def test_taxonomia_incompleta(tmp_path):
+    p = _limpio(tmp_path)
+    (p / "proyecto.yaml").write_text(
+        "especies: [Bufo marinus, Hyla nueva]\narea: {bbox: [-89.5, 20.5, -88.5, 21.3]}\n", encoding="utf-8")
+    r = revisar_proyecto(p)
+    assert [x["tema"] for x in r] == ["Taxonomía incompleta"] and "Hyla nueva" in r[0]["detalle"]
+    (p / "01_taxonomia" / "nombres.csv").write_text("nombre_original,estado\n", encoding="utf-8")
+    assert "Taxonomía incompleta" in _temas_alta(p)
+
+
+def test_metodos_no_sobredeclara(tmp_path):
+    p = _limpio(tmp_path)
+    pd.DataFrame([{"nombre_original": "A a", "estado": "SINONIMO", "fuente": "GBIF"},
+                  {"nombre_original": "B b", "estado": "REVISAR", "fuente": "GBIF"}]).to_csv(
+        p / "01_taxonomia" / "nombres.csv", index=False)
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": ["sin_coordenadas", "en_mar"], "conteos": {"sin_coordenadas": 1, "en_mar": 2}})
+    m = redactar_metodos(p)
+    assert "se resolvió 1 nombre, 1 de ellos sinónimo actualizado" in m
+    assert "1 quedó pendiente de revisión" in m
+    assert "con aprobación de los autores, los registros con los criterios: sin_coordenadas (1 registro)" in m
+    assert "sin aprobación registrada: en_mar (2 registros)" in m
