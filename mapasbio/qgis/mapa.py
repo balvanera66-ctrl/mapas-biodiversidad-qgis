@@ -148,9 +148,9 @@ def _estilo_leyenda(leyenda: QgsLayoutItemLegend) -> None:
 
 
 def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
-    """Arma la composición en el proyecto QGIS actual y exporta 05_mapas/mapa.{qgz,png,pdf} y mapa.json.
+    """Arma la composición en un proyecto QGIS propio y exporta 05_mapas/mapa.{qgz,png,pdf} y mapa.json.
 
-    Reemplaza el proyecto abierto en QGIS: si tiene cambios sin guardar, se detiene.
+    No toca el proyecto abierto en QGIS (QgsProject.instance()).
     """
     proyecto = Path(ruta_proyecto)
     for k in ("titulo", "puntos"):
@@ -177,10 +177,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     if not crs.isValid():
         raise ValueError(f"SRC no válido en proyecto.yaml: {crs_id}")
 
-    qp = QgsProject.instance()
-    if qp.isDirty() and qp.mapLayers():
-        raise RuntimeError("El proyecto abierto en QGIS tiene cambios sin guardar; guárdalo antes de componer el mapa.")
-    qp.clear()
+    qp = QgsProject()  # proyecto local: nunca se toca el que el usuario tiene abierto
     qp.setCrs(crs)
     md = qp.metadata()
     md.setAuthor(f"{cfg.get('autor', '')} ({cfg.get('institucion', '')})")
@@ -293,14 +290,16 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
 
     pie_x, pie_w = 100, ancho - 110
     _etiqueta(layout, "src", texto_src(crs.authid(), crs.description()), pie_x, alto - 32, pie_w, 6, 7)
-    _etiqueta(layout, "fuentes", texto_fuentes(capas_json, cfg.get("fuentes") or []),
+    siluetas = opciones.get("siluetas") or []
+    _etiqueta(layout, "fuentes", texto_fuentes(capas_json, cfg.get("fuentes") or [],
+                                               [s["credito"] for s in siluetas]),
               pie_x, alto - 26, pie_w, 10, 7)
     _etiqueta(layout, "autor", texto_autor(cfg.get("autor", ""), cfg.get("institucion", ""), date.today().year),
               pie_x, alto - 15, pie_w, 6, 7)
 
     qp.layoutManager().addLayout(layout)
-    for s in opciones.get("siluetas") or []:
-        agregar_silueta(layout, _ruta(proyecto, s["imagen"]), s["credito"])
+    for s in siluetas:
+        _poner_silueta(layout, _ruta(proyecto, s["imagen"]), s["credito"])
 
     faltantes = verificar_layout(layout)
     qgz, png, pdf = salida / "mapa.qgz", salida / "mapa.png", salida / "mapa.pdf"
@@ -337,7 +336,16 @@ def verificar_layout(layout: QgsPrintLayout) -> list:
 
 
 def agregar_silueta(layout, imagen: Path, credito: str) -> None:
-    """Pone una silueta pequeña bajo la leyenda y registra su crédito en 05_mapas/creditos.csv."""
+    """Pone una silueta pequeña bajo la leyenda, imprime su crédito en "fuentes" y lo registra en creditos.csv."""
+    _poner_silueta(layout, imagen, credito)
+    fuentes = layout.itemById("fuentes")
+    if isinstance(fuentes, QgsLayoutItemLabel):
+        texto = fuentes.text()
+        sep = "; " if "\nSiluetas: " in texto else "\nSiluetas: "
+        fuentes.setText(texto + sep + credito)
+
+
+def _poner_silueta(layout, imagen: Path, credito: str) -> None:
     imagen = Path(imagen)
     if not imagen.exists():
         raise ValueError(f"No existe la imagen de la silueta: {imagen}")

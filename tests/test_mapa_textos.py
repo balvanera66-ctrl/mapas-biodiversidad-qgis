@@ -79,3 +79,9 @@ def test_intervalo_grados():
     assert mt.intervalo_grados(1.0) == 0.25
     assert mt.intervalo_grados(18.5) == 5
     assert mt.intervalo_grados(500) == 30
+
+
+def test_texto_fuentes_con_siluetas():
+    texto = mt.texto_fuentes([{"fuente": "INEGI", "licencia": "Libre uso MX"}], ["GBIF"],
+                             ["PhyloPic, CC0", "Ana Pérez, CC-BY 4.0"])
+    assert texto.splitlines()[-1] == "Siluetas: PhyloPic, CC0; Ana Pérez, CC-BY 4.0"

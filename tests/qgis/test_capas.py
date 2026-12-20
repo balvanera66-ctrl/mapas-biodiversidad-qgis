@@ -12,15 +12,6 @@ from qgis.core import QgsRasterLayer, QgsVectorLayer  # noqa: E402
 from mapasbio.qgis import capas  # noqa: E402
 
 
-@pytest.fixture(scope="module", autouse=True)
-def app_qgis():
-    from mapasbio.qgis.correr import cerrar_qgis, iniciar_qgis
-
-    app = iniciar_qgis()
-    yield app
-    cerrar_qgis(app)
-
-
 def _poligono(ruta, oeste, sur, este, norte):
     anillo = [[oeste, sur], [este, sur], [este, norte], [oeste, norte], [oeste, sur]]
     ruta.write_text(json.dumps({"type": "FeatureCollection", "features": [{

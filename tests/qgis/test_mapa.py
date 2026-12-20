@@ -12,15 +12,6 @@ from qgis.core import QgsProject  # noqa: E402
 from mapasbio.qgis import mapa  # noqa: E402
 
 
-@pytest.fixture(scope="module", autouse=True)
-def app_qgis():
-    from mapasbio.qgis.correr import cerrar_qgis, iniciar_qgis
-
-    app = iniciar_qgis()
-    yield app
-    cerrar_qgis(app)
-
-
 def _proyecto(raiz):
     for c in ("00_originales", "02_depuracion", "03_capas/vector", "05_mapas"):
         (raiz / c).mkdir(parents=True, exist_ok=True)
@@ -97,3 +88,20 @@ def test_agregar_silueta_registra_credito(resultado, tmp_path):
     p, layout = _layout(res["qgz"])
     mapa.agregar_silueta(layout, svg, "PhyloPic, CC0")
     assert (raiz / "05_mapas" / "creditos.csv").read_text(encoding="utf-8").splitlines()[-1].endswith("PhyloPic, CC0")
+    assert layout.itemById("fuentes").text().splitlines()[-1] == "Siluetas: PhyloPic, CC0"
+
+
+def test_no_toca_proyecto_abierto(resultado):
+    assert QgsProject.instance().mapLayers() == {}
+    assert QgsProject.instance().layoutManager().layouts() == []
+
+
+def test_siluetas_en_componer(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    svg = raiz / "jaguar.svg"
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', encoding="utf-8")
+    res = mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv",
+                                    "siluetas": [{"imagen": "jaguar.svg", "credito": "Ana, CC-BY 4.0"}]})
+    _, layout = _layout(res["qgz"])
+    assert "Siluetas: Ana, CC-BY 4.0" in layout.itemById("fuentes").text()
+    assert layout.itemById("silueta_1") is not None

@@ -32,7 +32,7 @@ def leer_capas(ruta_proyecto: Path) -> list:
     return json.loads(archivo.read_text(encoding="utf-8"))
 
 
-def texto_fuentes(capas: list, fuentes_registros: list) -> str:
+def texto_fuentes(capas: list, fuentes_registros: list, creditos_siluetas: list = None) -> str:
     vistas = []
     for c in capas:
         par = f"{c.get('fuente', '')} ({c.get('licencia', '')})"
@@ -40,7 +40,10 @@ def texto_fuentes(capas: list, fuentes_registros: list) -> str:
             vistas.append(par)
     linea1 = "; ".join(vistas) or "(sin capas registradas)"
     linea2 = ", ".join(str(f) for f in fuentes_registros or []) or "(sin fuentes)"
-    return f"Fuentes: {linea1}\nRegistros: {linea2}"
+    texto = f"Fuentes: {linea1}\nRegistros: {linea2}"
+    if creditos_siluetas:  # atribución CC-BY impresa en el mapa (R11)
+        texto += "\nSiluetas: " + "; ".join(creditos_siluetas)
+    return texto
 
 
 def texto_autor(autor: str, institucion: str, anio: int) -> str:
