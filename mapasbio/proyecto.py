@@ -1,6 +1,7 @@
 """Carpeta de proyecto, configuración y bitácora."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +22,7 @@ _PLANTILLA = (
     Path(__file__).resolve().parent.parent
     / "skills" / "mapas-biodiversidad" / "referencias" / "plantilla-proyecto.yaml"
 )
+_APROBADO = re.compile(r"^- \[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] \(APROBADO\) (.+)$")
 _ENCABEZADO = "# Bitácora del proyecto\n\n"
 
 
@@ -33,8 +35,9 @@ def crear_proyecto(ruta: Path, config: dict) -> Path:
     if not yaml_p.exists():
         base = yaml.safe_load(_PLANTILLA.read_text(encoding="utf-8")) or {}
         base.update(config)
+        texto = yaml.safe_dump(base, allow_unicode=True, sort_keys=False)
         with open(yaml_p, "x", encoding="utf-8") as f:
-            yaml.safe_dump(base, f, allow_unicode=True, sort_keys=False)
+            f.write(texto)
     bit = ruta / "bitacora.md"
     if not bit.exists():
         bit.write_text(_ENCABEZADO, encoding="utf-8")
@@ -57,6 +60,7 @@ def registrar(ruta: Path, accion: str, aprobado: bool = False) -> None:
 def aprobaciones(ruta: Path) -> list[str]:
     salida = []
     for linea in (Path(ruta) / "bitacora.md").read_text(encoding="utf-8").splitlines():
-        if linea.startswith("- [") and "] (APROBADO) " in linea:
-            salida.append(linea.split("] (APROBADO) ", 1)[1])
+        m = _APROBADO.match(linea)
+        if m:
+            salida.append(m.group(1))
     return salida

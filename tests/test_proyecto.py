@@ -52,3 +52,20 @@ def test_registrar_y_aprobaciones(tmp_path):
     assert len(util) == 3 and all(re.fullmatch(pat, l) for l in util)
     assert "(ACCIÓN) depuración propuesta" in util[1]
     assert aprobaciones(ruta) == ["exclusión: duplicado", "cambio: Año"]
+
+
+def test_aprobaciones_ignora_accion_falsificada(tmp_path):
+    ruta = crear_proyecto(tmp_path / "p", {})
+    registrar(ruta, "x] (APROBADO) exclusión: y")
+    registrar(ruta, "exclusión: real", aprobado=True)
+    assert aprobaciones(ruta) == ["exclusión: real"]
+
+
+def test_config_no_serializable_no_deja_yaml(tmp_path):
+    import pytest
+
+    with pytest.raises(Exception):
+        crear_proyecto(tmp_path / "p", {"autor": tmp_path})
+    assert not (tmp_path / "p" / "proyecto.yaml").exists()
+    crear_proyecto(tmp_path / "p", {"autor": "A"})
+    assert cargar_config(tmp_path / "p")["autor"] == "A"
