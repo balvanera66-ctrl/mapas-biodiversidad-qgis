@@ -1,0 +1,129 @@
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from mapasbio.descarga import COLUMNAS
+from mapasbio.depuracion import (
+    MOTIVOS, aplicar_exclusiones, guardar_depuracion, leer_csv_campo, marcar_registros, resumen,
+)
+from mapasbio.proyecto import crear_proyecto
+
+
+def _df(filas):
+    base = {"id_registro": "x", "especie": "A b", "fecha": "2020-05-01", "fuente": "campo",
+            "institucion": "", "incertidumbre_m": ""}
+    return pd.DataFrame([{**base, "id_registro": f"r{i}", **f} for i, f in enumerate(filas)], columns=COLUMNAS)
+
+
+def _motivos(df, **kw):
+    return list(marcar_registros(df, **kw)["motivos"])
+
+
+def test_leer_csv_campo_coma_decimal(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("especie;lat;lon;fecha\nBufo marinus;19,4326;-99,1332;2021-03-04\n", encoding="utf-8-sig")
+    df = leer_csv_campo(p)
+    assert list(df.columns) == COLUMNAS
+    assert df.loc[0, "lat"] == 19.4326 and df.loc[0, "lon"] == -99.1332
+    assert df.loc[0, "fuente"] == "campo" and df.loc[0, "id_registro"] == "campo-1"
+
+
+def test_leer_csv_campo_encabezados_espanol(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("Nombre_Cientifico,Latitud ,LONGITUD,eventDate\nBufo marinus,19.43,-99.13,2021-03-04\n", encoding="utf-8")
+    df = leer_csv_campo(p)
+    assert df.loc[0, "especie"] == "Bufo marinus" and df.loc[0, "lat"] == 19.43
+    assert df.loc[0, "fecha"] == "2021-03-04"
+
+
+def test_leer_csv_campo_dms_rechaza(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("especie,lat,lon\nA b,19°25'57\"N,99°07'59\"W\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="grados, minutos y segundos"):
+        leer_csv_campo(p)
+
+
+def test_leer_csv_campo_sin_coordenadas_error(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("especie,x\nA b,1\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        leer_csv_campo(p)
+
+
+def test_marca_coord_vacia():
+    assert _motivos(_df([{"lat": np.nan, "lon": 1.2345}])) == ["coord_vacia"]
+
+
+def test_marca_fuera_de_rango():
+    assert "fuera_de_rango" in _motivos(_df([{"lat": 91.1234, "lon": 10.1234}]))[0]
+    assert "fuera_de_rango" in _motivos(_df([{"lat": 10.1234, "lon": -181.1234}]))[0]
+
+
+def test_marca_coord_cero():
+    assert "coord_cero" in _motivos(_df([{"lat": 0.0, "lon": 0.0}]))[0]
+
+
+def test_marca_precision_baja():
+    m = _motivos(_df([{"lat": 19.43, "lon": -99.1}, {"lat": 19.4326, "lon": -99.1}, {"lat": np.nan, "lon": np.nan}]))
+    assert "precision_baja" in m[0] and m[1] == "" and "precision_baja" not in m[2]
+
+
+def test_marca_duplicado_conserva_primero():
+    m = _motivos(_df([{"lat": 19.43261, "lon": -99.13321}, {"lat": 19.43264, "lon": -99.13324}]))
+    assert m == ["", "duplicado"]
+
+
+def test_marca_atipico_geografico():
+    filas = [{"lat": 19.1 + i * 0.01, "lon": -99.1 + (i % 3) * 0.013, "fecha": f"2020-01-{i + 1:02d}"} for i in range(10)]
+    filas.append({"lat": 25.1234, "lon": -90.1234})
+    m = _motivos(_df(filas))
+    assert m[-1] == "atipico_geografico" and all("atipico" not in x for x in m[:-1])
+
+
+def test_atipico_no_marca_con_pocos_registros():
+    filas = [{"lat": 19.1234 + i * 0.01, "lon": -99.1234, "fecha": f"2020-01-{i + 1:02d}"} for i in range(5)]
+    filas.append({"lat": 25.1234, "lon": -90.1234})
+    assert not any("atipico" in x for x in _motivos(_df(filas)))
+
+
+def test_marca_fuera_de_fechas():
+    df = _df([{"lat": 1.2345, "lon": 1.2345, "fecha": "2019-12-31"},
+              {"lat": 1.2345, "lon": 2.2345, "fecha": "2020-01-01"},
+              {"lat": 1.2345, "lon": 3.2345, "fecha": ""}])
+    assert _motivos(df, fechas=("2020-01-01", "2021-01-01")) == ["fuera_de_fechas", "", ""]
+
+
+def test_marcar_no_quita_filas():
+    df = _df([{"lat": 0.0, "lon": 0.0}, {"lat": 1.2345, "lon": 1.2345}])
+    out = marcar_registros(df)
+    assert len(out) == 2 and all(f"marca_{m}" in out.columns for m in MOTIVOS)
+
+
+def test_aplicar_solo_aprobados():
+    df = _df([{"lat": 1.2345, "lon": 1.2345}, {"lat": 1.2345, "lon": 1.2345}, {"lat": 0.0, "lon": 0.0}])
+    marcado = marcar_registros(df)
+    assert len(aplicar_exclusiones(marcado, ["coord_cero"])) == 2
+    assert len(aplicar_exclusiones(marcado, [])) == 3
+    with pytest.raises(ValueError):
+        aplicar_exclusiones(marcado, ["inventado"])
+
+
+def test_resumen():
+    marcado = marcar_registros(_df([{"lat": 0.0, "lon": 0.0}]))
+    r = resumen(marcado)
+    assert r["coord_cero"] == 1 and r["duplicado"] == 0 and set(r) == set(MOTIVOS)
+
+
+def test_guardar_depuracion(tmp_path):
+    crear_proyecto(tmp_path, {})
+    marcado = marcar_registros(_df([{"lat": 0.0, "lon": 0.0}, {"lat": 1.2345, "lon": 1.2345}]))
+    limpio = aplicar_exclusiones(marcado, ["coord_cero"])
+    ruta = guardar_depuracion(marcado, limpio, ["coord_cero"], tmp_path)
+    assert ruta == tmp_path / "02_depuracion" / "limpio.csv"
+    assert len(pd.read_csv(ruta)) == 1
+    assert len(pd.read_csv(tmp_path / "02_depuracion" / "registros_marcados.csv")) == 2
+    j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
+    assert j == {"motivos": ["coord_cero"], "conteos": {"coord_cero": 1}}
+    assert not list((tmp_path / "00_originales").iterdir())
