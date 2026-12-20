@@ -18,8 +18,15 @@ Cómo usarlo en Windows (OSGeo4W o el instalador de QGIS):
        finally:
            cerrar_qgis(app)
 
-Para que ``mapasbio`` se pueda importar, instálalo con ese mismo Python
-(``python-qgis-ltr.bat -m pip install -e .`` desde la carpeta del repositorio).
+Para que ``mapasbio`` se pueda importar, NO lo instales con
+``python-qgis-ltr.bat -m pip install -e .``: eso metería rasterio (con su propio GDAL)
+en el Python de QGIS y pide permisos de administrador bajo ``Program Files``.
+En su lugar, antes de correr el script apunta ``PYTHONPATH`` a la raíz del repositorio:
+
+    set PYTHONPATH=C:\ruta\al\repositorio\mapas-biodiversidad-qgis
+
+o instálalo solo para tu usuario y sin dependencias:
+``python-qgis-ltr.bat -m pip install --user --no-deps -e .``.
 Dentro de la consola de Python de QGIS no hace falta llamar a ``iniciar_qgis``.
 """
 from __future__ import annotations

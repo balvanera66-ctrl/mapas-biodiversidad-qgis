@@ -13,6 +13,8 @@ from mapasbio.descarga import COLUMNAS
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
            "duplicado", "atipico_geografico", "fuera_de_fechas")
+# en_mar la marca mapasbio.qgis.capas.marcar_en_mar (requiere QGIS), no marcar_registros.
+MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar",)
 _SINONIMOS = {
     "lat": {"lat", "latitud", "latitude", "decimallatitude"},
     "lon": {"lon", "longitud", "longitude", "decimallongitude", "lng"},
@@ -102,34 +104,45 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) ->
     m["fuera_de_fechas"] = fdt
     for k in MOTIVOS:
         out[f"marca_{k}"] = m[k].astype(bool)
-    out["motivos"] = out[[f"marca_{k}" for k in MOTIVOS]].apply(
-        lambda r: "; ".join(k for k in MOTIVOS if r[f"marca_{k}"]), axis=1)
+    marcas = pd.DataFrame({k: _marca(out, k) for k in MOTIVOS_EXCLUIBLES})  # conserva marca_en_mar previa
+    out["motivos"] = marcas.apply(lambda r: "; ".join(k for k in MOTIVOS_EXCLUIBLES if r[k]), axis=1)
     return out
 
 
-def aplicar_exclusiones(df: pd.DataFrame, motivos_aprobados: list[str]) -> pd.DataFrame:
-    desconocidos = [x for x in motivos_aprobados if x not in MOTIVOS]
+def _marca(df: pd.DataFrame, motivo: str) -> pd.Series:
+    """Columna marca_<motivo>; si falta, nadie está marcado."""
+    col = f"marca_{motivo}"
+    return df[col].fillna(False).astype(bool) if col in df else pd.Series(False, index=df.index)
+
+
+def _validar(motivos: list[str]) -> None:
+    desconocidos = [x for x in motivos if x not in MOTIVOS_EXCLUIBLES]
     if desconocidos:
         raise ValueError(f"Motivos desconocidos: {desconocidos}")
+
+
+def aplicar_exclusiones(df: pd.DataFrame, motivos_aprobados: list[str]) -> pd.DataFrame:
+    _validar(motivos_aprobados)
     quitar = pd.Series(False, index=df.index)
     for k in motivos_aprobados:
-        quitar |= df[f"marca_{k}"]
+        quitar |= _marca(df, k)
     return df[~quitar].reset_index(drop=True)
 
 
 def resumen(df: pd.DataFrame) -> dict[str, int]:
-    return {k: int(df[f"marca_{k}"].sum()) for k in MOTIVOS}
+    return {k: int(_marca(df, k).sum()) for k in MOTIVOS_EXCLUIBLES}
 
 
 def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
                        motivos_aprobados: list[str], ruta_proyecto: Path) -> Path:
+    _validar(motivos_aprobados)
     carpeta = Path(ruta_proyecto) / "02_depuracion"
     carpeta.mkdir(parents=True, exist_ok=True)
     marcado.to_csv(carpeta / "registros_marcados.csv", index=False, encoding="utf-8")
     destino = carpeta / "limpio.csv"
     limpio.to_csv(destino, index=False, encoding="utf-8")
     datos = {"motivos": list(motivos_aprobados),
-             "conteos": {k: int(marcado[f"marca_{k}"].sum()) for k in motivos_aprobados}}
+             "conteos": {k: int(_marca(marcado, k).sum()) for k in motivos_aprobados}}
     (carpeta / "exclusiones.json").write_text(
         json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     return destino

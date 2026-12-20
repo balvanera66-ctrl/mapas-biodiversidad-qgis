@@ -6,7 +6,7 @@ import pytest
 
 from mapasbio.descarga import COLUMNAS
 from mapasbio.depuracion import (
-    MOTIVOS, aplicar_exclusiones, guardar_depuracion, leer_csv_campo, marcar_registros, resumen,
+    MOTIVOS, MOTIVOS_EXCLUIBLES, aplicar_exclusiones, guardar_depuracion, leer_csv_campo, marcar_registros, resumen,
 )
 from mapasbio.proyecto import crear_proyecto
 
@@ -113,7 +113,7 @@ def test_aplicar_solo_aprobados():
 def test_resumen():
     marcado = marcar_registros(_df([{"lat": 0.0, "lon": 0.0}]))
     r = resumen(marcado)
-    assert r["coord_cero"] == 1 and r["duplicado"] == 0 and set(r) == set(MOTIVOS)
+    assert r["coord_cero"] == 1 and r["duplicado"] == 0 and set(r) == set(MOTIVOS_EXCLUIBLES)
 
 
 def test_guardar_depuracion(tmp_path):
@@ -135,3 +135,41 @@ def test_fechas_no_iso_no_se_marcan_y_limite_superior_inclusivo():
               {"lat": 1.2345, "lon": 3.2345, "fecha": "2020-01-31T10:30:00Z"},
               {"lat": 1.2345, "lon": 4.2345, "fecha": "2020-02-01"}])
     assert _motivos(df, fechas=("2020-01-01", "2020-01-31")) == ["", "", "", "fuera_de_fechas"]
+
+
+def _con_mar(df, en_mar):
+    out = marcar_registros(df)
+    out["marca_en_mar"] = en_mar
+    out["motivos"] = ["; ".join(x for x in (m, "en_mar") if x) if e else m
+                      for m, e in zip(out["motivos"], en_mar)]
+    return out
+
+
+def test_excluir_en_mar_tras_marcar(tmp_path):
+    crear_proyecto(tmp_path, {})
+    marcado = _con_mar(_df([{"lat": 1.2345, "lon": 1.2345}, {"lat": 2.3456, "lon": 2.3456}]), [True, False])
+    limpio = aplicar_exclusiones(marcado, ["en_mar"])
+    assert list(limpio["id_registro"]) == ["r1"]
+    guardar_depuracion(marcado, limpio, ["en_mar"], tmp_path)
+    j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
+    assert j == {"motivos": ["en_mar"], "conteos": {"en_mar": 1}}
+
+
+def test_remarcar_conserva_en_mar():
+    marcado = _con_mar(_df([{"lat": 0.0, "lon": 0.0}, {"lat": 2.3456, "lon": 2.3456}]), [True, True])
+    otra_vez = marcar_registros(marcado)
+    assert list(otra_vez["motivos"]) == ["coord_cero; precision_baja; en_mar", "en_mar"]
+    assert list(otra_vez["marca_en_mar"]) == [True, True]
+
+
+def test_resumen_cuenta_en_mar():
+    marcado = _con_mar(_df([{"lat": 1.2345, "lon": 1.2345}, {"lat": 2.3456, "lon": 2.3456}]), [True, False])
+    assert resumen(marcado)["en_mar"] == 1
+    assert resumen(marcar_registros(_df([{"lat": 1.2345, "lon": 1.2345}])))["en_mar"] == 0
+
+
+def test_excluir_en_mar_sin_columna_no_quita_nada():
+    marcado = marcar_registros(_df([{"lat": 1.2345, "lon": 1.2345}]))
+    assert len(aplicar_exclusiones(marcado, ["en_mar"])) == 1
+    with pytest.raises(ValueError):
+        aplicar_exclusiones(marcado, ["inventado"])
