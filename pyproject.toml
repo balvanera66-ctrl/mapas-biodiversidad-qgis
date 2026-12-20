@@ -24,7 +24,7 @@ dependencies = [
 test = ["pytest"]
 
 [tool.setuptools]
-packages = ["mapasbio"]
+packages = ["mapasbio", "mapasbio.qgis"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
