@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "mapasbio"
 version = "0.1.0"
 description = "Utilidades para mapas de biodiversidad con QGIS"
-requires-python = ">=3.11"
+requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Genaro Balvanera Archundia" }]
 # PyQGIS no se instala con pip: viene con QGIS.

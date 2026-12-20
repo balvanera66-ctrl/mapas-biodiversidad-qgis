@@ -4,7 +4,7 @@ import pytest
 def _hay_qgis() -> bool:
     try:
         import qgis.core  # noqa: F401
-    except ImportError:
+    except Exception:
         return False
     return True
 
