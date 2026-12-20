@@ -36,7 +36,8 @@ def buscar_escenas(bbox, fechas, coleccion, max_nubes=20, cliente=None):
     except (OSError, ConnectionError) as e:  # requests/urllib3 errors derivan de OSError
         raise RuntimeError(f"sin conexión al catálogo STAC: {e}") from e
     escenas = [{"id": i.id, "fecha": str(i.properties["datetime"])[:10],
-                "nubes": float(i.properties["eo:cloud_cover"]),
+                "nubes": float(i.properties["eo:cloud_cover"]), "coleccion": coleccion,
+                "baseline": i.properties.get("s2:processing_baseline"),
                 "assets": {k: a.href for k, a in i.assets.items()}} for i in items]
     return sorted(escenas, key=lambda e: e["nubes"])
 
@@ -73,7 +74,8 @@ def _mascara(escena, coleccion, bbox, forma):
     qa = _leer(escena["assets"][c["nubes"]], bbox, forma)
     if "clases_nube" in c:
         return np.isin(qa, c["clases_nube"])
-    return ((qa[..., None] >> np.array(c["bits_nube"])) & 1).any(axis=-1)
+    # bit 0 = relleno (fuera de la escena), además de nube dilatada/nube/sombra
+    return ((qa[..., None] >> np.array([0] + c["bits_nube"])) & 1).any(axis=-1)
 
 
 def _validar_salida(salida):
@@ -104,15 +106,27 @@ def componer(escena, bandas, bbox, salida):
     return _escribir(salida, arrays, transform, crs, leidas[0][0].dtype, 0)
 
 
+def _tiene_offset_s2(escena):
+    """Baseline >= 04.00 (adquiridas desde 2022-01-25) llevan offset de 1000."""
+    baseline = escena.get("baseline")
+    if baseline:
+        return str(baseline) >= "04.00"
+    return escena["fecha"] >= "2022-01-25"
+
+
 def calcular_ndvi_raster(escena, bbox, salida):
     salida = _validar_salida(salida)
     coleccion = _coleccion(escena)
     c = COMPOSICIONES[coleccion]
-    rojo, transform, crs, _ = _leer(escena["assets"][c["rojo"]], bbox)
+    rojo, transform, crs, nodata = _leer(escena["assets"][c["rojo"]], bbox)
     nir = _leer(escena["assets"][c["nir"]], bbox, rojo.shape)
+    nd = 0 if nodata is None else nodata
+    vacio = (rojo == nd) | (nir == nd) | _mascara(escena, coleccion, bbox, rojo.shape)
     rojo, nir = rojo.astype(np.float32), nir.astype(np.float32)
     if coleccion == "landsat-c2-l2":  # reflectancia: DN*0.0000275-0.2 (escala C2 L2)
         rojo, nir = rojo * 0.0000275 - 0.2, nir * 0.0000275 - 0.2
+    elif _tiene_offset_s2(escena):  # BOA_ADD_OFFSET: reflectancia = (DN-1000)/10000
+        rojo, nir = rojo - 1000, nir - 1000
     r = ndvi(rojo, nir)
-    r[_mascara(escena, coleccion, bbox, rojo.shape)] = np.nan
+    r[vacio] = np.nan
     return _escribir(salida, [r], transform, crs, "float32", np.nan)

@@ -22,7 +22,8 @@ def test_ndvi_division_cero():
 class _Item:
     def __init__(self, id_, nubes, fecha):
         self.id = id_
-        self.properties = {"eo:cloud_cover": nubes, "datetime": fecha + "T16:00:00Z"}
+        self.properties = {"eo:cloud_cover": nubes, "datetime": fecha + "T16:00:00Z",
+                           "s2:processing_baseline": "05.10"}
         self.assets = {"B04": type("A", (), {"href": f"{id_}/B04.tif"})()}
 
 
@@ -50,6 +51,7 @@ def test_buscar_escenas_filtra_nubes():
     assert c.kw["query"] == {"eo:cloud_cover": {"lt": 20}}
     assert c.kw["datetime"] == "2024-02-01/2024-02-28"
     assert [e["id"] for e in r] == ["a", "b"]
+    assert r[0]["coleccion"] == "sentinel-2-l2a" and r[0]["baseline"] == "05.10"
     assert r[0]["fecha"] == "2024-02-01" and r[0]["assets"]["B04"] == "a/B04.tif"
 
 
@@ -81,7 +83,7 @@ def escena(tmp_path):
     nir = np.full((4, 4), 300, np.uint16)
     scl = np.full((4, 4), 4, np.uint8)
     scl[0, 0] = 9  # nube
-    return {"id": "e", "fecha": "2024-02-01", "nubes": 1.0, "assets": {
+    return {"id": "e", "fecha": "2021-06-01", "nubes": 1.0, "coleccion": "sentinel-2-l2a", "assets": {
         "B04": _tif(tmp_path / "b04.tif", rojo, "uint16"),
         "B03": _tif(tmp_path / "b03.tif", rojo, "uint16"),
         "B08": _tif(tmp_path / "b08.tif", nir, "uint16"),
@@ -110,3 +112,66 @@ def test_calcular_ndvi_raster(escena, tmp_path):
         assert d.count == 1 and d.dtypes[0] == "float32"
         a = d.read(1)
         assert np.isnan(a[0, 0]) and a[1, 1] == pytest.approx(0.5)
+
+
+def _s2(tmp_path, rojo, nir, fecha, baseline=None):
+    sc = np.full((4, 4), 4, np.uint8)
+    e = {"id": "s", "fecha": fecha, "nubes": 1.0, "coleccion": "sentinel-2-l2a", "assets": {
+        "B04": _tif(tmp_path / "r.tif", np.full((4, 4), rojo, np.uint16), "uint16"),
+        "B08": _tif(tmp_path / "n.tif", np.full((4, 4), nir, np.uint16), "uint16"),
+        "SCL": _tif(tmp_path / "s.tif", sc, "uint8")}}
+    if baseline:
+        e["baseline"] = baseline
+    return e
+
+
+def _ndvi(e, tmp_path):
+    with rasterio.open(satelite.calcular_ndvi_raster(e, BBOX, tmp_path / "o.tif")) as d:
+        return d.read(1)
+
+
+def test_ndvi_s2_offset_posterior_2022(tmp_path):
+    assert _ndvi(_s2(tmp_path, 1100, 1500, "2024-02-01"), tmp_path)[1, 1] == pytest.approx(0.6667, abs=1e-3)
+    assert _ndvi(_s2(tmp_path, 1100, 1500, "2021-02-01", "05.10"), tmp_path)[1, 1] == pytest.approx(0.6667, abs=1e-3)
+
+
+def test_ndvi_s2_sin_offset_anterior_2022(tmp_path):
+    assert _ndvi(_s2(tmp_path, 1100, 1500, "2021-02-01"), tmp_path)[1, 1] == pytest.approx(0.1538, abs=1e-3)
+    assert _ndvi(_s2(tmp_path, 1100, 1500, "2024-02-01", "03.00"), tmp_path)[1, 1] == pytest.approx(0.1538, abs=1e-3)
+
+
+def test_ndvi_s2_nodata_cero(tmp_path):
+    e = _s2(tmp_path, 0, 0, "2024-02-01")
+    assert np.isnan(_ndvi(e, tmp_path)).all()
+
+
+@pytest.fixture
+def landsat(tmp_path):
+    rojo = np.full((4, 4), 10000, np.uint16)
+    nir = np.full((4, 4), 30000, np.uint16)
+    rojo[3, 3] = nir[3, 3] = 0  # relleno
+    qa = np.zeros((4, 4), np.uint16)
+    qa[0, 0] = 1 << 3  # nube
+    qa[0, 1] = 1 << 1  # nube dilatada
+    qa[0, 2] = 1 << 4  # sombra
+    qa[0, 3] = 1 << 2  # no es máscara
+    qa[2, 2] = 1  # relleno QA
+    return {"id": "l", "fecha": "2024-02-01", "nubes": 1.0, "coleccion": "landsat-c2-l2", "assets": {
+        "red": _tif(tmp_path / "lr.tif", rojo, "uint16"),
+        "nir08": _tif(tmp_path / "ln.tif", nir, "uint16"),
+        "qa_pixel": _tif(tmp_path / "lq.tif", qa, "uint16")}}
+
+
+def test_ndvi_landsat(landsat, tmp_path):
+    a = _ndvi(landsat, tmp_path)
+    esperado = (0.625 - 0.075) / (0.625 + 0.075)
+    assert a[1, 1] == pytest.approx(esperado, abs=1e-4)
+    assert a[0, 3] == pytest.approx(esperado, abs=1e-4)
+    for ij in [(0, 0), (0, 1), (0, 2), (2, 2), (3, 3)]:
+        assert np.isnan(a[ij])
+
+
+def test_componer_landsat(landsat, tmp_path):
+    with rasterio.open(satelite.componer(landsat, ["red", "nir08"], BBOX, tmp_path / "c.tif")) as d:
+        a = d.read(1)
+        assert a[0, 0] == a[0, 1] == a[0, 2] == 0 and a[0, 3] == 10000

@@ -28,4 +28,5 @@ packages = ["mapasbio", "mapasbio.qgis"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Use `@` matmul instead of `\\*` mul operator:PendingDeprecationWarning"]
 markers = ["qgis: requiere PyQGIS (se omite si QGIS no está disponible)"]
