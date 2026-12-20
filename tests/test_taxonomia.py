@@ -79,3 +79,13 @@ def test_error_de_red_no_escribe(tmp_path):
     with pytest.raises(RuntimeError, match="sin conexión"):
         resolver_nombres(["Bufo marinus"], roto)
     assert not (tmp_path / "01_taxonomia" / "nombres.csv").exists()
+
+
+def test_subespecie_aceptada_conserva_trinomio():
+    r = {"scientificName": "Canis lupus baileyi Nelson & Goldman, 1929", "canonicalName": "Canis lupus baileyi",
+         "rank": "SUBSPECIES", "status": "ACCEPTED", "confidence": 97, "matchType": "EXACT",
+         "species": "Canis lupus"}
+    f = resolver_nombres(["Canis lupus baileyi"], falso(r))[0]
+    assert f["estado"] == "ACEPTADO"
+    assert f["nombre_aceptado"] == "Canis lupus baileyi"
+    assert f["autoridad"] == "Nelson & Goldman, 1929"

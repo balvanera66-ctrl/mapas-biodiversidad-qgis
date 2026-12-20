@@ -30,7 +30,8 @@ def _fila(original: str, r: dict, hoy: str) -> dict:
     if tipo == "NONE":
         estado = "NO_ENCONTRADO"
     else:
-        aceptado = r.get("species") or r.get("canonicalName", "")
+        # aceptado: conservar el nombre consultado (puede ser infraespecífico); sinónimo: especie aceptada
+        aceptado = r.get("canonicalName", "") if estado_gbif == "ACCEPTED" else r.get("species") or r.get("canonicalName", "")
         if tipo in ("FUZZY", "HIGHERRANK") or confianza < 90 or estado_gbif == "DOUBTFUL":
             estado = "REVISAR"
         elif estado_gbif in _SINONIMOS:
