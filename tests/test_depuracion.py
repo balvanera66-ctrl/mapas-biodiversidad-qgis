@@ -127,3 +127,11 @@ def test_guardar_depuracion(tmp_path):
     j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
     assert j == {"motivos": ["coord_cero"], "conteos": {"coord_cero": 1}}
     assert not list((tmp_path / "00_originales").iterdir())
+
+
+def test_fechas_no_iso_no_se_marcan_y_limite_superior_inclusivo():
+    df = _df([{"lat": 1.2345, "lon": 1.2345, "fecha": "05/01/2020"},
+              {"lat": 1.2345, "lon": 2.2345, "fecha": "2020-01-31"},
+              {"lat": 1.2345, "lon": 3.2345, "fecha": "2020-01-31T10:30:00Z"},
+              {"lat": 1.2345, "lon": 4.2345, "fecha": "2020-02-01"}])
+    assert _motivos(df, fechas=("2020-01-01", "2020-01-31")) == ["", "", "", "fuera_de_fechas"]

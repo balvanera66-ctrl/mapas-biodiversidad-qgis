@@ -80,6 +80,7 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) ->
     m = {"coord_vacia": ~ok}
     m["fuera_de_rango"] = ok & ((lat.abs() > 90) | (lon.abs() > 180))
     m["coord_cero"] = ok & (lat == 0) & (lon == 0)
+    # shortcut: aproximación sin tabla de centroides; agregar tablas de centroides e instituciones en v2.
     m["precision_baja"] = ok & (lat.round(2) == lat) & (lon.round(2) == lon)
     clave = pd.DataFrame({"e": out["especie"], "a": lat.round(4), "o": lon.round(4), "f": out["fecha"]})
     m["duplicado"] = ok & clave.duplicated(keep="first")
@@ -96,7 +97,7 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) ->
     m["atipico_geografico"] = atip
     fdt = pd.Series(False, index=out.index)
     if fechas:
-        f = pd.to_datetime(out["fecha"].astype(str).str[:10], errors="coerce", format="mixed")
+        f = pd.to_datetime(out["fecha"].astype(str).str[:10], errors="coerce", format="%Y-%m-%d")
         fdt = f.notna() & ((f < pd.Timestamp(fechas[0])) | (f > pd.Timestamp(fechas[1])))
     m["fuera_de_fechas"] = fdt
     for k in MOTIVOS:
