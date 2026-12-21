@@ -59,7 +59,7 @@ que se regenera y **borra lo que el usuario cambió a mano**.
   manuales.
 
 **Cuál conector (decisión de Claude):** `nkarasiak/qgis-mcp`. Frente a `jjsantos01/qgis_mcp`:
-está mantenido (v0.16.3, diciembre de 2026), se instala desde el administrador de complementos de
+es el "QGIS MCP" publicado en el repositorio oficial de complementos de QGIS (plugins.qgis.org, ID 4831; no hay uno hecho por el proyecto QGIS), está mantenido (v0.16.2 estable ahí, diciembre de 2026), se instala desde el administrador de complementos de
 QGIS, soporta QGIS 3.28+ y Windows, tiene herramientas de composición y captura de pantalla, token
 opcional y escucha solo en `localhost`. El de jjsantos01 se probó solo en QGIS 3.22, no tiene
 licencia visible ni herramientas de composición.
@@ -70,7 +70,7 @@ licencia visible ni herramientas de composición.
 - El usuario instala "QGIS MCP" desde el administrador de complementos de QGIS y pulsa
   "Start Server".
 - Claude Code: `claude mcp add -s user qgis -- uvx --from <zip de una versión fija> qgis-mcp-server`.
-  Plugin y servidor en **la misma versión fija** (el conector lo exige); la versión probada se
+  Plugin y servidor en **la misma versión fija** (el conector lo exige; la estable del repositorio de QGIS, hoy 0.16.2); la versión probada se
   anota en `fuentes.md` / README.
 - **Token obligatorio** (`QGIS_MCP_TOKEN`): sin él, cualquier programa local puede correr código
   en QGIS. La skill guía cómo ponerlo en ambos lados sin escribirlo en el chat ni en el repo.
