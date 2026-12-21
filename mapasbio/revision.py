@@ -229,12 +229,17 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         sin_aprobar = set(_sinonimos_sin_aprobar(nombres, aprobadas))
         res = nombres[(nombres["estado"] == "ACEPTADO")
                       | ((nombres["estado"] == "SINONIMO") & ~nombres["nombre_original"].isin(sin_aprobar))]
-        sinon = int((res["estado"] == "SINONIMO").sum())
+        nota = res["nota"].fillna("").astype(str) if "nota" in res else pd.Series("", index=res.index)
+        escritura = int(((res["estado"] == "SINONIMO") & nota.str.contains("escritura")).sum())
+        sinon = int((res["estado"] == "SINONIMO").sum()) - escritura
         pend = len(nombres) - len(res)
         pendientes |= pend > 0
         f = (f"Los nombres científicos se validaron con {aut}: se {'resolvió' if len(res) == 1 else 'resolvieron'} "
-             f"{_n(len(res), 'nombre', 'nombres')}, {_n(sinon, 'de ellos sinónimo actualizado', 'de ellos sinónimos actualizados')} "
-             "al nombre aceptado")
+             f"{_n(len(res), 'nombre', 'nombres')}")
+        if sinon:
+            f += f", {_n(sinon, 'de ellos sinónimo actualizado', 'de ellos sinónimos actualizados')} al nombre aceptado"
+        if escritura:
+            f += f", {_n(escritura, 'corrección de escritura', 'correcciones de escritura')}"
         if pend:
             f += f"; {_n(pend, 'quedó pendiente', 'quedaron pendientes')} de revisión"
         frases.append(f + ".")
@@ -255,8 +260,13 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
             frases.append("Criterios de exclusión sin aprobación registrada: " + det(no) + ".")
     total, conservados = (excl or {}).get("total"), (excl or {}).get("conservados")
     if isinstance(total, int) and isinstance(conservados, int):  # exclusiones.json anteriores no los traen
-        frases.append(f"Tras la depuración se conservaron {conservados} de {_n(total, 'registro', 'registros')} "
-                      "(un registro puede cumplir varios criterios).")
+        f = (f"Tras la depuración se conservaron {conservados} de {_n(total, 'registro', 'registros')} "
+             "(un registro puede cumplir varios criterios)")
+        limpio_f, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["lat", "lon"])
+        if limpio_f is not None and "fuente" in limpio_f and len(limpio_f):
+            c = limpio_f["fuente"].astype(str).value_counts()
+            f += "; por fuente: " + ", ".join(f"{k} ({v})" for k, v in c.items())
+        frases.append(f + ".")
 
     limpio, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["lat", "lon"])
     if limpio is not None:

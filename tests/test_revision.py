@@ -277,3 +277,17 @@ def test_metodos_cita_capas_fechas_unicas_y_marcas_conservadas(tmp_path):
     assert "Capas geográficas: INEGI (CC-BY)." in m
     assert "atipico_geografico (2 registros)" in m and "en_mar (1 registro)" in m
     assert "se conservaron por decisión de los autores" in m
+
+
+def test_metodos_correccion_de_escritura_y_composicion_por_fuente(tmp_path):
+    # segunda corrida real: "Paraphiddipus" -> "Paraphidippus" se describía como "sinónimo actualizado"
+    p = _limpio(tmp_path)
+    pd.DataFrame([{"nombre_original": "Bufo marinus", "nombre_aceptado": "Rhinella marina", "autoridad": "x",
+                   "estado": "SINONIMO", "confianza": 0, "fuente": "Amphibian Species of the World",
+                   "fecha_consulta": "2026-01-02", "nota": "corrección de escritura"}]).to_csv(
+        p / "01_taxonomia" / "nombres.csv", index=False)
+    (p / "02_depuracion" / "limpio.csv").write_text(
+        "lat,lon,fuente\n20.6,-89,iNaturalist\n20.7,-89,iNaturalist\n20.8,-89,GBIF\n", encoding="utf-8")
+    m = redactar_metodos(p)
+    assert "1 corrección de escritura" in m and "sinónimo" not in m
+    assert "por fuente: iNaturalist (2), GBIF (1)" in m

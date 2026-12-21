@@ -106,6 +106,10 @@ decisión aprobada: `nombre_aceptado`, `estado` → `ACEPTADO` o `SINONIMO`, `fu
 consultado, `fecha_consulta` → hoy), guárdalo con `guardar_tabla` y registra:
 `registrar(RUTA, "taxonomía: aplicadas N decisiones aprobadas en nombres.csv")`.
 
+Si la decisión aprobada corrige solo la **escritura** del nombre (p. ej. *Paraphiddipus* →
+*Paraphidippus*), pon en la columna `nota` "corrección de escritura": el párrafo de métodos la
+describe así y no como sinónimo.
+
 Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 
 ## Qué escribes

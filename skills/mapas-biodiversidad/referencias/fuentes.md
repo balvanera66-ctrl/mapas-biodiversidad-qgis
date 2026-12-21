@@ -30,14 +30,27 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - URL: http://www.snib.mx/ (portal de CONABIO: https://www.gob.mx/conabio)
 - Licencia: verificar la licencia vigente en el sitio y en los metadatos de cada ejemplar o
   proyecto.
-- Uso: descarga manual del CSV; el usuario lo deja en `00_originales/` y se importa con
-  `leer_csv_campo`.
-- Cómo citar: según la cita indicada en los metadatos del proyecto o la consulta descargada.
+- Uso: descarga manual del CSV (https://www.snib.mx/ejemplares/descarga/, llega por correo); el
+  usuario lo deja en `00_originales/` y se importa con `leer_csv_campo`.
+- **Sin formulario, vía EncicloVida** (comprobado 2026-12-21): la ficha de la especie
+  (`https://enciclovida.mx/especies/<id>`) usa dos servicios públicos:
+  `https://enciclovida.mx/explora-por-region/ejemplares?catalogo_id=<id de catálogo>` (lista de
+  ejemplares `[lon, lat, id]` agrupados por tipo; el 5 son observaciones de NaturaLista) y
+  `https://enciclovida.mx/explora-por-region/ejemplar?ejemplar_id=<id>` (detalle: fecha, colección,
+  institución, `urlorigen`). Muchos registros del SNIB son copias de NaturaLista o de GBIF: conserva
+  `urlorigen` para marcar duplicados y observaciones no vigentes.
+- Cómo citar: según la cita indicada en los metadatos del proyecto o la consulta descargada; si se
+  usó EncicloVida: `CONABIO (<año>). Sistema Nacional de Información sobre Biodiversidad (SNIB),
+  ejemplares consultados en EncicloVida (https://enciclovida.mx), <fecha de consulta>.`
 
 ### Datos abiertos UNAM
 - URL: https://datosabiertos.unam.mx/
 - Licencia: verificar la licencia vigente en el sitio (cada colección indica sus condiciones).
-- Uso: descarga manual del CSV en `00_originales/` y luego `leer_csv_campo`.
+- Uso: descarga manual del CSV en `00_originales/` y luego `leer_csv_campo`. La descarga del portal
+  también llega por correo. Para saber si hay registros antes de pedirla, el portal usa un servicio
+  público de búsqueda: `POST https://datosabiertos.unam.mx/ccud_search431/biodiversity_v_pub_v/select`
+  con `q` (p. ej. `+"Paraphidippus" +"aurantius"`), `wt=json`, `df=full`. Guarda la respuesta como
+  evidencia si no hay registros.
 - Cómo citar: con la cita que indica la ficha de la colección, más la fecha de consulta.
 
 ## Capas geográficas
@@ -49,8 +62,25 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - Cómo citar: `INEGI (<año>). <Nombre del producto>. Instituto Nacional de Estadística y
   Geografía, Aguascalientes, México.`
 
+### CONABIO — Uso de suelo y vegetación modificado por CONABIO (1999)
+- Descarga directa: geoportal de CONABIO, capa `usv731mgw`
+  (http://www.conabio.gob.mx/informacion/gis/maps/geo/usv731mgw.zip, ~150 MB). Escala 1:1 000 000.
+  No es la serie VII del INEGI.
+- Licencia (metadato `usv731mgw.xml`): sin restricciones.
+- Cómo citar: `CONABIO (1999). 'Uso de suelo y vegetación modificado por CONABIO'. Escala
+  1:1 000 000. Comisión Nacional para el Conocimiento y Uso de la Biodiversidad. México.`
+
+### INEGI — División política estatal 1:250 000 (2015), vía geoportal de CONABIO
+- Descarga directa: capa `dest_2015gw`
+  (http://www.conabio.gob.mx/informacion/gis/maps/geo/dest_2015gw.zip).
+- Licencia de la copia del geoportal (metadato): CC BY-NC 2.5 MX, citar la fuente y a CONABIO.
+- Cómo citar: `INEGI (2016). 'División política estatal 1:250000. 2015', escala 1:250 000, edición
+  2015. Instituto Nacional de Estadística y Geografía. Obtenido de Cartografía geoestadística
+  urbana y rural amanzanada, geoportal de CONABIO.`
+
 ### Natural Earth
-- URL: https://www.naturalearthdata.com/
+- URL: https://www.naturalearthdata.com/ (anota la versión del archivo `*.VERSION.txt` del zip;
+  5.1.1 en diciembre de 2026)
 - Licencia: dominio público.
 - Cómo citar: no es obligatorio; se recomienda `Made with Natural Earth` o
   `Natural Earth (https://www.naturalearthdata.com/)`.
