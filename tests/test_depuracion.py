@@ -121,6 +121,30 @@ def test_marca_atipico_geografico():
     assert m[-1] == "atipico_geografico" and all("atipico" not in x for x in m[:-1])
 
 
+def test_atipico_no_marca_un_grupo_lejano_con_vecinos():
+    # primera corrida real: el criterio de distancia al centro marcó 187 registros del suroeste de
+    # Yucatán, todos dentro de la distribución nativa y con vecinos a pocos km
+    centro = [{"lat": 21.0 + i * 0.02, "lon": -89.6 + (i % 4) * 0.02} for i in range(30)]
+    lejos = [{"lat": 18.2 + i * 0.05, "lon": -92.3 + (i % 3) * 0.05} for i in range(10)]  # ~400 km
+    assert not any("atipico" in x for x in _motivos(_df(centro + lejos)))
+
+
+def test_atipico_aislado_aunque_tenga_copia():
+    filas = [{"lat": 21.0 + i * 0.02, "lon": -89.6 + (i % 4) * 0.02} for i in range(12)]
+    filas += [{"lat": 25.1234, "lon": -80.1234, "fuente": "GBIF"}, {"lat": 25.1234, "lon": -80.1234, "fuente": "iNaturalist"}]
+    m = _motivos(_df(filas))
+    assert "atipico_geografico" in m[-1] and "atipico_geografico" in m[-2]
+    assert not any("atipico" in x for x in m[:-2])
+
+
+def test_atipico_umbral_configurable():
+    filas = [{"lat": 21.0 + i * 0.02, "lon": -89.6 + (i % 4) * 0.02} for i in range(12)]
+    filas.append({"lat": 21.6, "lon": -89.6})  # ~42 km del registro más cercano
+    df = _df(filas)
+    assert "atipico" not in list(marcar_registros(df)["motivos"])[-1]
+    assert "atipico" in list(marcar_registros(df, umbral_atipico_km=30)["motivos"])[-1]
+
+
 def test_atipico_no_marca_con_pocos_registros():
     filas = [{"lat": 19.1234 + i * 0.01, "lon": -99.1234, "fecha": f"2020-01-{i + 1:02d}"} for i in range(5)]
     filas.append({"lat": 25.1234, "lon": -90.1234})

@@ -74,12 +74,25 @@ def _haversine_km(lat, lon, lat0, lon0):
     return 12742 * np.arcsin(np.sqrt(a))
 
 
+def _vecino_mas_cercano_km(lat: np.ndarray, lon: np.ndarray, bloque: int = 500) -> np.ndarray:
+    # shortcut: matriz por bloques (n x bloque); con más de ~50 000 coordenadas usar un índice espacial
+    salida = np.empty(len(lat))
+    for i in range(0, len(lat), bloque):
+        d = _haversine_km(lat[None, :], lon[None, :], lat[i:i + bloque, None], lon[i:i + bloque, None])
+        d[np.arange(d.shape[0]), np.arange(i, i + d.shape[0])] = np.inf
+        salida[i:i + bloque] = d.min(axis=1)
+    return salida
+
+
 def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
-                     umbral_incertidumbre_m: float = 10000, decimales_duplicado: int = 4) -> pd.DataFrame:
+                     umbral_incertidumbre_m: float = 10000, decimales_duplicado: int = 4,
+                     umbral_atipico_km: float = 100) -> pd.DataFrame:
     """Marca (no borra) cada registro con los motivos de MOTIVOS.
 
     decimales_duplicado: 4 ≈ 11 m, 3 ≈ 110 m (misma especie, coordenada redondeada y fecha).
     umbral_incertidumbre_m: incertidumbre declarada desde la que se marca incertidumbre_alta.
+    umbral_atipico_km: atipico_geografico = más lejos que esto del registro más cercano de la misma
+    especie (con al menos 10 registros de la especie).
     """
     out = df.copy().reset_index(drop=True)
     lat = pd.to_numeric(out["lat"], errors="coerce")
@@ -93,16 +106,21 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     clave = pd.DataFrame({"e": out["especie"], "a": lat.round(decimales_duplicado),
                           "o": lon.round(decimales_duplicado), "f": out["fecha"]})
     m["duplicado"] = ok & clave.duplicated(keep="first")
+    # Distancia al vecino más cercano (otra coordenada de la misma especie). La distancia al centro de
+    # los registros marcaba zonas enteras de la distribución nativa cuando los datos se concentran
+    # en una ciudad (primera corrida real: 187 registros del suroeste de Yucatán).
     atip = pd.Series(False, index=out.index)
     valido = ok & ~m["fuera_de_rango"]
     for _, idx in out[valido].groupby("especie").groups.items():
         if len(idx) < 10:
             continue
-        d = _haversine_km(lat[idx].to_numpy(), lon[idx].to_numpy(), lat[idx].median(), lon[idx].median())
-        med = np.median(d)
-        mad = np.median(np.abs(d - med))
-        if mad > 0:
-            atip[idx] = d > med + 3 * mad
+        coords = pd.DataFrame({"a": lat[idx], "o": lon[idx]})
+        unicas = coords.drop_duplicates().to_numpy()  # las copias exactas no cuentan como vecinas
+        if len(unicas) < 2:
+            continue
+        cercano = _vecino_mas_cercano_km(unicas[:, 0], unicas[:, 1])
+        lejos = {tuple(c) for c, d in zip(unicas, cercano) if d > umbral_atipico_km}
+        atip[idx] = [(a, o) in lejos for a, o in zip(coords.a, coords.o)]
     m["atipico_geografico"] = atip
     fdt = pd.Series(False, index=out.index)
     if fechas:
