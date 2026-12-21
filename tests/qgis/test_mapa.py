@@ -126,6 +126,8 @@ def test_cuadricula_cabe_en_la_exportacion():
     m.zoomToExtent(QgsRectangle(-92, 18, -87, 22))
     mapa._cuadricula(m, QgsRectangle(-92, 18, -87, 22))
     assert m.boundingRect().width() > m.rect().width()
+    g = m.grids().asList()[0]
+    assert g.annotationFormat() == g.DecimalWithSuffix and g.annotationPrecision() == 0  # "92°W"
 
 
 def test_capas_con_nombre_fuera_de_leyenda_y_fuentes_usadas(tmp_path):
@@ -151,7 +153,7 @@ def test_capas_con_nombre_fuera_de_leyenda_y_fuentes_usadas(tmp_path):
     assert p.metadata().title() == "Registros de Bufo marinus"
     puntos = [c for c in p.mapLayers().values() if c.name() == "Registros"][0]
     etiquetas = [c.label() for c in puntos.renderer().categories()]
-    assert etiquetas == ["<i>Ateles geoffroyi</i>", "<i>Bufo marinus</i>"]
+    assert etiquetas == ["<i>Ateles geoffroyi</i> (n = 1)", "<i>Bufo marinus</i> (n = 2)"]
     assert puntos.renderer().categories()[0].symbol().size() == 1.5
 
 

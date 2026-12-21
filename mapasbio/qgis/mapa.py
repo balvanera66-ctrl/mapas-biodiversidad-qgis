@@ -103,7 +103,8 @@ def _extension_en(capa, crs, proyecto_qgis) -> QgsRectangle:
     return transf.transformBoundingBox(capa.extent())
 
 
-def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: bool = False) -> None:
+def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: bool = False,
+                mostrar_n: bool = True) -> None:
     indice = capa.fields().indexOf(campo)
     if indice < 0:
         raise ValueError(f"La capa de puntos no tiene la columna '{campo}' para la leyenda.")
@@ -114,6 +115,9 @@ def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: 
             "name": "circle", "color": PALETA[i % len(PALETA)], "outline_color": "#333333",
             "outline_width": "0.2", "size": str(tamano)})
         etiqueta = f"<i>{valor}</i>" if cursiva else str(valor)
+        if mostrar_n:  # el N de cada categoría en la leyenda
+            n = sum(1 for f in capa.getFeatures() if f[campo] == valor)
+            etiqueta += f" (n = {n:,})".replace(",", " ")
         categorias.append(QgsRendererCategory(valor, simbolo, etiqueta))
     capa.setRenderer(QgsCategorizedSymbolRenderer(campo, categorias))
 
@@ -138,7 +142,9 @@ def _cuadricula(mapa: QgsLayoutItemMap, extension_grados: QgsRectangle) -> None:
         linea.setColor(QColor(150, 150, 150, 160))
         linea.setWidth(0.1)
     grid.setAnnotationEnabled(True)
-    grid.setAnnotationFormat(QgsLayoutItemMapGrid.DegreeMinute)
+    # grados enteros: "92°W"; intervalos menores: grados y minutos
+    grid.setAnnotationFormat(QgsLayoutItemMapGrid.DecimalWithSuffix if paso >= 1
+                             else QgsLayoutItemMapGrid.DegreeMinute)
     grid.setAnnotationPrecision(0)
     # latitud a la izquierda, longitud arriba y abajo; la derecha choca con la columna lateral
     G = QgsLayoutItemMapGrid
@@ -211,7 +217,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
         raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
     campo = opciones.get("campo_categoria", "especie")
     _simbologia(puntos, campo, float(opciones.get("tamano_punto", 2.4)),
-                bool(opciones.get("cursiva", campo == "especie")))
+                bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)))
 
     capas_json = leer_capas(proyecto)
     pedidas = opciones.get("capas")

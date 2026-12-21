@@ -49,6 +49,8 @@ cursivas automáticas cuando la categoría es `especie` (opción `cursiva`).
     conservaron por decisión de los autores.
 26. **`fuentes.md`**: entrada de Copernicus DEM con su atribución obligatoria; la de CONANP dice
     leer versión y licencia en el `anpmx.xml` (CC BY-NC 2.5 MX).
+27. **N en la leyenda** (`mostrar_n`, por omisión sí) y coordenadas en grados enteros como
+    "92°W" cuando el intervalo es de 1° o más.
 
 ## Pendientes (no bloquean este mapa)
 
