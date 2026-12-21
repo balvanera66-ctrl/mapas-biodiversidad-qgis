@@ -31,8 +31,12 @@ import sys
 
 from qgis.core import QgsApplication
 
+from mapasbio.qgis.vivo import en_vivo
+
 
 def iniciar_qgis() -> QgsApplication:
+    if en_vivo():  # ya hay un QGIS con ventana: no se crea otra aplicación
+        return QgsApplication.instance()
     # sin esto GDAL escribe .aux.xml junto a cada raster que lee, también en 00_originales/
     os.environ.setdefault("GDAL_PAM_ENABLED", "NO")
     app = QgsApplication([], False)
@@ -49,6 +53,6 @@ def iniciar_qgis() -> QgsApplication:
 def cerrar_qgis(app: QgsApplication) -> None:
     # Con el lanzador correr_en_qgis.py el proceso termina con os._exit: exitQgis no hace falta y, si el
     # script falló a medio proceso, tronaba dentro de exitQgis (segmentation fault) y se perdía su código.
-    if os.environ.get("MAPASBIO_LANZADOR") == "1":
+    if en_vivo() or os.environ.get("MAPASBIO_LANZADOR") == "1":
         return
     app.exitQgis()
