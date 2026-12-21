@@ -40,13 +40,20 @@ El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pi
 
 ### Que QGIS pueda importar `mapasbio`
 
-Las partes que usan QGIS (reproyectar, recortar, componer el mapa) se ejecutan con el Python de QGIS. Para que el Python de QGIS encuentre `mapasbio` se usa solo el método `PYTHONPATH` (para correr las pruebas de QGIS, ver CONTRIBUTING.md), en Git Bash:
+Las partes que usan QGIS (reproyectar, recortar, marcar puntos en el mar, componer el mapa) se ejecutan con el Python de QGIS. Para que el Python de QGIS encuentre `mapasbio` se usa solo el método `PYTHONPATH` (para correr las pruebas de QGIS, ver CONTRIBUTING.md), en Git Bash (en Windows `PYTHONPATH` separa con `;`):
 
 ```bash
-PYTHONPATH="<carpeta del plugin>" "/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" "<proyecto>/scripts/05_mapa.py"
+PYTHONPATH="<carpeta del plugin>;<carpeta del plugin>/.venv-qgis/Lib/site-packages" "/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" "<proyecto>/scripts/05_mapa.py"
 ```
 
-Nunca instales nada con `pip` dentro del Python de QGIS.
+Esos scripts también necesitan `pandas` y `PyYAML`, que el Python de QGIS puede no traer. La segunda ruta los toma de un entorno aparte, `.venv-qgis`, creado con el propio Python de QGIS (sin verificar con un QGIS real):
+
+```bash
+"/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" -m venv --system-site-packages "<carpeta del plugin>/.venv-qgis"
+"<carpeta del plugin>/.venv-qgis/Scripts/python" -m pip install pandas pyyaml
+```
+
+Si pip quiere instalar o cambiar `numpy` en `.venv-qgis`, no sigas: taparía el `numpy` de QGIS. Nunca instales nada con `pip` dentro del Python de QGIS; todo va en `.venv-qgis/`.
 
 ## Ejemplo de uso
 

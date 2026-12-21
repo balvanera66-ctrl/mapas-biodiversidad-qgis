@@ -38,7 +38,7 @@ hace el coordinador si el usuario elige otro en la Aprobación 4.
 Si el coordinador te pide **rehacer en otro SRC** (cambio aprobado en la Aprobación 4), lee
 `src` de `proyecto.yaml`, repite el paso 3 con ese código y vuelve a registrar las capas finales
 con el nuevo SRC (registrar la misma ruta reemplaza su entrada en `capas.json`, no la duplica; si
-la ruta cambia, la entrada vieja queda y hay que quitarla a mano).
+la ruta cambia, la entrada vieja queda: dilo en el informe).
 
 Consulta `skills/mapas-biodiversidad/referencias/fuentes.md` (en `RAIZ_PLUGIN`) para URL,
 licencia y cita. Descarga con un script numerado (`requests`) o pide al usuario que baje a mano
@@ -52,7 +52,7 @@ Script `scripts/NN_capas.py`, corrido con el Python de QGIS desde Bash (solo el 
 PYTHONPATH; nunca pip en el Python de QGIS):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_capas.py"
+PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_capas.py"
 ```
 
 

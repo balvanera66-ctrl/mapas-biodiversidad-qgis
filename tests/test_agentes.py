@@ -46,13 +46,23 @@ def _textos():
     return {p.name: p.read_text(encoding="utf-8") for p in [SKILL, *(RAIZ / "agents").glob("*.md")]}
 
 
+_PYTHONPATH_QGIS = 'PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages"'
+
+
 def test_comando_qgis_en_bash():
-    for nombre, texto in _textos().items():
+    textos = _textos()
+    textos["correr.py"] = (RAIZ / "mapasbio" / "qgis" / "correr.py").read_text(encoding="utf-8")
+    for nombre, texto in textos.items():
         assert "set PYTHONPATH" not in texto, f"{nombre}: sintaxis de cmd.exe"
         assert "--user" not in texto or "ni siquiera" in texto, f"{nombre}: apunta a pip en QGIS"
+        # cada comando con el Python de QGIS lleva también el site-packages de .venv-qgis (pandas, PyYAML)
+        for linea in texto.splitlines():
+            if "python-qgis-ltr.bat\" \"<" in linea and "PYTHONPATH=" in linea:
+                assert _PYTHONPATH_QGIS in linea, f"{nombre}: {linea}"
     skill = SKILL.read_text(encoding="utf-8")
     assert "${CLAUDE_PLUGIN_ROOT}" in skill
-    assert 'PYTHONPATH="<RAIZ_PLUGIN>"' in skill
+    assert _PYTHONPATH_QGIS in skill
+    assert "sin verificar con un QGIS real" in skill
 
 
 def test_aprobaciones_de_nombres_y_src():

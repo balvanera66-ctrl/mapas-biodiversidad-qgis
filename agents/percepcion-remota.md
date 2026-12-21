@@ -74,7 +74,7 @@ coordinador) en un script numerado corrido desde Bash con el Python de QGIS (sol
 PYTHONPATH):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_satelite_rep.py"
+PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_satelite_rep.py"
 ```
 
 Dentro del script: `app = iniciar_qgis()` … `cerrar_qgis(app)`. Registra solo los finales:

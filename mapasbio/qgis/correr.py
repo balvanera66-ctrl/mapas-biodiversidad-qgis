@@ -2,14 +2,15 @@
 
 Cómo usarlo en Windows (OSGeo4W o el instalador de QGIS):
 
-1. Abre la "OSGeo4W Shell" o una terminal en la carpeta de instalación de QGIS
-   (por ejemplo ``C:\\Program Files\\QGIS 3.34.0\\bin``).
-2. Corre tu script con el Python de QGIS:
+1. Corre tu script con el Python de QGIS desde Git Bash, en una sola línea (solo el método
+   PYTHONPATH; en Windows separa con ``;``):
 
-       python-qgis-ltr.bat ruta\\a\\mi_script.py
+       PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<ruta>/mi_script.py"
 
-   (si instalaste la versión más reciente y no la LTR, usa ``python-qgis.bat``).
-3. Dentro del script:
+   donde ``<QGIS>`` es p. ej. ``/c/Program Files/QGIS 3.34.0`` (``python-qgis.bat`` si instalaste
+   la versión más reciente y no la LTR). La segunda ruta aporta pandas y PyYAML desde
+   ``.venv-qgis`` (ver README; sin verificar con un QGIS real).
+2. Dentro del script:
 
        from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
        app = iniciar_qgis()
@@ -18,15 +19,9 @@ Cómo usarlo en Windows (OSGeo4W o el instalador de QGIS):
        finally:
            cerrar_qgis(app)
 
-Para que ``mapasbio`` se pueda importar, NO lo instales con
-``python-qgis-ltr.bat -m pip install -e .``: eso metería rasterio (con su propio GDAL)
-en el Python de QGIS y pide permisos de administrador bajo ``Program Files``.
-En su lugar, antes de correr el script apunta ``PYTHONPATH`` a la raíz del repositorio:
-
-    set PYTHONPATH=C:\ruta\al\repositorio\mapas-biodiversidad-qgis
-
-o instálalo solo para tu usuario y sin dependencias:
-``python-qgis-ltr.bat -m pip install --user --no-deps -e .``.
+Nunca instales nada con pip en el Python de QGIS (``pip install -e .`` metería rasterio, con su
+propio GDAL, y pide permisos de administrador bajo ``Program Files``): ``mapasbio`` se encuentra
+solo por el PYTHONPATH de arriba.
 Dentro de la consola de Python de QGIS no hace falta llamar a ``iniciar_qgis``.
 """
 from __future__ import annotations

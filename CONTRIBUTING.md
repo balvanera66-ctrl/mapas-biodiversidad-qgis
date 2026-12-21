@@ -14,7 +14,7 @@ python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
-Las pruebas que necesitan PyQGIS están marcadas con `qgis` y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest ni pandas y no se le instala nada con `pip`; en su lugar se crea un entorno virtual aparte, solo como lugar donde guardar pytest y compañía (sin verificar todavía con un QGIS real):
+Las pruebas que necesitan PyQGIS están marcadas con `qgis` y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest y puede no traer pandas ni PyYAML, que los módulos de `mapasbio.qgis` necesitan (`marcar_en_mar` importa pandas; `mapa.py` lee `proyecto.yaml` con PyYAML). No se le instala nada con `pip`; en su lugar se crea un entorno virtual aparte, solo como lugar donde guardar pytest y compañía, y su `site-packages` se agrega al `PYTHONPATH` (el mismo que usan los scripts del plugin; sin verificar todavía con un QGIS real):
 
 ```bash
 "<QGIS>/bin/python-qgis-ltr.bat" -m venv --system-site-packages .venv-qgis

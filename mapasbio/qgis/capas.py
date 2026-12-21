@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pandas as pd
 from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
@@ -110,6 +109,7 @@ def recortar(capa_ruta: Path, mascara: Path, salida: Path) -> Path:
 
 def marcar_en_mar(df: pd.DataFrame, tierra: Path) -> pd.DataFrame:
     """Marca (sin quitar) los puntos lat/lon que no caen sobre la capa de polígonos de tierra."""
+    import pandas as pd  # solo aquí: el resto del módulo (y mapa.py) importa sin pandas
     capa, tipo = _abrir(tierra)
     if tipo != "vector":
         raise ValueError(f"La capa de tierra debe ser vectorial: {tierra}")

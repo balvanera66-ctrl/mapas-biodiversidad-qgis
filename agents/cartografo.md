@@ -34,7 +34,7 @@ Script `scripts/NN_mapa.py` (NN = siguiente número libre), corrido con el Pytho
 Bash (solo el método PYTHONPATH; nunca pip en el Python de QGIS):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_mapa.py"
+PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_mapa.py"
 ```
 
 

@@ -138,7 +138,7 @@ finally:
 Córrelo desde Bash con el Python de QGIS (solo el método PYTHONPATH):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_en_mar.py"
+PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_en_mar.py"
 ```
 
 Después sigue con el Python normal: `resumen(pd.read_csv(archivo, ...))` de
