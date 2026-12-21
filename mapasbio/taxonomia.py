@@ -9,9 +9,11 @@ from pathlib import Path
 import requests
 
 URL = "https://api.gbif.org/v1/species/match"
+URL_ESPECIE = "https://api.gbif.org/v1/species/"
+URL_OCURRENCIAS = "https://api.gbif.org/v1/occurrence/search"
 FUENTE = "GBIF Backbone Taxonomy"
 COLUMNAS = ["nombre_original", "nombre_aceptado", "autoridad", "estado",
-            "confianza", "fuente", "fecha_consulta"]
+            "confianza", "fuente", "fecha_consulta", "nota"]
 _SINONIMOS = {"SYNONYM", "HETEROTYPIC_SYNONYM", "HOMOTYPIC_SYNONYM", "PROPARTE_SYNONYM"}
 _PARENTESIS = re.compile(r"\([^)]*\)")
 _ANIO = re.compile(r",?\s*\b\d{4}\b")
@@ -43,20 +45,66 @@ def _fila(original: str, r: dict, hoy: str) -> dict:
         if estado == "ACEPTADO":
             autoridad = r.get("scientificName", "").replace(r.get("canonicalName", ""), "", 1).strip()
     return {"nombre_original": original, "nombre_aceptado": aceptado, "autoridad": autoridad,
-            "estado": estado, "confianza": confianza, "fuente": FUENTE, "fecha_consulta": hoy}
+            "estado": estado, "confianza": confianza, "fuente": FUENTE, "fecha_consulta": hoy, "nota": ""}
+
+
+def _pedir(obtener, url, params=None):
+    try:
+        resp = obtener(url, params=params, timeout=30)
+        resp.raise_for_status()
+        return resp.json()
+    except requests.RequestException as e:
+        raise RuntimeError(f"sin conexión o error del servicio GBIF ({url}): {e}") from e
 
 
 def resolver_nombres(nombres: list[str], obtener=requests.get) -> list[dict]:
     hoy = date.today().isoformat()
     filas = []
     for n in nombres:
-        try:
-            resp = obtener(URL, params={"name": _limpiar(n), "verbose": "true"}, timeout=30)
-            resp.raise_for_status()
-            filas.append(_fila(n, resp.json(), hoy))
-        except requests.RequestException as e:
-            raise RuntimeError(f"sin conexión o error del servicio GBIF al consultar '{n}': {e}") from e
+        r = _pedir(obtener, URL, {"name": _limpiar(n), "verbose": "true"})
+        fila = _fila(n, r, hoy)
+        if fila["estado"] == "SINONIMO" and r.get("acceptedUsageKey"):
+            # la autoría del nombre aceptado (el match solo trae la del sinónimo)
+            fila["autoridad"] = _pedir(obtener, f"{URL_ESPECIE}{r['acceptedUsageKey']}").get("authorship", "").strip()
+        filas.append(fila)
     return filas
+
+
+def revisar_en_area(filas: list[dict], bbox: list[float], obtener=requests.get, umbral: float = 0.25) -> list[str]:
+    """Compara el nombre aceptado con sus congéneres registrados en GBIF dentro del área.
+
+    GBIF Backbone resuelve nombres sin mirar la geografía: en Yucatán dio Bufo marinus → Rhinella
+    marina, pero ahí la especie es R. horribilis (separada en 2016). Si el nombre aceptado tiene menos
+    de `umbral` de los registros del género en el área y otra especie tiene más, la fila pasa a
+    REVISAR con una nota de conteos, para confirmar la distribución en el catálogo del grupo.
+    Devuelve los avisos (uno por fila marcada).
+    """
+    oeste, sur, este, norte = bbox
+    avisos = []
+    for f in filas:
+        if f["estado"] not in ("ACEPTADO", "SINONIMO") or not f.get("nombre_aceptado"):
+            continue
+        m = _pedir(obtener, URL, {"name": f["nombre_aceptado"]})
+        especie, genero = m.get("speciesKey") or m.get("usageKey"), m.get("genusKey")
+        if not (especie and genero):
+            continue
+        datos = _pedir(obtener, URL_OCURRENCIAS, {
+            "genusKey": genero, "decimalLatitude": f"{sur},{norte}", "decimalLongitude": f"{oeste},{este}",
+            "hasCoordinate": "true", "occurrenceStatus": "PRESENT", "limit": 0,
+            "facet": "speciesKey", "facetLimit": 20})
+        conteos = {int(c["name"]): c["count"] for fc in datos.get("facets", [])
+                   if fc.get("field") == "SPECIES_KEY" for c in fc.get("counts", [])}
+        total, propio = sum(conteos.values()), conteos.get(int(especie), 0)
+        otros = {k: n for k, n in conteos.items() if k != int(especie)}
+        if not total or not otros or propio >= umbral * total or max(otros.values()) <= propio:
+            continue
+        clave = max(otros, key=otros.get)
+        otro = _pedir(obtener, f"{URL_ESPECIE}{clave}").get("canonicalName", str(clave))
+        f["estado"] = "REVISAR"
+        f["nota"] = (f"en el área (GBIF): {f['nombre_aceptado']}: {propio}, {otro}: {otros[clave]} "
+                     f"de {total} registros del género; posible separación reciente o nombre de otra región")
+        avisos.append(f"{f['nombre_original']}: {f['nota']}")
+    return avisos
 
 
 def guardar_tabla(filas: list[dict], ruta_proyecto: Path) -> Path:

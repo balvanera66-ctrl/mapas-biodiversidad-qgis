@@ -25,7 +25,7 @@ import re
 from datetime import date
 from pathlib import Path
 from mapasbio.proyecto import aprobaciones, cargar_config, registrar
-from mapasbio.taxonomia import resolver_nombres, guardar_tabla
+from mapasbio.taxonomia import resolver_nombres, revisar_en_area, guardar_tabla
 
 RUTA = Path(r"<ruta del proyecto>")
 DECISION = re.compile(r"^nombre: (.+?) → (.+?) \((.+)\)$")
@@ -45,13 +45,15 @@ def reaplicar(filas):
                 hechas.append(linea)
     return hechas
 
-especies = cargar_config(RUTA)["especies"]
-filas = resolver_nombres(especies)          # consulta GBIF Backbone Taxonomy, nombre por nombre
+cfg = cargar_config(RUTA)
+filas = resolver_nombres(cfg["especies"])   # consulta GBIF Backbone Taxonomy, nombre por nombre
+avisos = revisar_en_area(filas, cfg["area"]["bbox"])  # congéneres en el área: separaciones recientes
 hechas = reaplicar(filas)                   # antes de guardar: guardar_tabla sobrescribe nombres.csv
 destino = guardar_tabla(filas, RUTA)        # 01_taxonomia/nombres.csv
 registrar(RUTA, f"taxonomía: {len(filas)} nombres consultados en GBIF Backbone Taxonomy -> "
-                f"{destino.name}; {len(hechas)} decisiones aprobadas reaplicadas")
-print(hechas)
+                f"{destino.name}; {len(hechas)} decisiones aprobadas reaplicadas; "
+                f"{len(avisos)} nombres a revisar por su distribución en el área")
+print(hechas, avisos)
 ```
 
 Si es una **repetición** de la fase, `reaplicar` conserva las decisiones que el usuario ya
@@ -61,13 +63,22 @@ Los nombres con autor y año (`Bufo marinus (Linnaeus, 1758)`) se aceptan tal cu
 internet, `resolver_nombres` lanza un error claro y no escribe nada: díselo al coordinador.
 
 Estados posibles en `nombres.csv`: `ACEPTADO`, `SINONIMO` (con el nombre aceptado),
-`REVISAR` (coincidencia aproximada, rango superior, confianza < 90 o dudoso en GBIF) y
-`NO_ENCONTRADO`.
+`REVISAR` (coincidencia aproximada, rango superior, confianza < 90, dudoso en GBIF, o con
+`nota` de distribución) y `NO_ENCONTRADO`.
+
+**Distribución en el área (`revisar_en_area`):** GBIF Backbone resuelve nombres sin mirar la
+geografía. Si en el área del proyecto el nombre aceptado tiene menos de la cuarta parte de los
+registros del género y otra especie tiene más, la fila pasa a `REVISAR` y la columna `nota` trae
+los conteos (p. ej. en Yucatán: *Rhinella marina* 244, *R. horribilis* 919). Suele ser una
+separación reciente (*R. horribilis* se separó de *R. marina* en 2016) o un nombre de otra región.
 
 ## Paso 2 — Confirmar los REVISAR y NO_ENCONTRADO en el catálogo del grupo
 
 Para cada nombre `REVISAR` o `NO_ENCONTRADO`, consulta con WebFetch la autoridad del grupo y anota
-nombre válido, autor, sinónimos y el enlace de la ficha:
+nombre válido, autor, sinónimos y el enlace de la ficha. Si la fila trae `nota` de distribución,
+lee también la **distribución y los comentarios** de la ficha del nombre aceptado y de la del
+congénere que se indica: di cuál de los dos vive en el área y por qué (separación, cita del
+artículo). Propón también qué hacer con los registros publicados con el otro nombre en el área.
 
 | Grupo | Catálogo | Cómo buscar |
 |---|---|---|

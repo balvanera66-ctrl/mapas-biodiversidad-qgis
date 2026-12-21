@@ -131,7 +131,7 @@ Pregunta: "¿Apruebas este plan o cambiamos algo?". Con el sí:
 ## Aprobación 2 — Tabla de nombres dudosos
 
 Muestra solo los nombres `REVISAR` y `NO_ENCONTRADO` de `01_taxonomia/nombres.csv`: nombre
-original, propuesta, confianza, lo que encontró el `taxonomo` en el catálogo del grupo (con
+original, propuesta, confianza, la `nota` de distribución en el área si la hay, lo que encontró el `taxonomo` en el catálogo del grupo (con
 enlace). Muestra también, aparte, cada `SINONIMO` (original → aceptado): **cambiar un nombre por
 su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen en un conteo.
 
