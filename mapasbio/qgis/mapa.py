@@ -32,6 +32,7 @@ from qgis.core import (
     QgsRendererCategory,
     QgsTextFormat,
     QgsUnitTypes,
+    QgsVectorFileWriter,
     QgsVectorLayer,
 )
 from qgis.PyQt.QtGui import QColor, QFont
@@ -189,12 +190,13 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     """
     proyecto = Path(ruta_proyecto)
     existente = leer_opciones(proyecto)
+    guardar_nuevas = False
     if opciones is None:
         if not existente:
             raise ValueError(f"No hay opciones: crea {ARCHIVO_OPCIONES} o pasa un diccionario.")
         opciones = existente
     elif not existente:
-        guardar_opciones(proyecto, opciones)
+        guardar_nuevas = True  # se guarda hasta que el mapa se arma sin errores
     elif existente != json.loads(json.dumps(opciones, default=str)):
         raise ValueError(f"Ya existe {ARCHIVO_OPCIONES} y es distinto de las opciones dadas: "
                          f"edita {ARCHIVO_OPCIONES} (o bórralo) en vez de pasar otro diccionario.")
@@ -232,11 +234,19 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     qp.setTitle(_sin_html(titulo))
 
     # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
-    import processing
-
     gpkg = salida / "registros.gpkg"
     temporal = cargar_puntos(_ruta(proyecto, opciones["puntos"]), crs_id)
-    processing.run("native:savefeatures", {"INPUT": temporal, "OUTPUT": str(gpkg)})
+    # tabla "registros" dentro del GeoPackage: al recomponer se sobrescribe la tabla sin borrar el archivo,
+    # que puede seguir abierto por la corrida anterior (Windows no deja borrarlo)
+    opc = QgsVectorFileWriter.SaveVectorOptions()
+    opc.driverName = "GPKG"
+    opc.layerName = "registros"
+    opc.actionOnExistingFile = (QgsVectorFileWriter.CreateOrOverwriteLayer if gpkg.exists()
+                                else QgsVectorFileWriter.CreateOrOverwriteFile)
+    estado, mensaje = QgsVectorFileWriter.writeAsVectorFormatV3(
+        temporal, str(gpkg), qp.transformContext(), opc)[:2]
+    if estado != QgsVectorFileWriter.NoError:
+        raise RuntimeError(f"No se pudo escribir {gpkg}: {mensaje}")
     puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
     if not puntos.isValid() or puntos.featureCount() == 0:
         raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
@@ -256,7 +266,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         if c.get("nombre"):
             capa.setName(c["nombre"])
         if c.get("estilo"):
-            capa.loadNamedStyle(str(_ruta(proyecto, c["estilo"])))
+            qml = _ruta(proyecto, c["estilo"])
+            if not qml.exists() or not capa.loadNamedStyle(str(qml))[1]:
+                raise ValueError(f"No se pudo cargar el estilo .qml de la capa {c['ruta']}: {qml}")
         if c.get("filtro"):
             capa.setSubsetString(c["filtro"])
         extras.append(capa)
@@ -387,6 +399,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     qgz, png, pdf = salida / "mapa.qgz", salida / "mapa.png", salida / "mapa.pdf"
     if not qp.write(str(qgz)):
         raise RuntimeError(f"No se pudo guardar el proyecto QGIS: {qgz}")
+    if guardar_nuevas:
+        guardar_opciones(proyecto, opciones)
     if not exportar:
         return {"qgz": qgz, "faltantes": faltantes}
     exportador = QgsLayoutExporter(layout)

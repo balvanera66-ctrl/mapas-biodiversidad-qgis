@@ -230,3 +230,36 @@ def test_componer_con_dict_igual_al_archivo_sigue(tmp_path):
     opc = {"titulo": "T", "puntos": "02_depuracion/limpio.csv", "extension": (-90.0, 20.0, -88.0, 22.0)}
     (raiz / "05_mapas" / "opciones_mapa.json").write_text(json.dumps(opc), encoding="utf-8")  # tupla -> lista
     assert mapa.componer_mapa(raiz, opc, exportar=False)["qgz"].exists()
+
+
+def test_dict_invalido_no_deja_archivo(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    with pytest.raises(ValueError):
+        mapa.componer_mapa(raiz, {"titulo": "T"}, exportar=False)
+    with pytest.raises(ValueError):
+        mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv", "tamano": "A5"},
+                           exportar=False)
+    assert not (raiz / "05_mapas" / "opciones_mapa.json").exists()
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    assert (raiz / "05_mapas" / "opciones_mapa.json").exists()
+
+
+def test_recomponer_con_opciones_editadas(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    archivo = raiz / "05_mapas" / "opciones_mapa.json"
+    datos = json.loads(archivo.read_text(encoding="utf-8"))
+    datos["tamano_punto"] = 4.0
+    archivo.write_text(json.dumps(datos), encoding="utf-8")
+    res = mapa.componer_mapa(raiz, exportar=False)
+    p, _ = _layout(res["qgz"])
+    puntos = [c for c in p.mapLayers().values() if c.name() == "Registros"][0]
+    assert puntos.renderer().categories()[0].symbol().size() == 4.0
+
+
+def test_estilo_inexistente_rechaza(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    with pytest.raises(ValueError, match="falta.qml"):
+        mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv",
+                                  "capas": [{"ruta": "03_capas/vector/tierra.geojson", "estilo": "falta.qml"}]},
+                           exportar=False)
