@@ -158,6 +158,19 @@ Córrelo desde Bash con el Python de QGIS (solo el lanzador `correr_en_qgis.py`)
 primera corrida, 62 de 66 registros "en el mar" estaban a menos de 2 km de la costa; mediana
 317 m). Pon en el informe la distancia de los que quedan marcados.
 
+### `fuera_del_area` (requiere QGIS; solo si el proyecto tiene `area.poligono`)
+
+La descarga usa el rectángulo `area.bbox`, que trae registros de países o estados vecinos. En el
+mismo script de `en_mar` (o uno aparte), después de marcar:
+
+```python
+from mapasbio.qgis.capas import marcar_fuera_de_area
+marcado = marcar_fuera_de_area(marcado, RUTA / cfg["area"]["poligono"], margen_m=2000)
+```
+
+Agrega `marca_fuera_del_area` y `dist_area_m`. Con un país con costa usa `margen_m=2000` para no
+marcar registros de playa. Como `en_mar`, vuelve a correrlo cada vez que se rehaga `NN_marcado`.
+
 Después sigue con el Python normal: `resumen(pd.read_csv(archivo, ...))` de
 `mapasbio.depuracion` da los conteos por motivo para el informe. `en_mar` solo tiene sentido
 para especies terrestres; para especies marinas o costeras pregunta al coordinador antes de

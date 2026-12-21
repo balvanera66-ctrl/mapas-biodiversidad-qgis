@@ -13,8 +13,8 @@ from mapasbio.descarga import COLUMNAS
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
            "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta")
-# en_mar la marca mapasbio.qgis.capas.marcar_en_mar (requiere QGIS), no marcar_registros.
-MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar",)
+# en_mar y fuera_del_area los marca el Python de QGIS (mapasbio.qgis.capas), no marcar_registros.
+MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar", "fuera_del_area")
 _SINONIMOS = {
     "lat": {"lat", "latitud", "latitude", "decimallatitude"},
     "lon": {"lon", "longitud", "longitude", "decimallongitude", "lng"},
@@ -138,7 +138,7 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     m["incertidumbre_alta"] = ok & (incert >= umbral_incertidumbre_m)
     for k in MOTIVOS:
         out[f"marca_{k}"] = m[k].astype(bool)
-    marcas = pd.DataFrame({k: _marca(out, k) for k in MOTIVOS_EXCLUIBLES})  # conserva marca_en_mar previa
+    marcas = pd.DataFrame({k: _marca(out, k) for k in MOTIVOS_EXCLUIBLES})  # conserva las marcas previas de QGIS
     out["motivos"] = marcas.apply(lambda r: "; ".join(k for k in MOTIVOS_EXCLUIBLES if r[k]), axis=1)
     return out
 

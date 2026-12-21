@@ -236,3 +236,13 @@ def test_excluir_en_mar_sin_columna_no_quita_nada():
     assert len(aplicar_exclusiones(marcado, ["en_mar"])) == 1
     with pytest.raises(ValueError):
         aplicar_exclusiones(marcado, ["inventado"])
+
+
+def test_fuera_del_area_es_excluible_y_se_conserva():
+    from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
+    assert "fuera_del_area" in MOTIVOS_EXCLUIBLES
+    df = _df([{"lat": 19.4326, "lon": -99.1332}, {"lat": 20.4326, "lon": -98.1332}])
+    df["marca_fuera_del_area"] = [True, False]  # la pone el Python de QGIS
+    out = marcar_registros(df)
+    assert list(out["motivos"]) == ["fuera_del_area", ""]
+    assert len(aplicar_exclusiones(out, ["fuera_del_area"])) == 1

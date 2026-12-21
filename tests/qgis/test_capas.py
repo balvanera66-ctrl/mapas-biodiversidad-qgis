@@ -107,3 +107,15 @@ def test_marcar_en_mar_con_margen_costero(tmp_path):
     assert out["marca_en_mar"].tolist() == [False, False, True]
     assert out["dist_tierra_m"].iloc[0] == 0 and 900 < out["dist_tierra_m"].iloc[1] < 1300
     assert capas.marcar_en_mar(df, tierra, margen_m=500)["marca_en_mar"].tolist() == [False, True, True]
+
+
+def test_marcar_fuera_de_area(tmp_path):
+    # segunda corrida real (Paraphidippus en todo México): el rectángulo de descarga trae registros
+    # de Estados Unidos y Centroamérica; se marcan con el contorno del área
+    area = _poligono(tmp_path / "area.geojson", -90.0, 20.0, -88.0, 22.0)
+    df = pd.DataFrame({"lat": [21.0, 21.0, 25.0, math.nan], "lon": [-89.0, -87.99, -85.0, math.nan],
+                       "motivos": ["", "", "duplicado", "coord_vacia"]})
+    out = capas.marcar_fuera_de_area(df, area)  # sin margen por omisión: el borde es el del área
+    assert out["marca_fuera_del_area"].tolist() == [False, True, True, False]
+    assert out["motivos"].tolist() == ["", "fuera_del_area", "duplicado; fuera_del_area", "coord_vacia"]
+    assert capas.marcar_fuera_de_area(df, area, margen_m=2000)["marca_fuera_del_area"].tolist() == [False, False, True, False]

@@ -108,16 +108,12 @@ def recortar(capa_ruta: Path, mascara: Path, salida: Path) -> Path:
     return Path(salida)
 
 
-def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.DataFrame:
-    """Marca (sin quitar) los puntos lat/lon a más de `margen_m` de la capa de polígonos de tierra.
-
-    Agrega `dist_tierra_m` (0 en tierra). El margen evita marcar islas y costa que una capa gruesa
-    (Natural Earth 1:10m) dibuja mal: en la primera corrida real dejó 66 registros reales en el mar.
-    """
+def _fuera_de_poligonos(df, poligonos: Path, margen_m: float):
+    """(marca, distancia_m) por fila: True si el punto está a más de margen_m de los polígonos."""
     import pandas as pd  # solo aquí: el resto del módulo (y mapa.py) importa sin pandas
-    capa, tipo = _abrir(tierra)
+    capa, tipo = _abrir(poligonos)
     if tipo != "vector":
-        raise ValueError(f"La capa de tierra debe ser vectorial: {tierra}")
+        raise ValueError(f"La capa de polígonos debe ser vectorial: {poligonos}")
     geoms = {f.id(): QgsGeometry(f.geometry()) for f in capa.getFeatures() if f.hasGeometry()}
     indice = QgsSpatialIndex()
     for f in capa.getFeatures():
@@ -125,12 +121,11 @@ def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.
             indice.addFeature(f)
     transf = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), capa.crs(),
                                     QgsProject.instance())
-    out = df.copy()
-    lat = pd.to_numeric(out["lat"], errors="coerce")
-    lon = pd.to_numeric(out["lon"], errors="coerce")
     medir = QgsDistanceArea()
     medir.setSourceCrs(capa.crs(), QgsProject.instance().transformContext())
     medir.setEllipsoid("WGS84")
+    lat = pd.to_numeric(df["lat"], errors="coerce")
+    lon = pd.to_numeric(df["lon"], errors="coerce")
     marca, distancia = [], []
     for la, lo in zip(lat, lon):
         if pd.isna(la) or pd.isna(lo) or abs(la) > 90 or abs(lo) > 180:
@@ -153,10 +148,40 @@ def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.
                  for i in indice.nearestNeighbor(punto, 3) if i in geoms), default=float("inf"))
         marca.append(d > margen_m)
         distancia.append(d)
+    return marca, distancia
+
+
+def _agregar_motivo(out, motivo: str):
+    import pandas as pd
+    previos = out["motivos"].fillna("").astype(str) if "motivos" in out else pd.Series("", index=out.index)
+    out["motivos"] = ["; ".join(x for x in (m, motivo) if x) if s else m
+                      for m, s in zip(previos, out[f"marca_{motivo}"])]
+    return out
+
+
+def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.DataFrame:
+    """Marca (sin quitar) los puntos lat/lon a más de `margen_m` de la capa de polígonos de tierra.
+
+    Agrega `dist_tierra_m` (0 en tierra). El margen evita marcar islas y costa que una capa gruesa
+    (Natural Earth 1:10m) dibuja mal: en la primera corrida real dejó 66 registros reales en el mar.
+    """
+    import pandas as pd
+    out = df.copy()
+    marca, distancia = _fuera_de_poligonos(out, tierra, margen_m)
     out["marca_en_mar"] = pd.Series(marca, index=out.index, dtype=bool)
     out["dist_tierra_m"] = pd.Series(distancia, index=out.index, dtype=float).round(0)
-    previos = out["motivos"].fillna("").astype(str) if "motivos" in out else pd.Series("", index=out.index)
-    out["motivos"] = [
-        "; ".join(x for x in (m, "en_mar") if x) if en_mar else m
-        for m, en_mar in zip(previos, out["marca_en_mar"])]
-    return out
+    return _agregar_motivo(out, "en_mar")
+
+
+def marcar_fuera_de_area(df: pd.DataFrame, area: Path, margen_m: float = 0) -> pd.DataFrame:
+    """Marca (sin quitar) los puntos fuera del polígono del área de estudio (p. ej. el contorno de un país).
+
+    La descarga usa el rectángulo del área y trae registros de países vecinos. Agrega
+    `dist_area_m` (0 dentro). Con un país de costa, un margen de 2 km evita marcar registros de playa.
+    """
+    import pandas as pd
+    out = df.copy()
+    marca, distancia = _fuera_de_poligonos(out, area, margen_m)
+    out["marca_fuera_del_area"] = pd.Series(marca, index=out.index, dtype=bool)
+    out["dist_area_m"] = pd.Series(distancia, index=out.index, dtype=float).round(0)
+    return _agregar_motivo(out, "fuera_del_area")
