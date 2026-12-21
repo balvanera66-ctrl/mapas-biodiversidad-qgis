@@ -27,6 +27,8 @@ Las pruebas se corren con el `.bat`, que prepara el entorno de QGIS (DLL y varia
 PYTHONPATH="<carpeta del repositorio>;<carpeta del repositorio>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" -m pytest -m qgis -q
 ```
 
+`<carpeta del repositorio>` va en forma Windows (`C:/Users/...`, de `cygpath -m "$(pwd)"`), nunca `/c/Users/...`: Git Bash no traduce esas rutas dentro de un `PYTHONPATH` separado con `;`.
+
 Esto nunca modifica el intérprete propio de QGIS; todo se instala en `.venv-qgis/`.
 
 ## Convenciones

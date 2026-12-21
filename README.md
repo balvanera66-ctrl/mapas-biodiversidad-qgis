@@ -46,6 +46,8 @@ Las partes que usan QGIS (reproyectar, recortar, marcar puntos en el mar, compon
 PYTHONPATH="<carpeta del plugin>;<carpeta del plugin>/.venv-qgis/Lib/site-packages" "/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" "<proyecto>/scripts/05_mapa.py"
 ```
 
+Dentro de `PYTHONPATH`, `<carpeta del plugin>` va en forma Windows con barras normales (`C:/Users/...`; la obtienes con `cygpath -m "$(pwd)"` desde la carpeta). Si la escribes como `/c/Users/...`, Git Bash no la traduce y QGIS no encuentra `mapasbio`.
+
 Esos scripts también necesitan `pandas` y `PyYAML`, que el Python de QGIS puede no traer. La segunda ruta los toma de un entorno aparte, `.venv-qgis`, creado con el propio Python de QGIS (sin verificar con un QGIS real):
 
 ```bash
@@ -88,6 +90,7 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 - Las partes que usan PyQGIS (capas, marca de puntos en el mar, composición del mapa) están escritas y con pruebas, pero aún no se han ejecutado en un QGIS real.
 - El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos), sin tablas de centroides ni de instituciones.
 - Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real.
+- Las copias de esas mismas observaciones que llegan por GBIF no se marcan como `coord_oculta` (GBIF no trae ese dato en la misma forma). Si descargas de ambas fuentes, revisa los registros de GBIF cuya columna `institucion` sea iNaturalist y tengan incertidumbre grande.
 - `fuera_de_fechas` solo revisa fechas en formato ISO (AAAA-MM-DD); las demás no se verifican.
 - Las citas y licencias de `skills/mapas-biodiversidad/referencias/fuentes.md` deben verificarse en cada sitio antes de publicar.
 

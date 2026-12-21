@@ -32,7 +32,10 @@ hacen los subagentes; el criterio científico es del usuario.
 El código vive en el paquete `mapasbio`, en la raíz del plugin. `RAIZ_PLUGIN` es
 `${CLAUDE_PLUGIN_ROOT}` (Claude Code lo sustituye en las skills de un plugin). Si no se
 sustituyó, es la carpeta que contiene `mapasbio/`, dos niveles arriba de esta skill. Pásala
-siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`.
+siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`, **en forma Windows con barras
+normales** (`C:/Users/...`, nunca `/c/Users/...`): conviértela una vez con
+`cygpath -m "<ruta>"`. Git Bash no traduce las rutas `/c/...` dentro de un `PYTHONPATH` separado
+con `;`, y el Python de QGIS no encontraría `mapasbio`, pandas ni PyYAML.
 
 - **Python normal** (taxonomía, descargas, depuración, SRC, satélite, revisión): comprueba con
   `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar

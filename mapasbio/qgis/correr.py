@@ -9,7 +9,9 @@ Cómo usarlo en Windows (OSGeo4W o el instalador de QGIS):
 
    donde ``<QGIS>`` es p. ej. ``/c/Program Files/QGIS 3.34.0`` (``python-qgis.bat`` si instalaste
    la versión más reciente y no la LTR). La segunda ruta aporta pandas y PyYAML desde
-   ``.venv-qgis`` (ver README; sin verificar con un QGIS real).
+   ``.venv-qgis`` (ver README; sin verificar con un QGIS real). ``<RAIZ_PLUGIN>`` va en forma
+   Windows (``C:/Users/...``, de ``cygpath -m``): Git Bash no traduce ``/c/...`` dentro de un
+   PYTHONPATH separado con ``;``.
 2. Dentro del script:
 
        from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis

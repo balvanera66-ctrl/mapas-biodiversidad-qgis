@@ -63,6 +63,11 @@ def test_comando_qgis_en_bash():
     assert "${CLAUDE_PLUGIN_ROOT}" in skill
     assert _PYTHONPATH_QGIS in skill
     assert "sin verificar con un QGIS real" in skill
+    # Git Bash no traduce /c/... dentro de un PYTHONPATH con ';': la raíz debe ir en forma C:/...
+    for nombre in ("SKILL.md", "correr.py"):
+        assert "cygpath -m" in textos[nombre], f"{nombre}: falta exigir ruta en forma Windows"
+    for doc in ("README.md", "CONTRIBUTING.md"):
+        assert "cygpath -m" in (RAIZ / doc).read_text(encoding="utf-8"), doc
 
 
 def test_aprobaciones_de_nombres_y_src():
