@@ -56,6 +56,20 @@ def test_marca_coord_vacia():
     assert _motivos(_df([{"lat": np.nan, "lon": 1.2345}])) == ["coord_vacia"]
 
 
+def test_marca_coord_oculta():
+    df = _df([{"lat": 19.4326, "lon": -99.1332}, {"lat": 20.4326, "lon": -98.1332},
+              {"lat": 21.4326, "lon": -97.1332}, {"lat": 22.4326, "lon": -96.1332}])
+    df["coord_oculta"] = [True, False, "True", np.nan]  # tras leer el CSV y unir con campo
+    out = marcar_registros(df)
+    assert list(out["motivos"]) == ["coord_oculta", "", "coord_oculta", ""]
+    assert resumen(out)["coord_oculta"] == 2
+    assert len(aplicar_exclusiones(out, ["coord_oculta"])) == 2
+
+
+def test_sin_columna_coord_oculta_nadie_marcado():
+    assert _motivos(_df([{"lat": 19.4326, "lon": -99.1332}])) == [""]
+
+
 def test_marca_fuera_de_rango():
     assert "fuera_de_rango" in _motivos(_df([{"lat": 91.1234, "lon": 10.1234}]))[0]
     assert "fuera_de_rango" in _motivos(_df([{"lat": 10.1234, "lon": -181.1234}]))[0]

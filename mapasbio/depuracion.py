@@ -12,7 +12,7 @@ import pandas as pd
 from mapasbio.descarga import COLUMNAS
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
-           "duplicado", "atipico_geografico", "fuera_de_fechas")
+           "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta")
 # en_mar la marca mapasbio.qgis.capas.marcar_en_mar (requiere QGIS), no marcar_registros.
 MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar",)
 _SINONIMOS = {
@@ -102,6 +102,9 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) ->
         f = pd.to_datetime(out["fecha"].astype(str).str[:10], errors="coerce", format="%Y-%m-%d")
         fdt = f.notna() & ((f < pd.Timestamp(fechas[0])) | (f > pd.Timestamp(fechas[1])))
     m["fuera_de_fechas"] = fdt
+    # columna coord_oculta de las descargas; leída de CSV y unida con campo puede ser texto o NaN
+    oculta = out["coord_oculta"] if "coord_oculta" in out else pd.Series(False, index=out.index)
+    m["coord_oculta"] = oculta.astype(str).str.strip().str.lower().isin(["true", "1"])
     for k in MOTIVOS:
         out[f"marca_{k}"] = m[k].astype(bool)
     marcas = pd.DataFrame({k: _marca(out, k) for k in MOTIVOS_EXCLUIBLES})  # conserva marca_en_mar previa

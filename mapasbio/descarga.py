@@ -8,6 +8,9 @@ import pandas as pd
 import requests
 
 COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institucion", "incertidumbre_m"]
+# Las descargas agregan coord_oculta (bool): True si la fuente publicó coordenadas desplazadas a
+# propósito (iNaturalist obscurecido/privado). No está en COLUMNAS porque el CSV de campo no la trae.
+_OCULTA = "coord_oculta"
 URL_GBIF = "https://api.gbif.org/v1/occurrence/search"
 URL_INAT = "https://api.inaturalist.org/v1/observations"
 _TOPE_GBIF = 100000  # la API de búsqueda de GBIF no pagina más allá de offset+limit = 100000
@@ -24,7 +27,9 @@ def _pedir(obtener, url, params, fuente):
 
 
 def _tabla(filas: list[dict]) -> pd.DataFrame:
-    return pd.DataFrame(filas, columns=COLUMNAS)
+    df = pd.DataFrame(filas, columns=COLUMNAS + [_OCULTA])
+    df[_OCULTA] = df[_OCULTA].astype(bool)
+    return df
 
 
 def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get) -> pd.DataFrame:
@@ -34,6 +39,7 @@ def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get
         limite = min(300, _TOPE_GBIF - offset)
         datos = _pedir(obtener, URL_GBIF, {
             "scientificName": nombre_aceptado, "hasCoordinate": "true",
+            "occurrenceStatus": "PRESENT",  # sin esto GBIF también devuelve registros de ausencia
             "decimalLongitude": f"{oeste},{este}", "decimalLatitude": f"{sur},{norte}",
             "limit": limite, "offset": offset}, "GBIF")
         for r in datos.get("results", []):
@@ -42,7 +48,7 @@ def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get
                           "lat": r.get("decimalLatitude"), "lon": r.get("decimalLongitude"),
                           "fecha": r.get("eventDate"), "fuente": "GBIF",
                           "institucion": r.get("institutionCode"),
-                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters")})
+                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters"), _OCULTA: False})
         offset += limite
         if datos.get("endOfRecords", True) or not datos.get("results"):
             break
@@ -65,12 +71,17 @@ def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=reque
             "order_by": "id", "order": "asc", "id_above": ultimo}, "iNaturalist")
         res = datos.get("results", [])
         for r in res:
-            # obscurecidos o sin ubicación: se conservan con lat/lon NaN; el depurador los marca
+            # sin ubicación: lat/lon NaN. Obscurecidos: coordenadas al azar dentro de una celda de
+            # ~0.2°, no NaN; se marcan con coord_oculta y su precisión pública (más grande).
             coords = (r.get("geojson") or {}).get("coordinates") or [None, None]
+            oculta = bool(r.get("obscured")) or any(
+                r.get(k) in ("obscured", "private") for k in ("geoprivacy", "taxon_geoprivacy"))
+            precision = r.get("public_positional_accuracy")
             filas.append({"id_registro": r["id"], "especie": (r.get("taxon") or {}).get("name"),
                           "lat": coords[1], "lon": coords[0], "fecha": r.get("observed_on"),
                           "fuente": "iNaturalist", "institucion": "iNaturalist",
-                          "incertidumbre_m": r.get("positional_accuracy")})
+                          "incertidumbre_m": r.get("positional_accuracy") if precision is None else precision,
+                          _OCULTA: oculta})
         if len(res) < por_pagina:
             break
         ultimo = res[-1]["id"]

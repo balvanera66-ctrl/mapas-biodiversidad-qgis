@@ -106,6 +106,10 @@ latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al us
 
 Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórtalas aparte.
 
+Las descargas traen además la columna `coord_oculta` (True = iNaturalist publicó coordenadas
+obscurecidas o privadas; su `incertidumbre_m` es la precisión pública). `marcar_registros` la
+convierte en el motivo `coord_oculta`; los CSV de campo no la traen y no se marcan.
+
 ### `en_mar` (requiere QGIS)
 
 Necesita una capa de polígonos de tierra, p. ej. Natural Earth *land* 1:10m; si aún no existe,
@@ -184,9 +188,10 @@ aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 | Motivo | Registros | Ejemplos (id, especie, lat, lon, fecha) |
 |---|---|---|
 | duplicado | n | ... |
-(una fila por cada motivo de MOTIVOS_EXCLUIBLES; en_mar: "no evaluado" si aplica)
+(una fila por cada motivo de MOTIVOS_EXCLUIBLES, incluido coord_oculta; en_mar: "no evaluado" si aplica)
 
 ## Necesita aprobación
 Qué motivos se excluyen. Recomendación con su razón (p. ej. precision_baja es una aproximación:
-revisar ejemplos antes de excluir).
+revisar ejemplos antes de excluir; coord_oculta son observaciones de iNaturalist con coordenadas
+desplazadas a propósito dentro de una celda de ~0.2°, unos 20 km: no sirven para mapas finos).
 ```

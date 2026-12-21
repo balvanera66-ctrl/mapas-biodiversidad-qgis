@@ -35,11 +35,13 @@ def test_gbif_paginacion():
 
     df = descargar_gbif("Rhinella marina", BBOX, obtener=obtener)
     assert len(df) == 3
-    assert list(df.columns) == COLUMNAS
+    assert list(df.columns) == COLUMNAS + ["coord_oculta"]
     assert df.loc[0, "fuente"] == "GBIF"
     assert llamadas[0]["decimalLongitude"] == "-100.0,-90.0"
     assert llamadas[0]["decimalLatitude"] == "15.0,25.0"
     assert llamadas[1]["offset"] == 300 and llamadas[0]["hasCoordinate"] == "true"
+    assert llamadas[0]["occurrenceStatus"] == "PRESENT"  # GBIF devuelve ausencias si no se filtra
+    assert not df["coord_oculta"].any()
     assert not df.attrs.get("truncado")
 
 
@@ -63,12 +65,28 @@ def test_inat_normaliza_columnas():
         return Resp({"results": [r1, r2]})
 
     df = descargar_inaturalist("Rhinella marina", BBOX, obtener=obtener, por_pagina=3)
-    assert list(df.columns) == COLUMNAS
+    assert list(df.columns) == COLUMNAS + ["coord_oculta"]
     assert df.loc[0, "lat"] == 19.4 and df.loc[0, "lon"] == -99.1
     assert pd.isna(df.loc[1, "lat"])
     assert (df["fuente"] == "iNaturalist").all()
     assert llamadas[0][0]["swlat"] == 15.0 and llamadas[0][0]["nelng"] == -90.0
     assert "User-Agent" in llamadas[0][1]
+
+
+def test_inat_obscurecido_marca_coord_oculta_y_usa_precision_publica():
+    base = {"taxon": {"name": "A b"}, "geojson": {"coordinates": [-99.1, 19.4]}, "observed_on": "2021-05-05"}
+    res = [{**base, "id": 1, "obscured": True, "positional_accuracy": 5, "public_positional_accuracy": 28000},
+           {**base, "id": 2, "obscured": False, "geoprivacy": "private", "positional_accuracy": 7},
+           {**base, "id": 3, "taxon_geoprivacy": "obscured", "positional_accuracy": 8},
+           {**base, "id": 4, "obscured": False, "geoprivacy": None, "positional_accuracy": 9,
+            "public_positional_accuracy": 9}]
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        return Resp({"results": res})
+
+    df = descargar_inaturalist("A b", BBOX, obtener=obtener, por_pagina=10)
+    assert df["coord_oculta"].tolist() == [True, True, True, False]
+    assert df["incertidumbre_m"].tolist() == [28000, 7, 8, 9]
 
 
 def test_inat_pagina_con_id_above():
@@ -90,7 +108,7 @@ def test_sin_resultados():
 
     for f in (descargar_gbif, descargar_inaturalist):
         df = f("X y", BBOX, obtener=obtener)
-        assert df.empty and list(df.columns) == COLUMNAS
+        assert df.empty and list(df.columns) == COLUMNAS + ["coord_oculta"]
 
 
 def test_error_de_red_no_escribe(tmp_path):

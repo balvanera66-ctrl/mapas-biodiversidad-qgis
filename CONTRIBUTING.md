@@ -39,7 +39,7 @@ Esto nunca modifica el intérprete propio de QGIS; todo se instala en `.venv-qgi
 
 ## Agregar una fuente de datos
 
-1. En `mapasbio/descarga.py`, escribe una función `descargar_<fuente>(nombre_aceptado, bbox, obtener=requests.get)` que devuelva un `DataFrame` con exactamente las `COLUMNAS` (`id_registro`, `especie`, `lat`, `lon`, `fecha`, `fuente`, `institucion`, `incertidumbre_m`). Usa `_pedir` para que los errores de red den un mensaje claro y no se escriba nada a medias.
+1. En `mapasbio/descarga.py`, escribe una función `descargar_<fuente>(nombre_aceptado, bbox, obtener=requests.get)` que devuelva un `DataFrame` con las `COLUMNAS` (`id_registro`, `especie`, `lat`, `lon`, `fecha`, `fuente`, `institucion`, `incertidumbre_m`) más la columna booleana `coord_oculta` (True si la fuente publicó coordenadas desplazadas a propósito; usa `_tabla`). Usa `_pedir` para que los errores de red den un mensaje claro y no se escriba nada a medias.
 2. Agrega la fuente en `skills/mapas-biodiversidad/referencias/fuentes.md`: URL, licencia (o "verificar la licencia vigente en el sitio" si no estás seguro) y cómo citar.
 3. Escribe una prueba en `tests/test_descarga.py` con un `obtener` falso que devuelva JSON con la forma real de la API, y comprueba columnas, paginación y el error de red.
 4. Menciónala en `agents/depurador.md` y en la entrevista de `SKILL.md` si el usuario debe poder elegirla.
