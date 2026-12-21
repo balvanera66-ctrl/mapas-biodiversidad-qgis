@@ -1,6 +1,7 @@
 """Composición del mapa final y exportación (PNG 300 ppp, PDF y .qgz) con PyQGIS 3.28 o más reciente."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -47,6 +48,7 @@ from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se ree
     texto_fuentes,
     texto_src,
 )
+from mapasbio.mapa_opciones import ARCHIVO as ARCHIVO_OPCIONES, guardar_opciones, leer_opciones
 from mapasbio.proyecto import cargar_config
 from mapasbio.qgis.capas import _abrir, cargar_puntos
 from mapasbio.src import elegir_src
@@ -167,12 +169,35 @@ def _estilo_leyenda(leyenda: QgsLayoutItemLegend) -> None:
             estilo.setFont(_qfont(tam, negrita))
 
 
-def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
+def _aplicar_posiciones(layout, posiciones: dict) -> None:
+    """posiciones[id] = [x, y, ancho, alto] en mm; ancho/alto None conservan el tamaño. Ids desconocidos se ignoran."""
+    for ident, (x, y, w, h) in posiciones.items():
+        item = layout.itemById(ident)
+        if item is None:
+            continue
+        item.attemptMove(QgsLayoutPoint(x, y, _MM))
+        if w is not None and h is not None:
+            item.attemptResize(QgsLayoutSize(w, h, _MM))
+
+
+def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: bool = True) -> dict:
     """Arma la composición en un proyecto QGIS propio y exporta 05_mapas/mapa.{qgz,png,pdf} y mapa.json.
 
+    Las opciones viven en 05_mapas/opciones_mapa.json: con None se leen de ahí; con un dict se guardan
+    (si no hay archivo) o deben coincidir con el archivo. Con exportar=False solo se escribe el .qgz.
     No toca el proyecto abierto en QGIS (QgsProject.instance()).
     """
     proyecto = Path(ruta_proyecto)
+    existente = leer_opciones(proyecto)
+    if opciones is None:
+        if not existente:
+            raise ValueError(f"No hay opciones: crea {ARCHIVO_OPCIONES} o pasa un diccionario.")
+        opciones = existente
+    elif not existente:
+        guardar_opciones(proyecto, opciones)
+    elif existente != json.loads(json.dumps(opciones, default=str)):
+        raise ValueError(f"Ya existe {ARCHIVO_OPCIONES} y es distinto de las opciones dadas: "
+                         f"edita {ARCHIVO_OPCIONES} (o bórralo) en vez de pasar otro diccionario.")
     for k in ("titulo", "puntos"):
         if not opciones.get(k):
             raise ValueError(f"Falta la opción obligatoria '{k}'.")
@@ -230,6 +255,10 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
         capa = _abrir(_ruta(proyecto, c["ruta"]))[0]
         if c.get("nombre"):
             capa.setName(c["nombre"])
+        if c.get("estilo"):
+            capa.loadNamedStyle(str(_ruta(proyecto, c["estilo"])))
+        if c.get("filtro"):
+            capa.setSubsetString(c["filtro"])
         extras.append(capa)
         if c.get("leyenda", True) is False:
             ocultas.append(capa)
@@ -250,11 +279,14 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     else:
         contexto = list(extras)
 
-    extension = QgsRectangle(puntos.extent())
-    margen = 0.1 * max(extension.width(), extension.height())
-    if margen == 0:
-        margen = 0.05 if crs.isGeographic() else 5000.0  # un solo punto
-    extension.grow(margen)
+    if opciones.get("extension"):
+        extension = QgsRectangle(*opciones["extension"])
+    else:
+        extension = QgsRectangle(puntos.extent())
+        margen = 0.1 * max(extension.width(), extension.height())
+        if margen == 0:
+            margen = 0.05 if crs.isGeographic() else 5000.0  # un solo punto
+        extension.grow(margen)
 
     layout = QgsPrintLayout(qp)
     layout.initializeDefaults()
@@ -343,10 +375,20 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     for s in siluetas:
         _poner_silueta(layout, _ruta(proyecto, s["imagen"]), s["credito"])
 
+    _aplicar_posiciones(layout, opciones.get("posiciones") or {})
+    if "mapa" in (opciones.get("posiciones") or {}):
+        mapa.zoomToExtent(extension)  # al cambiar el tamaño del mapa, vuelve a la extensión pedida
+    for ident in opciones.get("quitados") or []:
+        item = layout.itemById(ident)
+        if item is not None:
+            layout.removeLayoutItem(item)
+
     faltantes = verificar_layout(layout)
     qgz, png, pdf = salida / "mapa.qgz", salida / "mapa.png", salida / "mapa.pdf"
     if not qp.write(str(qgz)):
         raise RuntimeError(f"No se pudo guardar el proyecto QGIS: {qgz}")
+    if not exportar:
+        return {"qgz": qgz, "faltantes": faltantes}
     exportador = QgsLayoutExporter(layout)
     ajustes_png = QgsLayoutExporter.ImageExportSettings()
     ajustes_png.dpi = dpi

@@ -8,7 +8,7 @@ pytestmark = pytest.mark.qgis
 pytest.importorskip("qgis.core")
 
 import yaml  # noqa: E402
-from qgis.core import QgsProject  # noqa: E402
+from qgis.core import QgsProject, QgsRectangle  # noqa: E402
 
 from mapasbio.qgis import mapa  # noqa: E402
 
@@ -164,3 +164,69 @@ def test_pie_no_choca_con_coordenadas(resultado):
     abajo = m.pos().y() + m.rect().height()
     assert layout.itemById("src").pos().y() >= abajo + 5
     assert layout.itemById("escala").pos().y() >= abajo + 5
+
+
+def test_componer_con_dict_crea_archivo(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    guardado = json.loads((raiz / "05_mapas" / "opciones_mapa.json").read_text(encoding="utf-8"))
+    assert guardado["titulo"] == "T"
+
+
+def test_componer_con_dict_y_archivo_distinto_rechaza(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    with pytest.raises(ValueError, match="opciones_mapa.json"):
+        mapa.componer_mapa(raiz, {"titulo": "Otro", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+
+
+def test_componer_sin_opciones_sin_archivo_rechaza(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    with pytest.raises(ValueError, match="opciones_mapa.json"):
+        mapa.componer_mapa(raiz, exportar=False)
+
+
+def test_componer_lee_el_archivo(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    (raiz / "05_mapas" / "opciones_mapa.json").write_text(
+        json.dumps({"titulo": "Desde archivo", "puntos": "02_depuracion/limpio.csv"}), encoding="utf-8")
+    res = mapa.componer_mapa(raiz)
+    _, layout = _layout(res["qgz"])
+    assert layout.itemById("titulo").text() == "Desde archivo"
+
+
+def _componer(raiz, **extra):
+    res = mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv", **extra}, exportar=False)
+    return _layout(res["qgz"])
+
+
+def test_posicion_de_leyenda(tmp_path):
+    p, layout = _componer(_proyecto(tmp_path / "proy"), posiciones={"leyenda": [30, 40, None, None]})
+    pos = layout.itemById("leyenda").positionWithUnits()
+    assert (pos.x(), pos.y()) == (30, 40)
+
+
+def test_quitados(tmp_path):
+    _, layout = _componer(_proyecto(tmp_path / "proy"), quitados=["norte"])
+    assert layout.itemById("norte") is None
+
+
+def test_extension_fija(tmp_path):
+    _, layout = _componer(_proyecto(tmp_path / "proy"), extension=[-90.0, 20.0, -88.0, 22.0])
+    e = layout.itemById("mapa").extent()
+    assert e.contains(QgsRectangle(-90.0, 20.0, -88.0, 22.0).center())
+    assert e.width() >= 2.0 - 1e-6 and e.height() >= 2.0 - 1e-6
+
+
+def test_filtro_de_capa(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    p, _ = _componer(raiz, capas=[{"ruta": "03_capas/vector/tierra.geojson", "filtro": "n = 'tierra'"}])
+    capa = [c for c in p.mapLayers().values() if c.name() != "Registros"][0]
+    assert capa.subsetString() == "n = 'tierra'"
+
+
+def test_componer_con_dict_igual_al_archivo_sigue(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    opc = {"titulo": "T", "puntos": "02_depuracion/limpio.csv", "extension": (-90.0, 20.0, -88.0, 22.0)}
+    (raiz / "05_mapas" / "opciones_mapa.json").write_text(json.dumps(opc), encoding="utf-8")  # tupla -> lista
+    assert mapa.componer_mapa(raiz, opc, exportar=False)["qgz"].exists()
