@@ -5,3 +5,6 @@
 *.egg-info/
 .venv/
 .venv-qgis/
+
+# proyectos de mapas del usuario (datos y resultados): no se suben al repositorio público
+mapas/
