@@ -255,3 +255,24 @@ def test_copia_por_enlace_a_la_observacion_original():
               {"lat": 19.4500, "lon": -99.1500, "fuente": "SNIB-CONABIO", "id_registro": "b1e2"}])
     df["url_origen"] = ["", "https://www.inaturalist.org/observations/5390231"]
     assert list(marcar_registros(df)["marca_duplicado"]) == [False, True]
+
+
+def test_duplicado_en_el_borde_del_redondeo():
+    # segunda corrida real: 19.3695 y 19.3694998772 caían en celdas distintas al redondear a 3 decimales
+    df = _df([{"lat": 19.3694998772, "lon": -99.1845650389, "fuente": "iNaturalist"},
+              {"lat": 19.3695, "lon": -99.184565, "fuente": "GBIF"}])
+    assert list(marcar_registros(df, decimales_duplicado=3)["marca_duplicado"]) == [False, True]
+    assert list(marcar_registros(df)["marca_duplicado"]) == [False, True]
+
+
+def test_duplicado_por_distancia_respeta_el_umbral():
+    df = _df([{"lat": 19.4326, "lon": -99.1332}, {"lat": 19.4346, "lon": -99.1332}])  # ~220 m
+    assert list(marcar_registros(df, decimales_duplicado=3)["marca_duplicado"]) == [False, False]
+
+
+def test_copia_por_enlace_a_gbif():
+    # SNIB guarda en url_origen el registro de GBIF del que copió un ejemplar de museo
+    df = _df([{"lat": 23.68754, "lon": -109.82303, "fuente": "GBIF", "id_registro": "477921609", "fecha": ""},
+              {"lat": 23.687543, "lon": -109.823026, "fuente": "SNIB-CONABIO", "id_registro": "x", "fecha": "1850-01-01"}])
+    df["url_origen"] = ["", "https://www.gbif.org/occurrence/477921609"]
+    assert list(marcar_registros(df)["marca_duplicado"]) == [False, True]

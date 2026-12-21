@@ -90,7 +90,8 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
                      umbral_atipico_km: float = 100) -> pd.DataFrame:
     """Marca (no borra) cada registro con los motivos de MOTIVOS.
 
-    decimales_duplicado: 4 ≈ 11 m, 3 ≈ 110 m (misma especie, coordenada redondeada y fecha).
+    decimales_duplicado: distancia para duplicados entre registros de la misma especie y fecha,
+    4 ≈ 11 m, 3 ≈ 110 m (se mide la distancia real, no la coordenada redondeada).
     umbral_incertidumbre_m: incertidumbre declarada desde la que se marca incertidumbre_alta.
     umbral_atipico_km: atipico_geografico = más lejos que esto del registro más cercano de la misma
     especie (con al menos 10 registros de la especie).
@@ -104,13 +105,31 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     m["coord_cero"] = ok & (lat == 0) & (lon == 0)
     # shortcut: aproximación sin tabla de centroides; agregar tablas de centroides e instituciones en v2.
     m["precision_baja"] = ok & (lat.round(2) == lat) & (lon.round(2) == lon)
-    clave = pd.DataFrame({"e": out["especie"], "a": lat.round(decimales_duplicado),
-                          "o": lon.round(decimales_duplicado), "f": out["fecha"]})
-    m["duplicado"] = ok & clave.duplicated(keep="first")
-    if "url_origen" in out:  # copia que enlaza a una observación de iNaturalist ya presente (p. ej. SNIB)
-        enlazada = out["url_origen"].fillna("").astype(str).str.extract(r"inaturalist\.org/observations/(\d+)")[0]
-        presentes = set(out.loc[out["fuente"].astype(str).str.lower() == "inaturalist", "id_registro"].astype(str))
-        m["duplicado"] = m["duplicado"] | (ok & enlazada.isin(presentes))
+    # Duplicados por distancia real dentro de cada (especie, fecha): redondear partía pares a milímetros
+    # de distancia en celdas distintas (19.3695 -> 19.370, 19.3694998 -> 19.369; segunda corrida real).
+    umbral_m = 111_320 / 10 ** decimales_duplicado
+    grupo = pd.Series(-1, index=out.index)
+    m["duplicado"] = pd.Series(False, index=out.index)
+    fechas_str = out["fecha"].fillna("").astype(str)
+    for _, idx in out[ok].groupby([out["especie"].astype(str), fechas_str]).groups.items():
+        reps = []  # (índice del primero, lat, lon)
+        for i in idx:
+            for k, la, lo in reps:
+                if _haversine_km(lat[i], lon[i], la, lo) * 1000 <= umbral_m:
+                    grupo[i] = k
+                    m["duplicado"][i] = True
+                    break
+            else:
+                reps.append((i, lat[i], lon[i]))
+                grupo[i] = i
+    if "url_origen" in out:  # copia que enlaza al registro original ya presente (p. ej. SNIB -> iNat o GBIF)
+        url = out["url_origen"].fillna("").astype(str)
+        fuente = out["fuente"].astype(str).str.lower()
+        for patron, nombre in ((r"inaturalist\.org/observations/(\d+)", "inaturalist"),
+                               (r"gbif\.org/occurrence/(\d+)", "gbif")):
+            enlazada = url.str.extract(patron)[0]
+            presentes = set(out.loc[fuente == nombre, "id_registro"].astype(str))
+            m["duplicado"] = m["duplicado"] | (ok & enlazada.isin(presentes))
     # Distancia al vecino más cercano (otra coordenada de la misma especie). La distancia al centro de
     # los registros marcaba zonas enteras de la distribución nativa cuando los datos se concentran
     # en una ciudad (primera corrida real: 187 registros del suroeste de Yucatán).
@@ -136,8 +155,7 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     oculta = out["coord_oculta"] if "coord_oculta" in out else pd.Series(False, index=out.index)
     oculta = oculta.astype(str).str.strip().str.lower().isin(["true", "1"])
     # una copia (p. ej. GBIF) de un registro oculto lleva la misma coordenada desplazada
-    grupo = clave["e"].astype(str) + "|" + clave["a"].astype(str) + "|" + clave["o"].astype(str) + "|" + clave["f"].astype(str)
-    m["coord_oculta"] = oculta | (ok & oculta.groupby(grupo).transform("any"))
+    m["coord_oculta"] = oculta | (ok & oculta.groupby(grupo).transform("any"))  # grupo de duplicados de arriba
     incert = pd.to_numeric(out["incertidumbre_m"], errors="coerce") if "incertidumbre_m" in out \
         else pd.Series(np.nan, index=out.index)
     m["incertidumbre_alta"] = ok & (incert >= umbral_incertidumbre_m)
