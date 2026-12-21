@@ -123,3 +123,22 @@ def test_linea_bitacora_manual():
     b["elementos"]["u1"]["pos"] = [12.0, 140.0, 50.0, 60.0]
     linea = cambios.linea_bitacora(cambios.diferencias(a, b)[0])
     assert linea == "(MANUAL) leyenda movida a x=12.0, y=140.0"
+
+
+def test_mapa_quitado_no_escribe_extension_vacia():
+    a, b = _foto(), _foto()
+    b["extension"] = None
+    difs = cambios.diferencias(a, b)
+    assert [d["tipo"] for d in difs] == ["extension"]
+    nuevas, pendientes = cambios.aplicar_diferencias({"extension": [1, 2, 3, 4]}, difs)
+    assert nuevas["extension"] == [1, 2, 3, 4] and pendientes == difs
+
+
+def test_capa_con_layername_coincide_con_ruta_sin_sufijo():
+    a, b = _foto(), _foto()
+    clave = "05_mapas/datos.gpkg|layername=rios"
+    b["capas"][clave] = {"nombre": "rios", "visible": True, "filtro": "", "estilo_hash": "b"}
+    a["capas"][clave] = {**b["capas"][clave], "filtro": "x"}
+    nuevas, pendientes = cambios.aplicar_diferencias(
+        {"capas": ["05_mapas/datos.gpkg"]}, cambios.diferencias(a, b))
+    assert nuevas["capas"] == [{"ruta": "05_mapas/datos.gpkg", "filtro": ""}] and pendientes == []

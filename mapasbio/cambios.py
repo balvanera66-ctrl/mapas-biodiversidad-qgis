@@ -45,7 +45,7 @@ def diferencias(antes: dict, ahora: dict) -> list[dict]:
             out.append(_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")))
         if a.get("texto") != b.get("texto"):
             out.append(_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")))
-    xa, xb = antes.get("extension"), ahora.get("extension")
+    xa, xb = antes.get("extension") or None, ahora.get("extension") or None
     if xa != xb and not (xa and xb and all(abs(p - q) < 1e-9 for p, q in zip(xa, xb))):
         out.append(_dif("extension", "extension", xa, xb))
     if antes.get("puntos_hash") != ahora.get("puntos_hash"):
@@ -56,7 +56,9 @@ def diferencias(antes: dict, ahora: dict) -> list[dict]:
 def _indice_capa(capas: list, ruta: str) -> int | None:
     for i, c in enumerate(capas):
         r = c if isinstance(c, str) else c.get("ruta", "")
-        if str(r).replace("\\", "/") == ruta:
+        r = str(r).replace("\\", "/")
+        # una ruta sin "|layername=" vale para el archivo de una sola capa
+        if r == ruta or r == ruta.split("|")[0]:
             return i
     return None
 
@@ -75,7 +77,7 @@ def aplicar_diferencias(opciones: dict, difs: list[dict]) -> tuple[dict, list[di
                 quitados.append(ident)
         elif tipo == "texto" and ident == "titulo":
             nuevas["titulo"] = d["ahora"]
-        elif tipo == "extension":
+        elif tipo == "extension" and d["ahora"] and len(d["ahora"]) == 4:
             nuevas["extension"] = list(d["ahora"])
         elif tipo == "capa_nueva":
             nuevas.setdefault("capas", []).append({"ruta": d["clave"]})

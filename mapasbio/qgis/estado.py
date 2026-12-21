@@ -16,11 +16,14 @@ def _sha1(texto: str) -> str:
 
 
 def _clave_capa(capa, proyecto: Path) -> str:
-    fuente = Path(capa.source().split("|")[0])
+    ruta, *partes = capa.source().split("|")
+    fuente = Path(ruta)
     try:
-        return fuente.resolve().relative_to(Path(proyecto).resolve()).as_posix()
+        clave = fuente.resolve().relative_to(Path(proyecto).resolve()).as_posix()
     except (ValueError, OSError):
-        return fuente.as_posix()  # fuera del proyecto: ruta absoluta
+        clave = fuente.as_posix()  # fuera del proyecto: ruta absoluta
+    nombre = next((p for p in partes if p.startswith("layername=")), "")
+    return f"{clave}|{nombre}" if nombre else clave
 
 
 def _estilo_hash(capa) -> str:
@@ -43,6 +46,8 @@ def _puntos_hash(qp: QgsProject) -> str:
 def foto(qp: QgsProject, proyecto: Path) -> dict:
     capas = {}
     for capa in qp.mapLayers().values():
+        if capa.providerType() in ("memory", "virtual") or not Path(capa.source().split("|")[0]).is_file():
+            continue  # sin archivo (memoria, WMS...): no se puede nombrar ni reaplicar desde las opciones
         capas[_clave_capa(capa, proyecto)] = {
             "nombre": capa.name(),
             "visible": bool(qp.layerTreeRoot().findLayer(capa.id()) and
@@ -50,7 +55,7 @@ def foto(qp: QgsProject, proyecto: Path) -> dict:
             "filtro": capa.subsetString() if isinstance(capa, QgsVectorLayer) else "",
             "estilo_hash": _estilo_hash(capa),
         }
-    elementos, extension = {}, []
+    elementos, extension = {}, None
     layout = qp.layoutManager().layoutByName("Mapa")
     for item in (layout.items() if layout else []):
         if not hasattr(item, "uuid") or isinstance(item, QgsLayoutItemPage):
