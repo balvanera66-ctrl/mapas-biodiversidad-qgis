@@ -30,11 +30,10 @@ Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, dep
 En Claude Code:
 
 ```
-/plugin marketplace add <usuario>/mapas-biodiversidad-qgis
+/plugin marketplace add balvanera66-ctrl/mapas-biodiversidad-qgis
 /plugin install mapas-biodiversidad-qgis@mapas-biodiversidad-qgis
 ```
 
-(`<usuario>` es la cuenta de GitHub donde se publica el repositorio.)
 
 El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS.
 
