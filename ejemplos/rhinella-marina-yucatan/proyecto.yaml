@@ -1,0 +1,13 @@
+# Caso de prueba: sapo de caña en la península de Yucatán (UTF-8)
+especies: ["Bufo marinus"]
+grupo: anfibios
+area:
+  bbox: [-92.5, 17.8, -86.7, 21.7]   # [oeste, sur, este, norte]
+  poligono: ""
+tipo_mapa: distribucion
+destino: artículo
+src: ""                               # automático: el área cruza zonas UTM, usa EPSG:6372
+autor: ""
+institucion: ""
+fuentes: [GBIF, iNaturalist]
+fechas: {}
