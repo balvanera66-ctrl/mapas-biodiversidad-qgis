@@ -5,10 +5,25 @@ import hashlib
 import json
 from pathlib import Path
 
-from qgis.core import QgsLayoutItemLabel, QgsLayoutItemMap, QgsLayoutItemPage, QgsProject, QgsVectorLayer
+from qgis.core import (
+    QgsLayoutItemLabel,
+    QgsLayoutItemMap,
+    QgsLayoutItemPage,
+    QgsPrintLayout,
+    QgsProject,
+    QgsReadWriteContext,
+    QgsVectorLayer,
+)
 from qgis.PyQt.QtXml import QDomDocument
 
+from mapasbio import cambios
+from mapasbio.mapa_opciones import guardar_opciones, leer_opciones
+from mapasbio.mapa_textos import leer_capas
+from mapasbio.proyecto import registrar
+
 ARCHIVO = "05_mapas/estado/foto.json"
+MANUALES = "05_mapas/elementos_manuales"
+ESTILOS = "05_mapas/estilos"
 
 
 def _sha1(texto: str) -> str:
@@ -81,3 +96,92 @@ def guardar_foto(proyecto: Path, foto: dict) -> Path:
 def leer_foto(proyecto: Path) -> dict | None:
     archivo = Path(proyecto) / ARCHIVO
     return json.loads(archivo.read_text(encoding="utf-8")) if archivo.exists() else None
+
+
+def _guardar_xml(item, archivo: Path) -> None:
+    doc = QDomDocument()
+    raiz = doc.createElement("Elementos")
+    doc.appendChild(raiz)
+    item.writeXml(raiz, doc, QgsReadWriteContext())
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    archivo.write_text(doc.toString(), encoding="utf-8")
+
+
+def _guardar_estilo(qp: QgsProject, proyecto: Path, opciones: dict, dif: dict) -> bool:
+    """Guarda el estilo de la capa en un .qml y lo anota en opciones["capas"]; False si no se puede."""
+    capa = next((c for c in qp.mapLayers().values() if _clave_capa(c, proyecto) == dif["clave"]), None)
+    i = cambios._indice_capa(opciones.get("capas") or [], dif["clave"])
+    if capa is None or i is None:
+        return False
+    archivo, _, nombre = dif["clave"].partition("|layername=")
+    relativa = f"{ESTILOS}/{Path(archivo).stem}{'_' + nombre if nombre else ''}.qml"
+    (proyecto / ESTILOS).mkdir(parents=True, exist_ok=True)
+    if not capa.saveNamedStyle(str(proyecto / relativa))[1]:
+        return False
+    entrada = opciones["capas"][i]
+    entrada = dict(entrada) if isinstance(entrada, dict) else {"ruta": entrada}
+    entrada["estilo"] = relativa
+    if dif["tipo"] == "capa_nueva":
+        entrada["nombre"] = capa.name()
+    opciones["capas"][i] = entrada
+    return True
+
+
+def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
+    """Copia lo hecho a mano en QGIS desde la última foto: opciones, elementos manuales y estilos.
+
+    Devuelve las líneas (MANUAL) que también se anotan en la bitácora. Los cambios en los puntos
+    solo se anotan.
+    """
+    proyecto = Path(proyecto)
+    ahora, antes = foto(qp, proyecto), leer_foto(proyecto)
+    if antes is None:
+        guardar_foto(proyecto, ahora)
+        return []
+    difs = cambios.diferencias(antes, ahora)
+    opciones = leer_opciones(proyecto)
+    base = dict(opciones)
+    if "capas" not in base:  # sin "capas" el mapa usa todas las de capas.json
+        base["capas"] = [c["ruta"] for c in leer_capas(proyecto)]
+    nuevas, pendientes = cambios.aplicar_diferencias(base, difs)
+    layout = qp.layoutManager().layoutByName("Mapa")
+    lineas = []
+    for d in difs:
+        linea = cambios.linea_bitacora(d)
+        manual = d["clave"] in ahora["elementos"] or d["clave"] in antes["elementos"]
+        manual = manual and not cambios._conocido(d["id"])
+        if d["tipo"] in ("estilo", "capa_nueva"):
+            if not _guardar_estilo(qp, proyecto, nuevas, d) and d["tipo"] == "estilo":
+                linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
+        elif manual and d["tipo"] == "elemento_quitado":
+            (proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml").unlink(missing_ok=True)
+        elif manual and layout is not None and layout.itemByUuid(d["clave"]) is not None:
+            _guardar_xml(layout.itemByUuid(d["clave"]), proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml")
+        elif d in pendientes and d["tipo"] != "puntos":  # los puntos los revisa quien aprueba
+            linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
+        registrar(proyecto, linea)
+        lineas.append(linea)
+    if "capas" not in opciones and nuevas["capas"] == base["capas"]:
+        del nuevas["capas"]
+    if nuevas != opciones:
+        guardar_opciones(proyecto, nuevas)
+    guardar_foto(proyecto, ahora)
+    return lineas
+
+
+def poner_elementos_manuales(layout: QgsPrintLayout, proyecto: Path) -> list[str]:
+    """Pone en la composición los elementos de 05_mapas/elementos_manuales/; los ilegibles se anotan."""
+    proyecto = Path(proyecto)
+    carpeta = proyecto / MANUALES
+    lineas = []
+    for archivo in sorted(carpeta.glob("*.xml")) if carpeta.is_dir() else []:
+        doc = QDomDocument()
+        try:
+            leido = doc.setContent(archivo.read_text(encoding="utf-8"))[0]
+        except (OSError, UnicodeDecodeError):
+            leido = False
+        if not (leido and layout.addItemsFromXml(doc.documentElement(), doc, QgsReadWriteContext())):
+            linea = f"(MANUAL) revisar a mano: {MANUALES}/{archivo.name}"
+            registrar(proyecto, linea)
+            lineas.append(linea)
+    return lineas

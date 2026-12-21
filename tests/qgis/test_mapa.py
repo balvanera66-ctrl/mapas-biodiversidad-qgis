@@ -263,3 +263,142 @@ def test_estilo_inexistente_rechaza(tmp_path):
         mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv",
                                   "capas": [{"ruta": "03_capas/vector/tierra.geojson", "estilo": "falta.qml"}]},
                            exportar=False)
+
+
+def _recuadro(layout, x=150.0, y=120.0):
+    from qgis.core import QgsLayoutItemShape, QgsLayoutPoint, QgsLayoutSize, QgsUnitTypes
+
+    forma = QgsLayoutItemShape(layout)
+    forma.setShapeType(QgsLayoutItemShape.Rectangle)
+    layout.addLayoutItem(forma)
+    forma.attemptMove(QgsLayoutPoint(x, y, QgsUnitTypes.LayoutMillimeters))
+    forma.attemptResize(QgsLayoutSize(20, 10, QgsUnitTypes.LayoutMillimeters))
+    return forma
+
+
+def _formas(layout):
+    from qgis.core import QgsLayoutItemShape
+
+    return [i for i in layout.items() if isinstance(i, QgsLayoutItemShape)]
+
+
+def test_recuadro_manual_sobrevive_regeneracion(tmp_path):
+    import shutil
+
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    _recuadro(layout)
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    res = mapa.componer_mapa(raiz, exportar=False)  # copia el recuadro a elementos_manuales/
+    p, layout = _layout(res["qgz"])
+    assert len(_formas(layout)) == 1
+    otra = _proyecto(tmp_path / "otra")
+    shutil.copy(raiz / "05_mapas" / "opciones_mapa.json", otra / "05_mapas")
+    shutil.copytree(raiz / "05_mapas" / "elementos_manuales", otra / "05_mapas" / "elementos_manuales")
+    res = mapa.componer_mapa(otra, exportar=False)
+    p, layout = _layout(res["qgz"])
+    formas = _formas(layout)
+    assert len(formas) == 1
+    pos = formas[0].positionWithUnits()
+    assert (round(pos.x(), 3), round(pos.y(), 3)) == (150.0, 120.0)
+
+
+def test_xml_corrupto_no_detiene(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    carpeta = raiz / "05_mapas" / "elementos_manuales"
+    carpeta.mkdir()
+    (carpeta / "roto.xml").write_text("<Elementos><LayoutItem type=", encoding="utf-8")
+    (carpeta / "otra_version.xml").write_text('<Elementos><LayoutItem type="99999"/></Elementos>',
+                                              encoding="utf-8")
+    res = mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    assert res["qgz"].exists() and res["faltantes"] == []
+    esperadas = ["(MANUAL) revisar a mano: 05_mapas/elementos_manuales/otra_version.xml",
+                 "(MANUAL) revisar a mano: 05_mapas/elementos_manuales/roto.xml"]
+    assert res["manuales"] == esperadas
+    bitacora = (raiz / "bitacora.md").read_text(encoding="utf-8")
+    assert all(e in bitacora for e in esperadas)
+
+
+def _editar_opciones(raiz, **cambios):
+    archivo = raiz / "05_mapas" / "opciones_mapa.json"
+    datos = json.loads(archivo.read_text(encoding="utf-8"))
+    datos.update(cambios)
+    archivo.write_text(json.dumps(datos), encoding="utf-8")
+
+
+def test_actualizar_no_borra_elemento_manual(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    _recuadro(layout)
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    _editar_opciones(raiz, tamano_punto=4.0)
+    res = mapa.componer_mapa(raiz, exportar=False)
+    p, layout = _layout(res["qgz"])
+    assert len(_formas(layout)) == 1
+    puntos = p.mapLayersByName("Registros")
+    assert len(puntos) == 1 and puntos[0].renderer().categories()[0].symbol().size() == 4.0
+    assert mapa.verificar_layout(layout) == []
+
+
+def test_cambiar_hoja_con_mapa_rechaza(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    _componer(raiz)
+    _editar_opciones(raiz, tamano="carta")
+    with pytest.raises(ValueError, match="A4.*carta"):
+        mapa.componer_mapa(raiz, exportar=False)
+
+
+def test_quitado_sigue_faltante(tmp_path):
+    from mapasbio.mapa_opciones import leer_opciones
+
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    layout.removeLayoutItem(layout.itemById("escala"))
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert leer_opciones(raiz)["quitados"] == ["escala"]
+    assert res["faltantes"] == ["escala"]
+    p, layout = _layout(res["qgz"])
+    assert layout.itemById("escala") is None
+
+
+def test_capa_de_geopackage_con_layername(tmp_path):
+    from qgis.core import QgsVectorFileWriter, QgsVectorLayer
+
+    raiz = _proyecto(tmp_path / "proy")
+    gpkg = raiz / "03_capas" / "vector" / "datos.gpkg"
+    for nombre in ("rios", "lagos"):
+        op = QgsVectorFileWriter.SaveVectorOptions()
+        op.driverName, op.layerName = "GPKG", nombre
+        op.actionOnExistingFile = (QgsVectorFileWriter.CreateOrOverwriteLayer if gpkg.exists()
+                                   else QgsVectorFileWriter.CreateOrOverwriteFile)
+        QgsVectorFileWriter.writeAsVectorFormatV3(QgsVectorLayer("Point?crs=EPSG:4326", nombre, "memory"),
+                                                  str(gpkg), QgsProject.instance().transformContext(), op)
+    p, _ = _componer(raiz, capas=[{"ruta": "03_capas/vector/datos.gpkg|layername=lagos"}])
+    capa = [c for c in p.mapLayers().values() if c.name() != "Registros"][0]
+    assert capa.name() == "lagos" and capa.source().endswith("|layername=lagos")
+
+
+def test_en_vivo_edita_el_proyecto_abierto(tmp_path, monkeypatch):
+    import qgis.utils
+
+    raiz = _proyecto(tmp_path / "proy")
+    abierto = QgsProject()
+    monkeypatch.setattr(qgis.utils, "iface", object(), raising=False)
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: abierto))
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    layout = abierto.layoutManager().layoutByName("Mapa")
+    _recuadro(layout)
+    with open(raiz / "02_depuracion" / "limpio.csv", "a", encoding="utf-8") as f:
+        f.write("Bufo marinus,20.9,-89.1\n")
+    mapa.componer_mapa(raiz, exportar=False)
+    assert abierto.layoutManager().layoutByName("Mapa") is layout  # la misma composición, editada
+    assert len(_formas(layout)) == 1
+    registros = abierto.mapLayersByName("Registros")
+    assert len(registros) == 1 and registros[0].featureCount() == 4
+    assert layout.itemById("mapa").layers()[0] is registros[0]
+    # una opción mala falla antes de soltar las capas del proyecto abierto
+    _editar_opciones(raiz, capas=[{"ruta": "03_capas/vector/tierra.geojson", "estilo": "falta.qml"}])
+    with pytest.raises(ValueError, match="falta.qml"):
+        mapa.componer_mapa(raiz, exportar=False)
+    assert abierto.mapLayersByName("Registros") == registros

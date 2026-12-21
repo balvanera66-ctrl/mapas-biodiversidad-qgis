@@ -73,3 +73,60 @@ def test_clave_capa_conserva_layername_y_omite_memoria(tmp_path):
     qp.addMapLayer(QgsVectorLayer("Point?crs=EPSG:4326", "temporal", "memory"))
     assert sorted(estado.foto(qp, tmp_path)["capas"]) == ["datos.gpkg|layername=lagos",
                                                           "datos.gpkg|layername=rios"]
+
+
+def _compuesto(tmp_path, **extra):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv", **extra}, exportar=False)
+    return raiz, _leer(raiz / "05_mapas" / "mapa.qgz")
+
+
+def test_sincronizar_sin_foto(tmp_path):
+    raiz, qp = _compuesto(tmp_path)
+    (raiz / estado.ARCHIVO).unlink()
+    assert estado.sincronizar_cambios(raiz, qp) == []
+    assert (raiz / estado.ARCHIVO).exists()
+
+
+def test_sin_cambios_falsos_al_componer_y_actualizar(tmp_path):
+    raiz, qp = _compuesto(tmp_path)
+    assert estado.sincronizar_cambios(raiz, qp) == []
+    mapa.componer_mapa(raiz, exportar=False)  # la composición ya existe: se actualiza
+    assert estado.sincronizar_cambios(raiz, _leer(raiz / "05_mapas" / "mapa.qgz")) == []
+
+
+def test_sincronizar_leyenda_movida(tmp_path):
+    from mapasbio.mapa_opciones import leer_opciones
+
+    raiz, qp = _compuesto(tmp_path)
+    leyenda = qp.layoutManager().layoutByName("Mapa").itemById("leyenda")
+    leyenda.attemptMove(QgsLayoutPoint(12.0, 140.0, QgsUnitTypes.LayoutMillimeters))
+    assert estado.sincronizar_cambios(raiz, qp) == ["(MANUAL) leyenda movida a x=12.0, y=140.0"]
+    assert leer_opciones(raiz)["posiciones"]["leyenda"][:2] == [12.0, 140.0]
+    assert "(MANUAL) leyenda movida" in (raiz / "bitacora.md").read_text(encoding="utf-8")
+    assert estado.sincronizar_cambios(raiz, qp) == []  # la foto nueva quedó guardada
+
+
+def test_sincronizar_estilo_a_qml(tmp_path):
+    from qgis.PyQt.QtGui import QColor
+
+    from mapasbio.mapa_opciones import leer_opciones
+
+    raiz, qp = _compuesto(tmp_path)
+    tierra = qp.mapLayersByName("tierra")[0]
+    tierra.renderer().symbol().setColor(QColor("#ff0000"))
+    assert qp.write(str(raiz / "05_mapas" / "mapa.qgz"))  # el usuario guarda en QGIS
+    lineas = estado.sincronizar_cambios(raiz, qp)
+    assert lineas == ["(MANUAL) capa 03_capas/vector/tierra.geojson: estilo cambiado"]
+    assert leer_opciones(raiz)["capas"] == [{"ruta": "03_capas/vector/tierra.geojson",
+                                             "estilo": "05_mapas/estilos/tierra.qml"}]
+    mapa.componer_mapa(raiz, exportar=False)
+    otro = _leer(raiz / "05_mapas" / "mapa.qgz")
+    assert otro.mapLayersByName("tierra")[0].renderer().symbol().color().name() == "#ff0000"
+
+
+def test_cambio_no_describible_revisar_a_mano(tmp_path):
+    raiz, qp = _compuesto(tmp_path)
+    qp.layoutManager().layoutByName("Mapa").itemById("autor").setText("Otro autor")
+    assert estado.sincronizar_cambios(raiz, qp) == [
+        "(MANUAL) revisar a mano: texto de autor cambiado a «Otro autor»"]

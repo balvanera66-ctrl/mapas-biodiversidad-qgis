@@ -30,18 +30,23 @@ def _proteger_originales(salida: Path) -> None:
 
 
 def _abrir(ruta: Path):
-    """Devuelve (capa, 'vector' | 'raster'); ValueError si no es una capa válida."""
-    ruta = Path(ruta)
+    """Devuelve (capa, 'vector' | 'raster'); ValueError si no es una capa válida.
+
+    Acepta "archivo.gpkg|layername=x" para una tabla de un GeoPackage (la capa se llama x).
+    """
+    archivo, sep, resto = str(ruta).partition("|")
+    ruta = Path(archivo)
     ext = ruta.suffix.lower()
     if ext not in _RASTER:
-        capa = QgsVectorLayer(str(ruta), ruta.stem, "ogr")
+        nombre = resto.partition("layername=")[2] or ruta.stem
+        capa = QgsVectorLayer(str(ruta) + sep + resto, nombre, "ogr")
         if capa.isValid():
             return capa, "vector"
-    if ext not in _VECTOR:
+    if ext not in _VECTOR and not sep:
         capa = QgsRasterLayer(str(ruta), ruta.stem)
         if capa.isValid():
             return capa, "raster"
-    raise ValueError(f"La capa no es válida o no se pudo abrir: {ruta}")
+    raise ValueError(f"La capa no es válida o no se pudo abrir: {ruta}{sep}{resto}")
 
 
 def _uri_csv(csv: Path) -> str:

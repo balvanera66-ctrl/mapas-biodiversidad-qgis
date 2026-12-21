@@ -5,7 +5,8 @@ import sys
 _CODIGO = r"""
 import sys, types
 from unittest.mock import MagicMock
-for nombre in ("qgis", "qgis.core", "qgis.PyQt", "qgis.PyQt.QtCore", "qgis.PyQt.QtGui", "processing"):
+for nombre in ("qgis", "qgis.core", "qgis.PyQt", "qgis.PyQt.QtCore", "qgis.PyQt.QtGui", "qgis.PyQt.QtXml",
+               "processing"):
     m = types.ModuleType(nombre)
     m.__getattr__ = lambda attr: MagicMock()  # QGIS falso: cualquier nombre existe
     sys.modules[nombre] = m
