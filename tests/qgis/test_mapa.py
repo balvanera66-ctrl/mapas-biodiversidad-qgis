@@ -81,6 +81,11 @@ def test_metadatos_autor(resultado):
     assert p.metadata().title() == "Registros de anfibios y primates"
 
 
+def test_proyecto_con_elipsoide(resultado):
+    p, _ = _layout(resultado[1]["qgz"])
+    assert p.ellipsoid() not in ("", "NONE")  # la barra de escala mide sobre el elipsoide
+
+
 def test_agregar_silueta_registra_credito(resultado, tmp_path):
     raiz, res = resultado
     svg = tmp_path / "jaguar.svg"

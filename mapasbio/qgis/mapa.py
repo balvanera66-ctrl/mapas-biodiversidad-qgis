@@ -178,7 +178,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
         raise ValueError(f"SRC no válido en proyecto.yaml: {crs_id}")
 
     qp = QgsProject()  # proyecto local: nunca se toca el que el usuario tiene abierto
-    qp.setCrs(crs)
+    qp.setCrs(crs, True)  # True: fija el elipsoide del SRC; sin él la barra de escala falla en SRC geográficos
     md = qp.metadata()
     md.setAuthor(f"{cfg.get('autor', '')} ({cfg.get('institucion', '')})")
     md.setTitle(titulo)
