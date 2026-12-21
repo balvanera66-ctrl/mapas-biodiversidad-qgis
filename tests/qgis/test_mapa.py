@@ -112,3 +112,53 @@ def test_siluetas_en_componer(tmp_path):
     _, layout = _layout(res["qgz"])
     assert "Siluetas: Ana, CC-BY 4.0" in layout.itemById("fuentes").text()
     assert layout.itemById("silueta_1") is not None
+
+
+def test_cuadricula_cabe_en_la_exportacion():
+    # primera corrida real: sin updateBoundingRect la exportación recortaba las coordenadas
+    from qgis.core import QgsLayoutItemMap, QgsPrintLayout, QgsRectangle
+
+    p = QgsProject()
+    layout = QgsPrintLayout(p)
+    layout.initializeDefaults()
+    m = QgsLayoutItemMap(layout)
+    mapa._colocar(layout, m, 20, 20, 150, 100)
+    m.zoomToExtent(QgsRectangle(-92, 18, -87, 22))
+    mapa._cuadricula(m, QgsRectangle(-92, 18, -87, 22))
+    assert m.boundingRect().width() > m.rect().width()
+
+
+def test_capas_con_nombre_fuera_de_leyenda_y_fuentes_usadas(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    capas = json.loads((raiz / "03_capas" / "capas.json").read_text(encoding="utf-8"))
+    capas.append({"ruta": "03_capas/vector/no_usada.geojson", "crs": "EPSG:4326", "fuente": "Fuente sin usar",
+                  "licencia": "x", "fecha": "2026-12-20"})
+    (raiz / "03_capas" / "capas.json").write_text(json.dumps(capas), encoding="utf-8")
+    cfg = yaml.safe_load((raiz / "proyecto.yaml").read_text(encoding="utf-8"))
+    cfg["institucion"] = ""
+    (raiz / "proyecto.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    res = mapa.componer_mapa(raiz, {
+        "titulo": "Registros de <i>Bufo marinus</i>", "puntos": "02_depuracion/limpio.csv",
+        "tamano_punto": 1.5,
+        "capas": [{"ruta": "03_capas/vector/tierra.geojson", "nombre": "Tierra firme"},
+                  {"ruta": "03_capas/vector/tierra.geojson", "nombre": "Fondo", "leyenda": False}]})
+    p, layout = _layout(res["qgz"])
+    nombres = [n.name() for n in layout.itemById("leyenda").model().rootGroup().findLayers()]
+    assert "Tierra firme" in nombres and "Fondo" not in nombres
+    fuentes = layout.itemById("fuentes").text()
+    assert "INEGI" in fuentes and "Fuente sin usar" not in fuentes
+    assert layout.itemById("autor").text().startswith("Ana Pérez, ")
+    assert p.metadata().title() == "Registros de Bufo marinus"
+    puntos = [c for c in p.mapLayers().values() if c.name() == "Registros"][0]
+    etiquetas = [c.label() for c in puntos.renderer().categories()]
+    assert etiquetas == ["<i>Ateles geoffroyi</i>", "<i>Bufo marinus</i>"]
+    assert puntos.renderer().categories()[0].symbol().size() == 1.5
+
+
+def test_pie_no_choca_con_coordenadas(resultado):
+    # primera corrida real: "90°0′W" bajo el mapa se encimaba con la línea del SRC
+    _, layout = _layout(resultado[1]["qgz"])
+    m = layout.itemById("mapa")
+    abajo = m.pos().y() + m.rect().height()
+    assert layout.itemById("src").pos().y() >= abajo + 5
+    assert layout.itemById("escala").pos().y() >= abajo + 5

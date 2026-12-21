@@ -45,6 +45,11 @@ def test_texto_autor():
     assert mt.texto_autor("Ana Pérez", "UNAM", 2026) == "Ana Pérez – UNAM, 2026"
 
 
+def test_texto_autor_sin_institucion():
+    assert mt.texto_autor("Ana Pérez", "", 2026) == "Ana Pérez, 2026"
+    assert mt.texto_autor("", "", 2026) == "2026"
+
+
 def test_texto_src():
     assert mt.texto_src("EPSG:6372", "Mexico ITRF2008 / LCC") == "SRC: EPSG:6372 – Mexico ITRF2008 / LCC"
 

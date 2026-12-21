@@ -47,7 +47,8 @@ def texto_fuentes(capas: list, fuentes_registros: list, creditos_siluetas: list 
 
 
 def texto_autor(autor: str, institucion: str, anio: int) -> str:
-    return f"{autor} – {institucion}, {anio}"
+    partes = [p for p in (autor, institucion) if p]  # sin institución no queda "Autor – , 2026"
+    return f"{' – '.join(partes)}, {anio}" if partes else str(anio)
 
 
 def texto_src(authid: str, descripcion: str) -> str:

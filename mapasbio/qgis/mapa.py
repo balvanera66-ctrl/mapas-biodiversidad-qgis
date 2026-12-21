@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -68,7 +69,12 @@ def _formato(tam: float, negrita: bool = False) -> QgsTextFormat:
     fmt.setFont(_qfont(tam, negrita))
     fmt.setSize(tam)
     fmt.setColor(QColor("#222222"))
+    fmt.setAllowHtmlFormatting(True)  # <i>Nombre científico</i> en título y leyenda
     return fmt
+
+
+def _sin_html(texto: str) -> str:
+    return re.sub(r"<[^>]+>", "", texto)
 
 
 def _colocar(layout, item, x, y, w=None, h=None) -> None:
@@ -97,7 +103,7 @@ def _extension_en(capa, crs, proyecto_qgis) -> QgsRectangle:
     return transf.transformBoundingBox(capa.extent())
 
 
-def _simbologia(capa: QgsVectorLayer, campo: str) -> None:
+def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: bool = False) -> None:
     indice = capa.fields().indexOf(campo)
     if indice < 0:
         raise ValueError(f"La capa de puntos no tiene la columna '{campo}' para la leyenda.")
@@ -106,8 +112,9 @@ def _simbologia(capa: QgsVectorLayer, campo: str) -> None:
     for i, valor in enumerate(sorted(capa.uniqueValues(indice), key=str)):
         simbolo = QgsMarkerSymbol.createSimple({
             "name": "circle", "color": PALETA[i % len(PALETA)], "outline_color": "#333333",
-            "outline_width": "0.2", "size": "2.4"})
-        categorias.append(QgsRendererCategory(valor, simbolo, str(valor)))
+            "outline_width": "0.2", "size": str(tamano)})
+        etiqueta = f"<i>{valor}</i>" if cursiva else str(valor)
+        categorias.append(QgsRendererCategory(valor, simbolo, etiqueta))
     capa.setRenderer(QgsCategorizedSymbolRenderer(campo, categorias))
 
 
@@ -132,9 +139,16 @@ def _cuadricula(mapa: QgsLayoutItemMap, extension_grados: QgsRectangle) -> None:
         linea.setWidth(0.1)
     grid.setAnnotationEnabled(True)
     grid.setAnnotationFormat(QgsLayoutItemMapGrid.DegreeMinute)
+    grid.setAnnotationPrecision(0)
+    # latitud a la izquierda, longitud arriba y abajo; la derecha choca con la columna lateral
+    G = QgsLayoutItemMapGrid
+    for lado, mostrar in ((G.Left, G.LatitudeOnly), (G.Top, G.LongitudeOnly),
+                          (G.Bottom, G.LongitudeOnly), (G.Right, G.HideAll)):
+        grid.setAnnotationDisplay(mostrar, lado)
     grid.setAnnotationTextFormat(_formato(7))
     grid.setFrameStyle(QgsLayoutItemMapGrid.LineBorder)
     mapa.grids().addGrid(grid)
+    mapa.updateBoundingRect()  # sin esto la exportación recorta las coordenadas de la cuadrícula
 
 
 def _estilo_leyenda(leyenda: QgsLayoutItemLegend) -> None:
@@ -180,10 +194,11 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     qp = QgsProject()  # proyecto local: nunca se toca el que el usuario tiene abierto
     qp.setCrs(crs, True)  # True: fija el elipsoide del SRC; sin él la barra de escala falla en SRC geográficos
     md = qp.metadata()
-    md.setAuthor(f"{cfg.get('autor', '')} ({cfg.get('institucion', '')})")
-    md.setTitle(titulo)
+    inst = cfg.get("institucion", "")
+    md.setAuthor(f"{cfg.get('autor', '')} ({inst})" if inst else cfg.get("autor", ""))
+    md.setTitle(_sin_html(titulo))
     qp.setMetadata(md)
-    qp.setTitle(titulo)
+    qp.setTitle(_sin_html(titulo))
 
     # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
     import processing
@@ -194,13 +209,29 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
     if not puntos.isValid() or puntos.featureCount() == 0:
         raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
-    _simbologia(puntos, opciones.get("campo_categoria", "especie"))
+    campo = opciones.get("campo_categoria", "especie")
+    _simbologia(puntos, campo, float(opciones.get("tamano_punto", 2.4)),
+                bool(opciones.get("cursiva", campo == "especie")))
 
     capas_json = leer_capas(proyecto)
-    rutas = opciones.get("capas")
-    if rutas is None:
-        rutas = [c["ruta"] for c in capas_json]
-    extras = [_abrir(_ruta(proyecto, r))[0] for r in rutas]  # de abajo hacia arriba
+    pedidas = opciones.get("capas")
+    if pedidas is None:
+        pedidas = [c["ruta"] for c in capas_json]
+    # cada capa: ruta, o {"ruta", "nombre" (para la leyenda), "leyenda": False (solo fondo)}
+    pedidas = [c if isinstance(c, dict) else {"ruta": c} for c in pedidas]
+    extras, ocultas = [], []
+    for c in pedidas:  # de abajo hacia arriba
+        capa = _abrir(_ruta(proyecto, c["ruta"]))[0]
+        if c.get("nombre"):
+            capa.setName(c["nombre"])
+        extras.append(capa)
+        if c.get("leyenda", True) is False:
+            ocultas.append(capa)
+    # en "Fuentes" solo las capas que salen en el mapa (no máscaras ni capas sin usar)
+    usadas = {_ruta(proyecto, c["ruta"]).resolve() for c in pedidas}
+    if opciones.get("contexto"):
+        usadas.add(_ruta(proyecto, opciones["contexto"]).resolve())
+    capas_mapa = [c for c in capas_json if _ruta(proyecto, c["ruta"]).resolve() in usadas]
 
     raiz = qp.layerTreeRoot()
     for capa in [puntos] + list(reversed(extras)):
@@ -227,13 +258,14 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     pagina.setPageSize(_PAGINAS[tamano], QgsLayoutItemPage.Landscape)
     ancho, alto = pagina.pageSize().width(), pagina.pageSize().height()
     columna = ancho - 72  # columna derecha: ubicación, leyenda, siluetas
-    mapa_w, mapa_h = columna - 16, alto - 22 - 34
+    mapa_x = 20  # margen para las coordenadas de la cuadrícula a la izquierda
+    mapa_w, mapa_h = columna - 6 - mapa_x, alto - 22 - 40  # 40 mm abajo: coordenadas de la cuadrícula + pie
 
     _etiqueta(layout, "titulo", titulo, 10, 6, ancho - 20, 12, 18, True)
 
     mapa = QgsLayoutItemMap(layout)
     mapa.setId("mapa")
-    _colocar(layout, mapa, 10, 22, mapa_w, mapa_h)
+    _colocar(layout, mapa, mapa_x, 22, mapa_w, mapa_h)
     mapa.setCrs(crs)
     mapa.setLayers([puntos] + list(reversed(extras)))
     mapa.setKeepLayerSet(True)
@@ -249,9 +281,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
         norte.setId("norte")
         norte.setPicturePath(svg)
         norte.setLinkedMap(mapa)
-        _colocar(layout, norte, 10 + mapa_w - 16, 25, 12, 16)
+        _colocar(layout, norte, mapa_x + mapa_w - 16, 25, 12, 16)
     else:
-        _etiqueta(layout, "norte", "N ↑", 10 + mapa_w - 16, 25, 12, 10, 12, True)
+        _etiqueta(layout, "norte", "N ↑", mapa_x + mapa_w - 16, 25, 12, 10, 12, True)
 
     escala = QgsLayoutItemScaleBar(layout)
     escala.setId("escala")
@@ -259,7 +291,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     escala.setLinkedMap(mapa)
     escala.applyDefaultSize(QgsUnitTypes.DistanceKilometers)
     escala.setTextFormat(_formato(7))
-    _colocar(layout, escala, 10, 22 + mapa_h + 3)
+    _colocar(layout, escala, mapa_x, 22 + mapa_h + 7)  # bajo las coordenadas de la cuadrícula
     escala.update()
 
     ubicacion = QgsLayoutItemMap(layout)
@@ -285,17 +317,21 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict) -> dict:
     leyenda.setLinkedMap(mapa)
     leyenda.setAutoUpdateModel(True)
     _estilo_leyenda(leyenda)
+    if ocultas:  # capas de fondo (p. ej. relieve) fuera de la leyenda; siguen en el mapa
+        leyenda.setAutoUpdateModel(False)
+        for capa in ocultas:
+            leyenda.model().rootGroup().removeLayer(capa)
     _colocar(layout, leyenda, columna, 74)
     leyenda.adjustBoxSize()
 
     pie_x, pie_w = 100, ancho - 110
-    _etiqueta(layout, "src", texto_src(crs.authid(), crs.description()), pie_x, alto - 32, pie_w, 6, 7)
+    _etiqueta(layout, "src", texto_src(crs.authid(), crs.description()), pie_x, alto - 33, pie_w, 6, 7)
     siluetas = opciones.get("siluetas") or []
-    _etiqueta(layout, "fuentes", texto_fuentes(capas_json, cfg.get("fuentes") or [],
+    _etiqueta(layout, "fuentes", texto_fuentes(capas_mapa, cfg.get("fuentes") or [],
                                                [s["credito"] for s in siluetas]),
-              pie_x, alto - 26, pie_w, 10, 7)
+              pie_x, alto - 27, pie_w, 12, 7)
     _etiqueta(layout, "autor", texto_autor(cfg.get("autor", ""), cfg.get("institucion", ""), date.today().year),
-              pie_x, alto - 15, pie_w, 6, 7)
+              pie_x, alto - 13, pie_w, 6, 7)
 
     qp.layoutManager().addLayout(layout)
     for s in siluetas:
