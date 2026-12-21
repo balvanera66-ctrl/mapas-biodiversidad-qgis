@@ -1,0 +1,120 @@
+"""Foto del proyecto QGIS y diferencias entre dos fotos (sin QGIS)."""
+from __future__ import annotations
+
+import copy
+
+TOLERANCIA_MM = 0.1
+IDS_CONOCIDOS = {"titulo", "mapa", "norte", "escala", "mapa_ubicacion", "leyenda", "src", "fuentes", "autor"}
+
+
+def _conocido(ident: str) -> bool:
+    return ident in IDS_CONOCIDOS or ident.startswith("silueta_")
+
+
+def _igual_pos(a, b) -> bool:
+    if len(a) != len(b):
+        return False
+    return all((x is None) == (y is None) and (x is None or abs(x - y) <= TOLERANCIA_MM) for x, y in zip(a, b))
+
+
+def _dif(tipo, clave, antes, ahora, ident="") -> dict:
+    return {"tipo": tipo, "clave": clave, "antes": antes, "ahora": ahora, "id": ident}
+
+
+def diferencias(antes: dict, ahora: dict) -> list[dict]:
+    """Cambios entre dos fotos (ver mapasbio.qgis.estado.foto)."""
+    out = []
+    ca, cb = antes.get("capas", {}), ahora.get("capas", {})
+    for ruta in cb.keys() - ca.keys():
+        out.append(_dif("capa_nueva", ruta, None, cb[ruta]))
+    for ruta in ca.keys() - cb.keys():
+        out.append(_dif("capa_quitada", ruta, ca[ruta], None))
+    for ruta in ca.keys() & cb.keys():
+        for campo, tipo in (("nombre", "nombre_capa"), ("visible", "visible"),
+                            ("filtro", "filtro"), ("estilo_hash", "estilo")):
+            if ca[ruta].get(campo) != cb[ruta].get(campo):
+                out.append(_dif(tipo, ruta, ca[ruta].get(campo), cb[ruta].get(campo)))
+    ea, eb = antes.get("elementos", {}), ahora.get("elementos", {})
+    for uid in eb.keys() - ea.keys():
+        out.append(_dif("elemento_nuevo", uid, None, eb[uid], eb[uid].get("id", "")))
+    for uid in ea.keys() - eb.keys():
+        out.append(_dif("elemento_quitado", uid, ea[uid], None, ea[uid].get("id", "")))
+    for uid in ea.keys() & eb.keys():
+        a, b = ea[uid], eb[uid]
+        if not _igual_pos(a["pos"], b["pos"]):
+            out.append(_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")))
+        if a.get("texto") != b.get("texto"):
+            out.append(_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")))
+    xa, xb = antes.get("extension"), ahora.get("extension")
+    if xa != xb and not (xa and xb and all(abs(p - q) < 1e-9 for p, q in zip(xa, xb))):
+        out.append(_dif("extension", "extension", xa, xb))
+    if antes.get("puntos_hash") != ahora.get("puntos_hash"):
+        out.append(_dif("puntos", "puntos", antes.get("puntos_hash"), ahora.get("puntos_hash")))
+    return out
+
+
+def _indice_capa(capas: list, ruta: str) -> int | None:
+    for i, c in enumerate(capas):
+        r = c if isinstance(c, str) else c.get("ruta", "")
+        if str(r).replace("\\", "/") == ruta:
+            return i
+    return None
+
+
+def aplicar_diferencias(opciones: dict, difs: list[dict]) -> tuple[dict, list[dict]]:
+    """Opciones nuevas (la entrada no se muta) y las diferencias que las opciones no describen."""
+    nuevas = copy.deepcopy(opciones)
+    pendientes = []
+    for d in difs:
+        tipo, ident = d["tipo"], d.get("id", "")
+        if tipo == "posicion" and _conocido(ident):
+            nuevas.setdefault("posiciones", {})[ident] = list(d["ahora"])
+        elif tipo == "elemento_quitado" and _conocido(ident):
+            quitados = nuevas.setdefault("quitados", [])
+            if ident not in quitados:
+                quitados.append(ident)
+        elif tipo == "texto" and ident == "titulo":
+            nuevas["titulo"] = d["ahora"]
+        elif tipo == "extension":
+            nuevas["extension"] = list(d["ahora"])
+        elif tipo == "capa_nueva":
+            nuevas.setdefault("capas", []).append({"ruta": d["clave"]})
+        elif tipo in ("filtro", "nombre_capa", "capa_quitada"):
+            capas = nuevas.setdefault("capas", [])
+            i = _indice_capa(capas, d["clave"])
+            if i is None:  # capa de fondo que las opciones no listan
+                pendientes.append(d)
+            elif tipo == "capa_quitada":
+                del capas[i]
+            else:
+                entrada = capas[i] if isinstance(capas[i], dict) else {"ruta": capas[i]}
+                entrada["filtro" if tipo == "filtro" else "nombre"] = d["ahora"]
+                capas[i] = entrada
+        else:
+            pendientes.append(d)
+    return nuevas, pendientes
+
+
+def linea_bitacora(dif: dict) -> str:
+    """Línea de bitácora de un cambio hecho a mano en QGIS."""
+    nombre = dif.get("id") or dif["clave"]
+    tipo, ahora = dif["tipo"], dif["ahora"]
+    if tipo == "posicion":
+        texto = f"{nombre} movida a x={ahora[0]:.1f}, y={ahora[1]:.1f}"
+    elif tipo == "texto":
+        texto = f"texto de {nombre} cambiado a «{ahora}»"
+    elif tipo == "elemento_nuevo":
+        texto = f"elemento nuevo {nombre}"
+    elif tipo == "elemento_quitado":
+        texto = f"elemento {nombre} quitado"
+    elif tipo == "extension":
+        texto = "extensión del mapa cambiada"
+    elif tipo == "puntos":
+        texto = "puntos editados"
+    elif tipo == "capa_nueva":
+        texto = f"capa {nombre} agregada"
+    elif tipo == "capa_quitada":
+        texto = f"capa {nombre} quitada"
+    else:  # filtro, nombre_capa, visible, estilo
+        texto = f"capa {nombre}: {tipo.replace('_', ' ')} cambiado"
+    return f"(MANUAL) {texto}"

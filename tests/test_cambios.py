@@ -1,0 +1,125 @@
+import copy
+
+from mapasbio import cambios
+
+
+def _foto():
+    return {
+        "capas": {"03_capas/vector/tierra.geojson": {
+            "nombre": "tierra", "visible": True, "filtro": "", "estilo_hash": "a"}},
+        "elementos": {
+            "u1": {"id": "leyenda", "tipo": "leyenda", "pos": [10.0, 20.0, 50.0, 60.0]},
+            "u2": {"id": "titulo", "tipo": "etiqueta", "pos": [5.0, 5.0, 100.0, 10.0], "texto": "Hola"},
+            "u3": {"id": "escala", "tipo": "escala", "pos": [5.0, 190.0, 40.0, 8.0]},
+        },
+        "extension": [-90.0, 20.0, -88.0, 22.0],
+        "puntos_hash": "p",
+    }
+
+
+def test_sin_cambios():
+    f = _foto()
+    assert cambios.diferencias(f, f) == []
+
+
+def test_movimiento_bajo_tolerancia():
+    a, b = _foto(), _foto()
+    b["elementos"]["u1"]["pos"] = [10.05, 20.0, 50.0, 60.0]
+    assert cambios.diferencias(a, b) == []
+
+
+def test_leyenda_movida():
+    a, b = _foto(), _foto()
+    b["elementos"]["u1"]["pos"] = [12.0, 140.0, 50.0, 60.0]
+    difs = cambios.diferencias(a, b)
+    assert [(d["tipo"], d["clave"], d["id"]) for d in difs] == [("posicion", "u1", "leyenda")]
+    nuevas, pendientes = cambios.aplicar_diferencias({}, difs)
+    assert nuevas["posiciones"]["leyenda"] == [12.0, 140.0, 50.0, 60.0]
+    assert pendientes == []
+
+
+def test_titulo_editado():
+    a, b = _foto(), _foto()
+    b["elementos"]["u2"]["texto"] = "Otro título"
+    difs = cambios.diferencias(a, b)
+    assert difs[0]["tipo"] == "texto"
+    nuevas, pendientes = cambios.aplicar_diferencias({"titulo": "Hola"}, difs)
+    assert nuevas["titulo"] == "Otro título" and pendientes == []
+
+
+def test_texto_de_etiqueta_desconocida_queda_pendiente():
+    a, b = _foto(), _foto()
+    a["elementos"]["u9"] = {"id": "", "tipo": "etiqueta", "pos": [0, 0, 1, 1], "texto": "x"}
+    b["elementos"]["u9"] = {"id": "", "tipo": "etiqueta", "pos": [0, 0, 1, 1], "texto": "y"}
+    _, pendientes = cambios.aplicar_diferencias({}, cambios.diferencias(a, b))
+    assert [d["tipo"] for d in pendientes] == ["texto"]
+
+
+def test_elemento_nuevo_no_descrito():
+    a, b = _foto(), _foto()
+    b["elementos"]["u9"] = {"id": "", "tipo": "etiqueta", "pos": [0, 0, 1, 1], "texto": "nota"}
+    difs = cambios.diferencias(a, b)
+    assert [d["tipo"] for d in difs] == ["elemento_nuevo"]
+    nuevas, pendientes = cambios.aplicar_diferencias({}, difs)
+    assert nuevas == {} and pendientes == difs
+
+
+def test_escala_quitada():
+    a, b = _foto(), _foto()
+    del b["elementos"]["u3"]
+    difs = cambios.diferencias(a, b)
+    assert [(d["tipo"], d["id"]) for d in difs] == [("elemento_quitado", "escala")]
+    nuevas, pendientes = cambios.aplicar_diferencias({}, difs)
+    assert nuevas["quitados"] == ["escala"] and pendientes == []
+
+
+def test_capa_nueva():
+    a, b = _foto(), _foto()
+    b["capas"]["03_capas/vector/rios.geojson"] = {
+        "nombre": "rios", "visible": True, "filtro": "", "estilo_hash": "b"}
+    difs = cambios.diferencias(a, b)
+    assert [(d["tipo"], d["clave"]) for d in difs] == [("capa_nueva", "03_capas/vector/rios.geojson")]
+    nuevas, pendientes = cambios.aplicar_diferencias({"capas": ["03_capas/vector/tierra.geojson"]}, difs)
+    assert nuevas["capas"] == ["03_capas/vector/tierra.geojson", {"ruta": "03_capas/vector/rios.geojson"}]
+    assert pendientes == []
+
+
+def test_capa_quitada_filtro_y_nombre():
+    a, b = _foto(), _foto()
+    ruta = "03_capas/vector/tierra.geojson"
+    b["capas"][ruta].update(nombre="Tierra", filtro="n = 1")
+    difs = cambios.diferencias(a, b)
+    assert {d["tipo"] for d in difs} == {"filtro", "nombre_capa"}
+    nuevas, _ = cambios.aplicar_diferencias({"capas": [ruta]}, difs)
+    assert nuevas["capas"] == [{"ruta": ruta, "nombre": "Tierra", "filtro": "n = 1"}]
+    quitada, _ = cambios.aplicar_diferencias({"capas": [ruta]}, cambios.diferencias(a, {**b, "capas": {}}))
+    assert quitada["capas"] == []
+
+
+def test_extension_estilo_y_puntos():
+    a, b = _foto(), _foto()
+    b["extension"] = [-91.0, 20.0, -88.0, 22.0]
+    b["puntos_hash"] = "q"
+    b["capas"]["03_capas/vector/tierra.geojson"]["estilo_hash"] = "z"
+    difs = cambios.diferencias(a, b)
+    assert {d["tipo"] for d in difs} == {"extension", "puntos", "estilo"}
+    nuevas, pendientes = cambios.aplicar_diferencias({}, difs)
+    assert nuevas["extension"] == [-91.0, 20.0, -88.0, 22.0]
+    assert {d["tipo"] for d in pendientes} == {"puntos", "estilo"}
+
+
+def test_no_muta_entrada():
+    a, b = _foto(), _foto()
+    b["elementos"]["u1"]["pos"] = [12.0, 140.0, 50.0, 60.0]
+    del b["elementos"]["u3"]
+    opciones = {"posiciones": {"leyenda": [1, 2, 3, 4]}, "quitados": [], "capas": ["x"]}
+    copia = copy.deepcopy(opciones)
+    cambios.aplicar_diferencias(opciones, cambios.diferencias(a, b))
+    assert opciones == copia
+
+
+def test_linea_bitacora_manual():
+    a, b = _foto(), _foto()
+    b["elementos"]["u1"]["pos"] = [12.0, 140.0, 50.0, 60.0]
+    linea = cambios.linea_bitacora(cambios.diferencias(a, b)[0])
+    assert linea == "(MANUAL) leyenda movida a x=12.0, y=140.0"
