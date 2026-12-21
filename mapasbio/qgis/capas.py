@@ -7,6 +7,7 @@ from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsCsException,
+    QgsDistanceArea,
     QgsGeometry,
     QgsPointXY,
     QgsProject,
@@ -107,8 +108,12 @@ def recortar(capa_ruta: Path, mascara: Path, salida: Path) -> Path:
     return Path(salida)
 
 
-def marcar_en_mar(df: pd.DataFrame, tierra: Path) -> pd.DataFrame:
-    """Marca (sin quitar) los puntos lat/lon que no caen sobre la capa de polígonos de tierra."""
+def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.DataFrame:
+    """Marca (sin quitar) los puntos lat/lon a más de `margen_m` de la capa de polígonos de tierra.
+
+    Agrega `dist_tierra_m` (0 en tierra). El margen evita marcar islas y costa que una capa gruesa
+    (Natural Earth 1:10m) dibuja mal: en la primera corrida real dejó 66 registros reales en el mar.
+    """
     import pandas as pd  # solo aquí: el resto del módulo (y mapa.py) importa sin pandas
     capa, tipo = _abrir(tierra)
     if tipo != "vector":
@@ -123,19 +128,33 @@ def marcar_en_mar(df: pd.DataFrame, tierra: Path) -> pd.DataFrame:
     out = df.copy()
     lat = pd.to_numeric(out["lat"], errors="coerce")
     lon = pd.to_numeric(out["lon"], errors="coerce")
-    marca = []
+    medir = QgsDistanceArea()
+    medir.setSourceCrs(capa.crs(), QgsProject.instance().transformContext())
+    medir.setEllipsoid("WGS84")
+    marca, distancia = [], []
     for la, lo in zip(lat, lon):
         if pd.isna(la) or pd.isna(lo) or abs(la) > 90 or abs(lo) > 180:
             marca.append(False)
+            distancia.append(float("nan"))
             continue
         try:
-            p = QgsGeometry.fromPointXY(transf.transform(QgsPointXY(float(lo), float(la))))
+            punto = transf.transform(QgsPointXY(float(lo), float(la)))
         except QgsCsException:
             marca.append(False)  # fuera del dominio del SRC de la capa: no se puede evaluar
+            distancia.append(float("nan"))
             continue
+        p = QgsGeometry.fromPointXY(punto)
         candidatos = indice.intersects(QgsRectangle(p.boundingBox()))
-        marca.append(not any(geoms[i].intersects(p) for i in candidatos if i in geoms))
+        if any(geoms[i].intersects(p) for i in candidatos if i in geoms):
+            marca.append(False)
+            distancia.append(0.0)
+            continue
+        d = min((medir.measureLine(punto, geoms[i].nearestPoint(p).asPoint())
+                 for i in indice.nearestNeighbor(punto, 3) if i in geoms), default=float("inf"))
+        marca.append(d > margen_m)
+        distancia.append(d)
     out["marca_en_mar"] = pd.Series(marca, index=out.index, dtype=bool)
+    out["dist_tierra_m"] = pd.Series(distancia, index=out.index, dtype=float).round(0)
     previos = out["motivos"].fillna("").astype(str) if "motivos" in out else pd.Series("", index=out.index)
     out["motivos"] = [
         "; ".join(x for x in (m, "en_mar") if x) if en_mar else m

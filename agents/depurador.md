@@ -135,7 +135,8 @@ try:
     RUTA = Path(r"<ruta del proyecto>")
     archivo = RUTA / "02_depuracion" / "registros_marcados.csv"
     marcado = marcar_en_mar(pd.read_csv(archivo, encoding="utf-8", dtype={"fecha": str}),
-                            RUTA / "00_originales" / "capas" / "ne_10m_land.shp")
+                            RUTA / "00_originales" / "capas" / "ne_10m_land.shp",
+                            margen_m=2000)  # a menos de 2 km de la costa no se marca
     marcado.to_csv(archivo, index=False, encoding="utf-8")
     registrar(RUTA, f"depuración: {int(marcado.marca_en_mar.sum())} registros marcados en_mar")
 finally:
@@ -151,6 +152,11 @@ Córrelo desde Bash con el Python de QGIS (solo el lanzador `correr_en_qgis.py`)
 ```bash
 "<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" "<RUTA>/scripts/NN_en_mar.py"
 ```
+
+`marcar_en_mar` agrega `dist_tierra_m` y solo marca los puntos a más de `margen_m` de tierra
+(2 km por omisión): la costa de Natural Earth 1:10m deja fuera islas y franjas costeras (en la
+primera corrida, 62 de 66 registros "en el mar" estaban a menos de 2 km de la costa; mediana
+317 m). Pon en el informe la distancia de los que quedan marcados.
 
 Después sigue con el Python normal: `resumen(pd.read_csv(archivo, ...))` de
 `mapasbio.depuracion` da los conteos por motivo para el informe. `en_mar` solo tiene sentido

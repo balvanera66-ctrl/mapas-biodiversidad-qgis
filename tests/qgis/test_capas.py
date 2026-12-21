@@ -96,3 +96,14 @@ def test_cargar_puntos(tmp_path):
     capa = capas.cargar_puntos(csv, "EPSG:32616")
     assert capa.isValid() and capa.featureCount() == 1
     assert capa.crs().authid() == "EPSG:32616"
+
+
+def test_marcar_en_mar_con_margen_costero(tmp_path):
+    # primera corrida real: la costa 1:10m de Natural Earth dejó en el mar 66 registros reales de
+    # islas y costa; ahora hay un margen en metros y se guarda la distancia a tierra
+    tierra = _poligono(tmp_path / "tierra.geojson", -90.0, 20.0, -88.0, 22.0)
+    df = pd.DataFrame({"lat": [21.0, 21.0, 25.0], "lon": [-89.0, -87.99, -85.0]})  # tierra, ~1 km, lejos
+    out = capas.marcar_en_mar(df, tierra, margen_m=2000)
+    assert out["marca_en_mar"].tolist() == [False, False, True]
+    assert out["dist_tierra_m"].iloc[0] == 0 and 900 < out["dist_tierra_m"].iloc[1] < 1300
+    assert capas.marcar_en_mar(df, tierra, margen_m=500)["marca_en_mar"].tolist() == [False, True, True]
