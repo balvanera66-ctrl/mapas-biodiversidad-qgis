@@ -246,3 +246,12 @@ def test_fuera_del_area_es_excluible_y_se_conserva():
     out = marcar_registros(df)
     assert list(out["motivos"]) == ["fuera_del_area", ""]
     assert len(aplicar_exclusiones(out, ["fuera_del_area"])) == 1
+
+
+def test_copia_por_enlace_a_la_observacion_original():
+    # segunda corrida real: SNIB integra observaciones de NaturaLista con su enlace (url_origen);
+    # 6 copias tenían la coordenada ligeramente distinta y no las detectaba la clave de coordenadas
+    df = _df([{"lat": 19.4326, "lon": -99.1332, "fuente": "iNaturalist", "id_registro": "5390231"},
+              {"lat": 19.4500, "lon": -99.1500, "fuente": "SNIB-CONABIO", "id_registro": "b1e2"}])
+    df["url_origen"] = ["", "https://www.inaturalist.org/observations/5390231"]
+    assert list(marcar_registros(df)["marca_duplicado"]) == [False, True]

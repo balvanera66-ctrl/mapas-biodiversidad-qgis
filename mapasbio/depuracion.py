@@ -106,6 +106,10 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     clave = pd.DataFrame({"e": out["especie"], "a": lat.round(decimales_duplicado),
                           "o": lon.round(decimales_duplicado), "f": out["fecha"]})
     m["duplicado"] = ok & clave.duplicated(keep="first")
+    if "url_origen" in out:  # copia que enlaza a una observación de iNaturalist ya presente (p. ej. SNIB)
+        enlazada = out["url_origen"].fillna("").astype(str).str.extract(r"inaturalist\.org/observations/(\d+)")[0]
+        presentes = set(out.loc[out["fuente"].astype(str).str.lower() == "inaturalist", "id_registro"].astype(str))
+        m["duplicado"] = m["duplicado"] | (ok & enlazada.isin(presentes))
     # Distancia al vecino más cercano (otra coordenada de la misma especie). La distancia al centro de
     # los registros marcaba zonas enteras de la distribución nativa cuando los datos se concentran
     # en una ciudad (primera corrida real: 187 registros del suroeste de Yucatán).
