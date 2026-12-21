@@ -12,7 +12,7 @@ import pandas as pd
 from mapasbio.descarga import COLUMNAS
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
-           "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta")
+           "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta")
 # en_mar la marca mapasbio.qgis.capas.marcar_en_mar (requiere QGIS), no marcar_registros.
 MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar",)
 _SINONIMOS = {
@@ -74,7 +74,13 @@ def _haversine_km(lat, lon, lat0, lon0):
     return 12742 * np.arcsin(np.sqrt(a))
 
 
-def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) -> pd.DataFrame:
+def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
+                     umbral_incertidumbre_m: float = 10000, decimales_duplicado: int = 4) -> pd.DataFrame:
+    """Marca (no borra) cada registro con los motivos de MOTIVOS.
+
+    decimales_duplicado: 4 ≈ 11 m, 3 ≈ 110 m (misma especie, coordenada redondeada y fecha).
+    umbral_incertidumbre_m: incertidumbre declarada desde la que se marca incertidumbre_alta.
+    """
     out = df.copy().reset_index(drop=True)
     lat = pd.to_numeric(out["lat"], errors="coerce")
     lon = pd.to_numeric(out["lon"], errors="coerce")
@@ -84,7 +90,8 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) ->
     m["coord_cero"] = ok & (lat == 0) & (lon == 0)
     # shortcut: aproximación sin tabla de centroides; agregar tablas de centroides e instituciones en v2.
     m["precision_baja"] = ok & (lat.round(2) == lat) & (lon.round(2) == lon)
-    clave = pd.DataFrame({"e": out["especie"], "a": lat.round(4), "o": lon.round(4), "f": out["fecha"]})
+    clave = pd.DataFrame({"e": out["especie"], "a": lat.round(decimales_duplicado),
+                          "o": lon.round(decimales_duplicado), "f": out["fecha"]})
     m["duplicado"] = ok & clave.duplicated(keep="first")
     atip = pd.Series(False, index=out.index)
     valido = ok & ~m["fuera_de_rango"]
@@ -104,7 +111,13 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None) ->
     m["fuera_de_fechas"] = fdt
     # columna coord_oculta de las descargas; leída de CSV y unida con campo puede ser texto o NaN
     oculta = out["coord_oculta"] if "coord_oculta" in out else pd.Series(False, index=out.index)
-    m["coord_oculta"] = oculta.astype(str).str.strip().str.lower().isin(["true", "1"])
+    oculta = oculta.astype(str).str.strip().str.lower().isin(["true", "1"])
+    # una copia (p. ej. GBIF) de un registro oculto lleva la misma coordenada desplazada
+    grupo = clave["e"].astype(str) + "|" + clave["a"].astype(str) + "|" + clave["o"].astype(str) + "|" + clave["f"].astype(str)
+    m["coord_oculta"] = oculta | (ok & oculta.groupby(grupo).transform("any"))
+    incert = pd.to_numeric(out["incertidumbre_m"], errors="coerce") if "incertidumbre_m" in out \
+        else pd.Series(np.nan, index=out.index)
+    m["incertidumbre_alta"] = ok & (incert >= umbral_incertidumbre_m)
     for k in MOTIVOS:
         out[f"marca_{k}"] = m[k].astype(bool)
     marcas = pd.DataFrame({k: _marca(out, k) for k in MOTIVOS_EXCLUIBLES})  # conserva marca_en_mar previa

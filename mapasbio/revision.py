@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover
 import pandas as pd
 import yaml
 
+from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.proyecto import aprobaciones, cargar_config
 from mapasbio.src import elegir_src
 
@@ -206,12 +207,20 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     for p in sorted(originales.glob("*.csv")) if originales.is_dir() else []:
         m = _ORIGINAL.match(p.name)
         if m:
-            fechas.setdefault(m.group(1), []).append(m.group(2))
+            fechas.setdefault(m.group(1), [])
+            if m.group(2) not in fechas[m.group(1)]:  # varias descargas del mismo día: una sola fecha
+                fechas[m.group(1)].append(m.group(2))
     fuentes = config.get("fuentes") or []
     fuentes = list(dict.fromkeys((fuentes if _lista_str(fuentes) else []) + list(fechas)))
     if fuentes:
         partes = [f"{f} (descargado el {', '.join(fechas[f])})" if f in fechas else str(f) for f in fuentes]
         frases.append("Los registros de presencia se obtuvieron de " + "; ".join(partes) + ".")
+
+    capas, err = _json(ruta / "03_capas" / "capas.json", list)
+    citas = list(dict.fromkeys(f"{c.get('fuente')} ({c.get('licencia')})" for c in capas or []
+                               if isinstance(c, dict) and c.get("fuente")))
+    if citas:
+        frases.append("Capas geográficas: " + "; ".join(citas) + ".")
 
     nombres, err = _csv(ruta / "01_taxonomia" / "nombres.csv", ["nombre_original", "estado"])
     pendientes |= err is not None
@@ -248,6 +257,19 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     if isinstance(total, int) and isinstance(conservados, int):  # exclusiones.json anteriores no los traen
         frases.append(f"Tras la depuración se conservaron {conservados} de {_n(total, 'registro', 'registros')} "
                       "(un registro puede cumplir varios criterios).")
+
+    limpio, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["lat", "lon"])
+    if limpio is not None:
+        conservadas = []
+        for k in MOTIVOS_EXCLUIBLES:
+            col = f"marca_{k}"
+            if col in limpio:
+                n = int(limpio[col].astype(str).str.lower().isin(["true", "1"]).sum())
+                if n:
+                    conservadas.append(f"{k} ({_n(n, 'registro', 'registros')})")
+        if conservadas:
+            frases.append("Tras revisarlos, se conservaron por decisión de los autores registros marcados como: "
+                          + "; ".join(conservadas) + ".")
 
     src = _src_proyecto(config)
     if src:

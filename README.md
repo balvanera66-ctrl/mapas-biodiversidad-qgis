@@ -92,7 +92,7 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 - Las partes que usan PyQGIS (capas, marca de puntos en el mar, composición del mapa) están escritas y con pruebas, pero aún no se han ejecutado en un QGIS real.
 - El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos), sin tablas de centroides ni de instituciones.
 - Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real.
-- Las copias de esas mismas observaciones que llegan por GBIF no se marcan como `coord_oculta` (GBIF no trae ese dato en la misma forma). Si descargas de ambas fuentes, revisa los registros de GBIF cuya columna `institucion` sea iNaturalist y tengan incertidumbre grande.
+- Las copias de esas observaciones que llegan por GBIF (misma coordenada y fecha) también se marcan como `coord_oculta`.
 - `fuera_de_fechas` solo revisa fechas en formato ISO (AAAA-MM-DD); las demás no se verifican.
 - Las citas y licencias de `skills/mapas-biodiversidad/referencias/fuentes.md` deben verificarse en cada sitio antes de publicar.
 

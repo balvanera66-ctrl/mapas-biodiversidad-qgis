@@ -70,6 +70,31 @@ def test_sin_columna_coord_oculta_nadie_marcado():
     assert _motivos(_df([{"lat": 19.4326, "lon": -99.1332}])) == [""]
 
 
+def test_copia_de_registro_oculto_tambien_oculta():
+    # primera corrida real: la copia de GBIF de una observación obscurecida de iNaturalist
+    # quedaba como "duplicado" del original oculto y sobrevivía con la coordenada desplazada
+    df = _df([{"lat": 19.4326, "lon": -99.1332, "fuente": "iNaturalist"},
+              {"lat": 19.4326, "lon": -99.1332, "fuente": "GBIF"}])
+    df["coord_oculta"] = [True, False]
+    out = marcar_registros(df)
+    assert list(out["marca_coord_oculta"]) == [True, True]
+    assert aplicar_exclusiones(out, ["duplicado", "coord_oculta"]).empty
+
+
+def test_marca_incertidumbre_alta():
+    df = _df([{"lat": 19.4326, "lon": -99.1332, "incertidumbre_m": 30000},
+              {"lat": 20.4326, "lon": -98.1332, "incertidumbre_m": 9999},
+              {"lat": 21.4326, "lon": -97.1332, "incertidumbre_m": ""}])
+    assert list(marcar_registros(df)["marca_incertidumbre_alta"]) == [True, False, False]
+    assert list(marcar_registros(df, umbral_incertidumbre_m=5000)["marca_incertidumbre_alta"]) == [True, True, False]
+
+
+def test_duplicado_con_menos_decimales():
+    df = _df([{"lat": 19.43261, "lon": -99.13321}, {"lat": 19.43289, "lon": -99.13348}])  # ~40 m
+    assert list(marcar_registros(df)["marca_duplicado"]) == [False, False]
+    assert list(marcar_registros(df, decimales_duplicado=3)["marca_duplicado"]) == [False, True]
+
+
 def test_marca_fuera_de_rango():
     assert "fuera_de_rango" in _motivos(_df([{"lat": 91.1234, "lon": 10.1234}]))[0]
     assert "fuera_de_rango" in _motivos(_df([{"lat": 10.1234, "lon": -181.1234}]))[0]

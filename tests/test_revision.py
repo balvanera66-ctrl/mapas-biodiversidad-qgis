@@ -263,3 +263,17 @@ def test_metodos_da_n_final(tmp_path):
     _json(p / "02_depuracion" / "exclusiones.json", {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}})
     m = redactar_metodos(p)  # archivo de versión anterior: sin N final, sin error
     assert "se conservaron" not in m and IA in m
+
+
+def test_metodos_cita_capas_fechas_unicas_y_marcas_conservadas(tmp_path):
+    # primera corrida real: no citaba las capas, repetía la fecha y callaba lo conservado a propósito
+    p = _limpio(tmp_path)
+    (p / "00_originales" / "gbif_2026-01-03_2.csv").write_text("x\n", encoding="utf-8")
+    (p / "02_depuracion" / "limpio.csv").write_text(
+        "lat,lon,marca_atipico_geografico,marca_en_mar\n20.6,-89,True,False\n20.7,-89,True,True\n",
+        encoding="utf-8")
+    m = redactar_metodos(p)
+    assert "gbif (descargado el 2026-01-03)" in m
+    assert "Capas geográficas: INEGI (CC-BY)." in m
+    assert "atipico_geografico (2 registros)" in m and "en_mar (1 registro)" in m
+    assert "se conservaron por decisión de los autores" in m

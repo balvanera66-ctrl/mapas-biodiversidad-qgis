@@ -109,6 +109,13 @@ Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórta
 Las descargas traen además la columna `coord_oculta` (True = iNaturalist publicó coordenadas
 obscurecidas o privadas; su `incertidumbre_m` es la precisión pública). `marcar_registros` la
 convierte en el motivo `coord_oculta`; los CSV de campo no la traen y no se marcan.
+Las copias de un registro oculto (misma especie, coordenada y fecha; p. ej. la copia de GBIF de
+una observación de iNaturalist) también se marcan `coord_oculta`.
+
+`marcar_registros(..., umbral_incertidumbre_m=10000, decimales_duplicado=4)`: `incertidumbre_alta`
+marca la incertidumbre declarada desde el umbral (10 km por omisión; dilo en el informe y
+pregunta si el usuario quiere otro). `decimales_duplicado=3` junta registros a ~110 m en la misma
+fecha; 4 (por omisión) a ~11 m. Si cambias alguno, el usuario debe aprobarlo de nuevo.
 
 ### `en_mar` (requiere QGIS)
 

@@ -33,6 +33,8 @@ from qgis.core import QgsApplication
 
 
 def iniciar_qgis() -> QgsApplication:
+    # sin esto GDAL escribe .aux.xml junto a cada raster que lee, también en 00_originales/
+    os.environ.setdefault("GDAL_PAM_ENABLED", "NO")
     app = QgsApplication([], False)
     app.initQgis()
     plugins = os.path.join(QgsApplication.prefixPath(), "python", "plugins")

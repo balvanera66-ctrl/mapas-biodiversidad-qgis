@@ -36,6 +36,20 @@ puede ser `{"ruta", "nombre", "leyenda": False}`; "Fuentes" cita solo las capas 
 mapa de ubicación; `texto_autor` sin guion colgante; HTML (`<i>…</i>`) en título y leyenda, y
 cursivas automáticas cuando la categoría es `especie` (opción `cursiva`).
 
+## Corregidas tras la revisión de calidad (tercera ronda)
+
+21. **Copias de registros ocultos** (antes punto 15): `marcar_registros` marca `coord_oculta` en
+    toda copia (misma especie, coordenada y fecha) de un registro oculto. En este proyecto eran 28
+    copias de GBIF que sobrevivían a la exclusión.
+22. **Incertidumbre declarada enorme** sin motivo que la cubriera (hasta 1 400 km): nuevo motivo
+    `incertidumbre_alta` (umbral `umbral_incertidumbre_m`, 10 km por omisión).
+23. **Duplicados a pocos metros**: opción `decimales_duplicado` (3 ≈ 110 m).
+24. **GDAL escribía `.aux.xml` en `00_originales/`**: `iniciar_qgis` pone `GDAL_PAM_ENABLED=NO`.
+25. **Párrafo de métodos**: cita las capas de `capas.json`, no repite fechas y dice qué marcas se
+    conservaron por decisión de los autores.
+26. **`fuentes.md`**: entrada de Copernicus DEM con su atribución obligatoria; la de CONANP dice
+    leer versión y licencia en el `anpmx.xml` (CC BY-NC 2.5 MX).
+
 ## Pendientes (no bloquean este mapa)
 
 11. **Taxonomía sin geografía** (`mapasbio/taxonomia.py`, `agents/taxonomo.md`): GBIF Backbone
@@ -51,8 +65,7 @@ cursivas automáticas cuando la categoría es `especie` (opción `cursiva`).
     comparación con un polígono de distribución).
 14. **`en_mar` con Natural Earth 1:10m** marca islas y costa (Ciudad del Carmen, Cozumel,
     Ambergris Caye): 66 registros reales. Usar una costa más fina o un margen en metros.
-15. **Copias de GBIF de observaciones ocultas de iNaturalist** no se marcan `coord_oculta`
-    (ya anotado en el README).
+15. (Corregido: ver 21.)
 16. **ANP marinas**: la capa federal de CONANP incluye reservas marinas que dominan el mapa de una
     especie terrestre. El agente `capas` debería ofrecer recortar las ANP a tierra.
 17. **Licencia de la capa de ANP** (geoportal CONABIO, `anpmx`) por confirmar en su metadato.

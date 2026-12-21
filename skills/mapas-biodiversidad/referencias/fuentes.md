@@ -55,6 +55,14 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - Cómo citar: no es obligatorio; se recomienda `Made with Natural Earth` o
   `Natural Earth (https://www.naturalearthdata.com/)`.
 
+### Copernicus DEM GLO-90 (relieve)
+- URL: https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model ; teselas
+  COG sin cuenta en `https://copernicus-dem-90m.s3.amazonaws.com/` (1° × 1°, nombre
+  `Copernicus_DSM_COG_30_N<lat>_00_W<lon>_00_DEM`; las de puro mar no existen).
+- Licencia: uso libre (licencia de Copernicus DEM) con atribución obligatoria.
+- Atribución obligatoria: `© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+  provided under COPERNICUS by the European Union and ESA; all rights reserved`.
+
 ### WorldClim
 - URL: https://www.worldclim.org/
 - Licencia: verificar la licencia vigente en el sitio.
@@ -64,9 +72,18 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 
 ### CONANP — Áreas Naturales Protegidas de México
 - URL: https://www.gob.mx/conanp (sistema de información geográfica de la CONANP)
-- Licencia: verificar la licencia vigente en el sitio.
-- Cómo citar: `CONANP (<año>). Áreas Naturales Protegidas Federales de México. Comisión
-  Nacional de Áreas Naturales Protegidas.`
+- Descarga directa sin formulario: geoportal de CONABIO, capa `anpmx`
+  (http://www.conabio.gob.mx/informacion/gis/maps/geo/anpmx.zip). **Lee la versión, la fecha y
+  la licencia en el `anpmx.xml` que viene en el zip**, no en la página web (en la primera corrida
+  la página decía 09/2024 y el archivo era de julio de 2025).
+- Licencia de la capa del geoportal (según su metadato, consultado 2026-12-20): **CC BY-NC 2.5 MX**,
+  sin fines lucrativos y citando la fuente y a la CONABIO. La cláusula NC puede chocar con
+  revistas de acceso abierto CC BY: revisarlo con la revista.
+- Cómo citar (forma del metadato): `CONABIO CONANP (07/2025). 'Áreas Naturales Protegidas
+  Federales de México, julio 2025', Comisión Nacional para el Conocimiento y Uso de la
+  Biodiversidad. Ciudad de México, México.` (ajusta la fecha a la versión descargada).
+- Solo trae ANP federales de México, también las marinas: para especies terrestres conviene
+  recortarlas a tierra.
 
 ### WDPA — World Database on Protected Areas (Protected Planet)
 - URL: https://www.protectedplanet.net/
