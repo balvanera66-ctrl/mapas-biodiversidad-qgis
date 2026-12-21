@@ -40,7 +40,7 @@ El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pi
 
 ### Que QGIS pueda importar `mapasbio`
 
-Las partes que usan QGIS (reproyectar, recortar, componer el mapa) se ejecutan con el Python de QGIS. Se usa solo el método `PYTHONPATH`, en Git Bash:
+Las partes que usan QGIS (reproyectar, recortar, componer el mapa) se ejecutan con el Python de QGIS. Para que el Python de QGIS encuentre `mapasbio` se usa solo el método `PYTHONPATH` (para correr las pruebas de QGIS, ver CONTRIBUTING.md), en Git Bash:
 
 ```bash
 PYTHONPATH="<carpeta del plugin>" "/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" "<proyecto>/scripts/05_mapa.py"
