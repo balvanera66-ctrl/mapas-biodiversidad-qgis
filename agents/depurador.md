@@ -139,10 +139,10 @@ finally:
 `registros_marcados.csv` sin `marca_en_mar`), vuelve a correr `NN_en_mar` después**; si no, las
 marcas `en_mar` se pierden.
 
-Córrelo desde Bash con el Python de QGIS (solo el método PYTHONPATH):
+Córrelo desde Bash con el Python de QGIS (solo el lanzador `correr_en_qgis.py`):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_en_mar.py"
+"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" "<RUTA>/scripts/NN_en_mar.py"
 ```
 
 Después sigue con el Python normal: `resumen(pd.read_csv(archivo, ...))` de

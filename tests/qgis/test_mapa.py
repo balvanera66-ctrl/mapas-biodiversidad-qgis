@@ -1,3 +1,4 @@
+import csv
 import json
 import struct
 
@@ -92,7 +93,8 @@ def test_agregar_silueta_registra_credito(resultado, tmp_path):
     svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', encoding="utf-8")
     p, layout = _layout(res["qgz"])
     mapa.agregar_silueta(layout, svg, "PhyloPic, CC0")
-    assert (raiz / "05_mapas" / "creditos.csv").read_text(encoding="utf-8").splitlines()[-1].endswith("PhyloPic, CC0")
+    with open(raiz / "05_mapas" / "creditos.csv", encoding="utf-8", newline="") as f:
+        assert list(csv.reader(f))[-1][-1] == "PhyloPic, CC0"  # el crédito lleva coma: va entre comillas
     assert layout.itemById("fuentes").text().splitlines()[-1] == "Siluetas: PhyloPic, CC0"
 
 

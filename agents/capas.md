@@ -48,11 +48,11 @@ otro nombre). Si el usuario trae sus propias capas, cópialas a `00_originales/c
 
 ## Paso 3 — Reproyectar y recortar (Python de QGIS)
 
-Script `scripts/NN_capas.py`, corrido con el Python de QGIS desde Bash (solo el método
-PYTHONPATH; nunca pip en el Python de QGIS):
+Script `scripts/NN_capas.py`, corrido con el Python de QGIS desde Bash (solo el lanzador
+`correr_en_qgis.py`; nunca pip en el Python de QGIS):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_capas.py"
+"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" "<RUTA>/scripts/NN_capas.py"
 ```
 
 

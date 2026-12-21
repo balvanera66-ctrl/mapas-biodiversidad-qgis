@@ -39,22 +39,25 @@ El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pi
 
 ### Que QGIS pueda importar `mapasbio`
 
-Las partes que usan QGIS (reproyectar, recortar, marcar puntos en el mar, componer el mapa) se ejecutan con el Python de QGIS. Para que el Python de QGIS encuentre `mapasbio` se usa solo el método `PYTHONPATH` (para correr las pruebas de QGIS, ver CONTRIBUTING.md), en Git Bash (en Windows `PYTHONPATH` separa con `;`):
+Las partes que usan QGIS (reproyectar, recortar, marcar puntos en el mar, componer el mapa) se ejecutan con el Python de QGIS, siempre a través del lanzador `correr_en_qgis.py` de la raíz del plugin, en Git Bash:
 
 ```bash
-PYTHONPATH="<carpeta del plugin>;<carpeta del plugin>/.venv-qgis/Lib/site-packages" "/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" "<proyecto>/scripts/05_mapa.py"
+"<QGIS>/bin/python-qgis-ltr.bat" "<carpeta del plugin>/correr_en_qgis.py" "<proyecto>/scripts/05_mapa.py"
 ```
 
-Dentro de `PYTHONPATH`, `<carpeta del plugin>` va en forma Windows con barras normales (`C:/Users/...`; la obtienes con `cygpath -m "$(pwd)"` desde la carpeta). Si la escribes como `/c/Users/...`, Git Bash no la traduce y QGIS no encuentra `mapasbio`.
+Detalles comprobados con QGIS 3.44.16 en Windows:
 
-Esos scripts también necesitan `pandas` y `PyYAML`, que el Python de QGIS puede no traer. La segunda ruta los toma de un entorno aparte, `.venv-qgis`, creado con el propio Python de QGIS (sin verificar con un QGIS real):
+- No sirve `PYTHONPATH`: el `.bat` de QGIS lo borra (`etc/ini/python3.bat` hace `SET PYTHONPATH=`). El lanzador agrega la carpeta del plugin a la ruta de búsqueda de Python y luego corre el script.
+- `<QGIS>` va en forma corta, sin espacios: `cygpath -m -s "/c/Program Files/QGIS 3.44.16"` da algo como `C:/PROGRA~1/QGIS34~1.16`. Si el `.bat` y el script tienen espacios en la ruta, `cmd` quita las comillas y falla con `"C:\Program" no se reconoce`.
+- `<carpeta del plugin>` conviene darla en forma Windows con barras normales (`cygpath -m "$(pwd)"` desde la carpeta).
+
+Esos scripts también necesitan `pandas` y `PyYAML`. QGIS 3.44 ya los trae; compruébalo con `"<QGIS>/bin/python-qgis-ltr.bat" "<carpeta del plugin>/correr_en_qgis.py" -c "import mapasbio, pandas, yaml"`. Si a tu QGIS le faltan, instálalos en la carpeta del plugin, no en QGIS:
 
 ```bash
-"/c/Program Files/QGIS 3.34.0/bin/python-qgis-ltr.bat" -m venv --system-site-packages "<carpeta del plugin>/.venv-qgis"
-"<carpeta del plugin>/.venv-qgis/Scripts/python" -m pip install pandas pyyaml
+"<QGIS>/bin/python-qgis-ltr.bat" -m pip install --target "<carpeta del plugin>/.venv-qgis/Lib/site-packages" pandas pyyaml
 ```
 
-Si pip quiere instalar o cambiar `numpy` en `.venv-qgis`, no sigas: taparía el `numpy` de QGIS. Nunca instales nada con `pip` dentro del Python de QGIS; todo va en `.venv-qgis/`.
+Si pip quiere instalar `numpy` ahí, no sigas: taparía el `numpy` de QGIS. Nunca instales nada con `pip` dentro del Python de QGIS; todo va en `.venv-qgis/`.
 
 ## Ejemplo de uso
 

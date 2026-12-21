@@ -14,20 +14,15 @@ python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
-Las pruebas que necesitan PyQGIS están marcadas con `qgis` y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest y puede no traer pandas ni PyYAML, que los módulos de `mapasbio.qgis` necesitan (`marcar_en_mar` importa pandas; `mapa.py` lee `proyecto.yaml` con PyYAML). No se le instala nada con `pip`; en su lugar se crea un entorno virtual aparte, solo como lugar donde guardar pytest y compañía, y su `site-packages` se agrega al `PYTHONPATH` (el mismo que usan los scripts del plugin; sin verificar todavía con un QGIS real):
+Las pruebas que necesitan PyQGIS están en `tests/qgis/`, marcadas con `qgis`, y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest. No se le instala nada: pytest va en la carpeta `.venv-qgis/Lib/site-packages` del repositorio (ignorada por git), que el lanzador `correr_en_qgis.py` agrega a la ruta de búsqueda. Desde la carpeta del repositorio, en Git Bash:
 
 ```bash
-"<QGIS>/bin/python-qgis-ltr.bat" -m venv --system-site-packages .venv-qgis
-.venv-qgis/Scripts/python -m pip install pytest pandas pyyaml requests
+Q=$(cygpath -m -s "/c/Program Files/QGIS 3.44.16")   # forma corta, sin espacios
+"$Q/bin/python-qgis-ltr.bat" -m pip install --target "$(cygpath -m "$(pwd)")/.venv-qgis/Lib/site-packages" pytest
+"$Q/bin/python-qgis-ltr.bat" "$(cygpath -m "$(pwd)")/correr_en_qgis.py" -m pytest tests/qgis -q
 ```
 
-Las pruebas se corren con el `.bat`, que prepara el entorno de QGIS (DLL y variables); no uses `.venv-qgis/Scripts/python` directamente. En Windows `PYTHONPATH` separa con `;`:
-
-```bash
-PYTHONPATH="<carpeta del repositorio>;<carpeta del repositorio>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" -m pytest -m qgis -q
-```
-
-`<carpeta del repositorio>` va en forma Windows (`C:/Users/...`, de `cygpath -m "$(pwd)"`), nunca `/c/Users/...`: Git Bash no traduce esas rutas dentro de un `PYTHONPATH` separado con `;`.
+No uses `PYTHONPATH` (el `.bat` de QGIS lo borra) ni un `venv` creado con el Python de QGIS (su `python.exe` no arranca sin las variables del `.bat`). Las pruebas de satélite necesitan `rasterio` y se corren con el Python normal. Todo esto se comprobó con QGIS 3.44.16: 16 pruebas de QGIS pasan.
 
 Esto nunca modifica el intérprete propio de QGIS; todo se instala en `.venv-qgis/`.
 

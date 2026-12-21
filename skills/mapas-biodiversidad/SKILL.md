@@ -32,32 +32,34 @@ hacen los subagentes; el criterio científico es del usuario.
 El código vive en el paquete `mapasbio`, en la raíz del plugin. `RAIZ_PLUGIN` es
 `${CLAUDE_PLUGIN_ROOT}` (Claude Code lo sustituye en las skills de un plugin). Si no se
 sustituyó, es la carpeta que contiene `mapasbio/`, dos niveles arriba de esta skill. Pásala
-siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`, **en forma Windows con barras
-normales** (`C:/Users/...`, nunca `/c/Users/...`): conviértela una vez con
-`cygpath -m "<ruta>"`. Git Bash no traduce las rutas `/c/...` dentro de un `PYTHONPATH` separado
-con `;`, y el Python de QGIS no encontraría `mapasbio`, pandas ni PyYAML.
+siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`, en forma Windows con barras
+normales (`C:/Users/...`; conviértela una vez con `cygpath -m "<ruta>"`).
 
 - **Python normal** (taxonomía, descargas, depuración, SRC, satélite, revisión): comprueba con
   `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar
   (`python -m pip install -e "<RAIZ_PLUGIN>"`).
 - **Python de QGIS** (cargar puntos, reproyectar, recortar, marcar puntos en el mar, componer y
-  exportar el mapa). **Usa solo el método PYTHONPATH**, en Bash (Git Bash), en una sola línea:
+  exportar el mapa). **Usa solo el lanzador `correr_en_qgis.py`**, en Bash (Git Bash), en una
+  sola línea:
   ```bash
-  PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<proyecto>/scripts/NN_nombre.py"
+  "<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" "<proyecto>/scripts/NN_nombre.py"
   ```
-  donde `<QGIS>` es p. ej. `/c/Program Files/QGIS 3.34.0` (`python-qgis.bat` si instaló la
-  versión más reciente y no la LTR). Dentro del script: `app = iniciar_qgis()` …
-  `cerrar_qgis(app)`. **Nunca instales nada con pip dentro del Python de QGIS** (ni siquiera con
-  `--user`). Pregunta al usuario la ruta de su QGIS una vez y anótala en la bitácora.
-- **pandas y PyYAML en el Python de QGIS** (sin verificar con un QGIS real): los scripts de QGIS
-  importan `pandas` (marca `en_mar`) y `PyYAML` (`proyecto.yaml`), y QGIS puede no traerlos. La
-  segunda ruta del PYTHONPATH de arriba los toma de un entorno aparte, `<RAIZ_PLUGIN>/.venv-qgis`;
-  si no existe, no estorba. Compruébalo una vez:
-  `PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" -c "import pandas, yaml"`.
-  Si falla, pide permiso al usuario y crea el entorno (esto no toca el intérprete de QGIS):
-  `"<QGIS>/bin/python-qgis-ltr.bat" -m venv --system-site-packages "<RAIZ_PLUGIN>/.venv-qgis"` y
-  `"<RAIZ_PLUGIN>/.venv-qgis/Scripts/python" -m pip install pandas pyyaml`. Si pip quiere
-  instalar o cambiar `numpy` ahí, detente y avisa: taparía el `numpy` de QGIS.
+  No uses `PYTHONPATH`: el `.bat` de QGIS lo borra (`SET PYTHONPATH=`). El lanzador agrega la raíz
+  del plugin y `<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages` a la ruta de búsqueda. `<QGIS>` es la
+  carpeta de QGIS **en forma corta, sin espacios**: `cygpath -m -s "/c/Program Files/QGIS 3.44.16"`
+  da p. ej. `C:/PROGRA~1/QGIS34~1.16`. Con espacios en la ruta del `.bat` y en la del script, `cmd`
+  quita las comillas y falla con `"C:\Program" no se reconoce` (todo esto comprobado con QGIS
+  3.44.16). `python-qgis.bat` si instaló la versión más reciente y no la LTR. Dentro del script:
+  `app = iniciar_qgis()` … `cerrar_qgis(app)`. **Nunca instales nada con pip dentro del Python de
+  QGIS** (ni siquiera con `--user`). Pregunta al usuario la ruta de su QGIS una vez y anótala en la
+  bitácora.
+- **pandas y PyYAML en el Python de QGIS**: los scripts de QGIS importan `pandas` (marca `en_mar`)
+  y `PyYAML` (`proyecto.yaml`). QGIS 3.44 ya los trae; versiones anteriores pueden no traerlos.
+  Compruébalo una vez:
+  `"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" -c "import mapasbio, pandas, yaml"`.
+  Si falla, pide permiso al usuario e instálalos en la carpeta del plugin, no en QGIS:
+  `"<QGIS>/bin/python-qgis-ltr.bat" -m pip install --target "<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" pandas pyyaml`.
+  Si pip quiere instalar `numpy` ahí, detente y avisa: taparía el `numpy` de QGIS.
 - Si QGIS aún no está instalado, avanza con las fases que no lo necesitan y avisa qué queda
   pendiente (marca `en_mar`, reproyección y recorte, mapa). QGIS LTR 3.28 o más reciente.
 

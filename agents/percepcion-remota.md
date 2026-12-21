@@ -70,11 +70,11 @@ registrar(RUTA, f"satélite: escena {e['id']} ({e['fecha']}, {e['nubes']:.1f} % 
 
 Los GeoTIFF salen en el SRC de la escena (UTM). Para el mapa, reprojéctalos al SRC del proyecto
 con `mapasbio.qgis.capas.reproyectar` (SRC = `src` de `proyecto.yaml`, o el que te pase el
-coordinador) en un script numerado corrido desde Bash con el Python de QGIS (solo el método
-PYTHONPATH):
+coordinador) en un script numerado corrido desde Bash con el Python de QGIS (solo el lanzador
+`correr_en_qgis.py`):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_satelite_rep.py"
+"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" "<RUTA>/scripts/NN_satelite_rep.py"
 ```
 
 Dentro del script: `app = iniciar_qgis()` … `cerrar_qgis(app)`. Registra solo los finales:

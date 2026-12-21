@@ -46,28 +46,30 @@ def _textos():
     return {p.name: p.read_text(encoding="utf-8") for p in [SKILL, *(RAIZ / "agents").glob("*.md")]}
 
 
-_PYTHONPATH_QGIS = 'PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages"'
+_LANZADOR = '"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py"'
 
 
 def test_comando_qgis_en_bash():
+    # Comprobado con QGIS 3.44.16: el .bat borra PYTHONPATH y falla si <QGIS> lleva espacios.
     textos = _textos()
     textos["correr.py"] = (RAIZ / "mapasbio" / "qgis" / "correr.py").read_text(encoding="utf-8")
+    for doc in ("README.md", "CONTRIBUTING.md"):
+        textos[doc] = (RAIZ / doc).read_text(encoding="utf-8")
     for nombre, texto in textos.items():
         assert "set PYTHONPATH" not in texto, f"{nombre}: sintaxis de cmd.exe"
+        assert 'PYTHONPATH="' not in texto, f"{nombre}: el .bat de QGIS borra PYTHONPATH"
         assert "--user" not in texto or "ni siquiera" in texto, f"{nombre}: apunta a pip en QGIS"
-        # cada comando con el Python de QGIS lleva también el site-packages de .venv-qgis (pandas, PyYAML)
+        assert "Program Files/QGIS 3.34" not in texto, f"{nombre}: ruta de QGIS con espacios"
+        # cada script corrido con el Python de QGIS pasa por el lanzador
         for linea in texto.splitlines():
-            if "python-qgis-ltr.bat\" \"<" in linea and "PYTHONPATH=" in linea:
-                assert _PYTHONPATH_QGIS in linea, f"{nombre}: {linea}"
-    skill = SKILL.read_text(encoding="utf-8")
+            if 'python-qgis-ltr.bat" "<' in linea:
+                assert '/correr_en_qgis.py" ' in linea, f"{nombre}: {linea}"
+    skill = textos["SKILL.md"]
     assert "${CLAUDE_PLUGIN_ROOT}" in skill
-    assert _PYTHONPATH_QGIS in skill
-    assert "sin verificar con un QGIS real" in skill
-    # Git Bash no traduce /c/... dentro de un PYTHONPATH con ';': la raíz debe ir en forma C:/...
-    for nombre in ("SKILL.md", "correr.py"):
-        assert "cygpath -m" in textos[nombre], f"{nombre}: falta exigir ruta en forma Windows"
-    for doc in ("README.md", "CONTRIBUTING.md"):
-        assert "cygpath -m" in (RAIZ / doc).read_text(encoding="utf-8"), doc
+    assert _LANZADOR in skill
+    for nombre in ("SKILL.md", "correr.py", "README.md", "CONTRIBUTING.md"):
+        assert "cygpath -m -s" in textos[nombre], f"{nombre}: falta la ruta corta de QGIS"
+    assert (RAIZ / "correr_en_qgis.py").is_file()
 
 
 def test_aprobaciones_de_nombres_y_src():

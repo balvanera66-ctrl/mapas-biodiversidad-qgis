@@ -31,10 +31,10 @@ usuario.
 ## Paso 2 — Componer y exportar (Python de QGIS)
 
 Script `scripts/NN_mapa.py` (NN = siguiente número libre), corrido con el Python de QGIS desde
-Bash (solo el método PYTHONPATH; nunca pip en el Python de QGIS):
+Bash (solo el lanzador `correr_en_qgis.py`; nunca pip en el Python de QGIS):
 
 ```bash
-PYTHONPATH="<RAIZ_PLUGIN>;<RAIZ_PLUGIN>/.venv-qgis/Lib/site-packages" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_mapa.py"
+"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ_PLUGIN>/correr_en_qgis.py" "<RUTA>/scripts/NN_mapa.py"
 ```
 
 
