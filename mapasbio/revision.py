@@ -84,6 +84,16 @@ def _aprobadas(ruta: Path):
         return [], f"bitacora.md no se puede leer ({type(e).__name__}): ningún motivo cuenta como aprobado."
 
 
+def _sinonimos_sin_aprobar(nombres: pd.DataFrame, aprobadas: List[str]) -> List[str]:
+    """Nombres originales SINONIMO sin la línea aprobada `nombre: <original> → <aceptado> (`."""
+    out = []
+    for _, f in nombres[nombres["estado"] == "SINONIMO"].iterrows():
+        pref = f"nombre: {f['nombre_original']} → {f.get('nombre_aceptado', '')} ("
+        if not f.get("nombre_aceptado") or not any(a.startswith(pref) for a in aprobadas):
+            out.append(f["nombre_original"])
+    return out
+
+
 def _lista_str(x) -> bool:
     return isinstance(x, list) and all(isinstance(i, str) for i in x)
 
@@ -102,6 +112,7 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         return dato
 
     config = ok(_config(ruta), "Configuración") or {}
+    aprobadas = ok(_aprobadas(ruta), "Bitácora") or []
 
     nombres, err = _csv(ruta / "01_taxonomia" / "nombres.csv", ["nombre_original", "estado"])
     if err:
@@ -111,6 +122,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     else:
         for _, f in nombres[nombres["estado"].isin(["REVISAR", "NO_ENCONTRADO"])].iterrows():
             add("ALTA", "Taxonomía", f"Nombre sin resolver: {f['nombre_original']} ({f['estado']}).")
+        for n in _sinonimos_sin_aprobar(nombres, aprobadas):
+            add("ALTA", "Taxonomía", f"Sinónimo sin aprobación en la bitácora: {n}.")
         esp = config.get("especies") or []
         if not _lista_str(esp):
             add("ALTA", "Configuración", "proyecto.yaml: 'especies' tiene un formato inesperado.")
@@ -121,7 +134,6 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
                 "Especies sin resultado en nombres.csv: " + (", ".join(map(str, faltan)) or "(archivo vacío)") + ".")
 
     excl = ok(_json(ruta / "02_depuracion" / "exclusiones.json", dict), "Depuración") or {}
-    aprobadas = ok(_aprobadas(ruta), "Bitácora") or []
     motivos = excl.get("motivos", [])
     if not _lista_str(motivos):
         add("ALTA", "Depuración", "exclusiones.json: 'motivos' tiene un formato inesperado.")
@@ -184,9 +196,10 @@ def _n(n: int, sing: str, plur: str) -> str:
 
 def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     ruta = Path(ruta)
-    config, _ = _config(ruta)
+    config, err_config = _config(ruta)
+    aprobadas, err_bitacora = _aprobadas(ruta)
     frases = []
-    pendientes = False
+    pendientes = any((err_config, err_bitacora))  # entrada ilegible: no se puede afirmar que todo se aprobó
 
     fechas = {}
     originales = ruta / "00_originales"
@@ -200,13 +213,16 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         partes = [f"{f} (descargado el {', '.join(fechas[f])})" if f in fechas else str(f) for f in fuentes]
         frases.append("Los registros de presencia se obtuvieron de " + "; ".join(partes) + ".")
 
-    nombres, _ = _csv(ruta / "01_taxonomia" / "nombres.csv", ["nombre_original", "estado"])
+    nombres, err = _csv(ruta / "01_taxonomia" / "nombres.csv", ["nombre_original", "estado"])
+    pendientes |= err is not None
     if nombres is not None and len(nombres):
         aut = ", ".join(sorted({x for x in nombres.get("fuente", []) if x})) or "la autoridad taxonómica consultada"
-        res = nombres[nombres["estado"].isin(["ACEPTADO", "SINONIMO"])]
+        sin_aprobar = set(_sinonimos_sin_aprobar(nombres, aprobadas))
+        res = nombres[(nombres["estado"] == "ACEPTADO")
+                      | ((nombres["estado"] == "SINONIMO") & ~nombres["nombre_original"].isin(sin_aprobar))]
         sinon = int((res["estado"] == "SINONIMO").sum())
         pend = len(nombres) - len(res)
-        pendientes = pend > 0
+        pendientes |= pend > 0
         f = (f"Los nombres científicos se validaron con {aut}: se {'resolvió' if len(res) == 1 else 'resolvieron'} "
              f"{_n(len(res), 'nombre', 'nombres')}, {_n(sinon, 'de ellos sinónimo actualizado', 'de ellos sinónimos actualizados')} "
              "al nombre aceptado")
@@ -214,12 +230,12 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
             f += f"; {_n(pend, 'quedó pendiente', 'quedaron pendientes')} de revisión"
         frases.append(f + ".")
 
-    excl, _ = _json(ruta / "02_depuracion" / "exclusiones.json", dict)
+    excl, err = _json(ruta / "02_depuracion" / "exclusiones.json", dict)
     motivos = (excl or {}).get("motivos")
+    pendientes |= err is not None or (motivos is not None and not _lista_str(motivos))
     if motivos and _lista_str(motivos):
         c = excl.get("conteos", {})
         c = c if isinstance(c, dict) else {}
-        aprobadas, _ = _aprobadas(ruta)
         si = [m for m in motivos if f"exclusión: {m}" in aprobadas]
         no = [m for m in motivos if m not in si]
         det = lambda ms: "; ".join(f"{m} ({_n(c.get(m, 0), 'registro', 'registros')})" for m in ms)
@@ -228,6 +244,10 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         if no:
             pendientes = True
             frases.append("Criterios de exclusión sin aprobación registrada: " + det(no) + ".")
+    total, conservados = (excl or {}).get("total"), (excl or {}).get("conservados")
+    if isinstance(total, int) and isinstance(conservados, int):  # exclusiones.json anteriores no los traen
+        frases.append(f"Tras la depuración se conservaron {conservados} de {_n(total, 'registro', 'registros')} "
+                      "(un registro puede cumplir varios criterios).")
 
     src = _src_proyecto(config)
     if src:

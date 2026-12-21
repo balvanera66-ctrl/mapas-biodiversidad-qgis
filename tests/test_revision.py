@@ -21,9 +21,10 @@ def _limpio(tmp_path):
     pd.DataFrame([{"nombre_original": "Bufo marinus", "nombre_aceptado": "Rhinella marina",
                    "autoridad": "x", "estado": "SINONIMO", "confianza": 99, "fuente": "GBIF Backbone",
                    "fecha_consulta": "2026-01-02"}]).to_csv(tmp_path / "01_taxonomia" / "nombres.csv", index=False)
+    registrar(tmp_path, "nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)", aprobado=True)
     registrar(tmp_path, "exclusión: sin_coordenadas", aprobado=True)
     _json(tmp_path / "02_depuracion" / "exclusiones.json",
-          {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}})
+          {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}, "total": 10, "conservados": 7})
     (tmp_path / "02_depuracion" / "limpio.csv").write_text("lat,lon\n20.6,-89\n", encoding="utf-8")
     (tmp_path / "00_originales" / "gbif_2026-01-03.csv").write_text("x\n", encoding="utf-8")
     _json(tmp_path / "03_capas" / "capas.json",
@@ -168,7 +169,8 @@ def test_taxonomia_incompleta(tmp_path):
 
 def test_metodos_no_sobredeclara(tmp_path):
     p = _limpio(tmp_path)
-    pd.DataFrame([{"nombre_original": "A a", "estado": "SINONIMO", "fuente": "GBIF"},
+    registrar(p, "nombre: A a → A z (GBIF)", aprobado=True)
+    pd.DataFrame([{"nombre_original": "A a", "nombre_aceptado": "A z", "estado": "SINONIMO", "fuente": "GBIF"},
                   {"nombre_original": "B b", "estado": "REVISAR", "fuente": "GBIF"}]).to_csv(
         p / "01_taxonomia" / "nombres.csv", index=False)
     _json(p / "02_depuracion" / "exclusiones.json",
@@ -224,3 +226,40 @@ def test_frase_ia_segun_pendientes(tmp_path):
     _json(q / "02_depuracion" / "exclusiones.json", {"motivos": ["en_mar"], "conteos": {}})
     m = redactar_metodos(q)
     assert FRASE_ALT in m and IA not in m
+
+
+def test_sinonimo_sin_aprobacion(tmp_path):
+    p = _limpio(tmp_path)
+    pd.DataFrame([{"nombre_original": "Bufo marinus", "nombre_aceptado": "Rhinella marina", "estado": "SINONIMO",
+                   "fuente": "GBIF"},
+                  {"nombre_original": "Hyla x", "nombre_aceptado": "Dryophytes x", "estado": "SINONIMO",
+                   "fuente": "GBIF"}]).to_csv(p / "01_taxonomia" / "nombres.csv", index=False)
+    (p / "proyecto.yaml").write_text("especies: [Bufo marinus, Hyla x]\narea: {bbox: [-89.5, 20.5, -88.5, 21.3]}\n"
+                                     "fuentes: [gbif]\n", encoding="utf-8")
+    r = revisar_proyecto(p)
+    assert len(r) == 1 and r[0]["gravedad"] == "ALTA" and r[0]["tema"] == "Taxonomía"
+    assert "Hyla x" in r[0]["detalle"] and "Bufo" not in r[0]["detalle"]
+    m = redactar_metodos(p)
+    assert "se resolvió 1 nombre, 1 de ellos sinónimo actualizado" in m
+    assert "1 quedó pendiente de revisión" in m
+    assert FRASE_ALT in m and IA not in m
+
+
+def test_entrada_ilegible_usa_frase_alterna(tmp_path):
+    for rel, texto in [("01_taxonomia/nombres.csv", "a,b\n1,2\n"),
+                       ("02_depuracion/exclusiones.json", "{no json"),
+                       ("02_depuracion/exclusiones.json", '{"motivos": "en_mar"}'),
+                       ("proyecto.yaml", "a: [")]:
+        p = _limpio(tmp_path / rel.replace("/", "_").replace('"', ""))
+        assert IA in redactar_metodos(p)
+        (p / rel).write_text(texto, encoding="utf-8")
+        m = redactar_metodos(p)
+        assert FRASE_ALT in m and IA not in m, rel
+
+
+def test_metodos_da_n_final(tmp_path):
+    p = _limpio(tmp_path)
+    assert "se conservaron 7 de 10 registros" in redactar_metodos(p)
+    _json(p / "02_depuracion" / "exclusiones.json", {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}})
+    m = redactar_metodos(p)  # archivo de versión anterior: sin N final, sin error
+    assert "se conservaron" not in m and IA in m

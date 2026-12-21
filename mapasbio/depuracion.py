@@ -145,7 +145,8 @@ def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
     destino = carpeta / "limpio.csv"
     limpio.to_csv(destino, index=False, encoding="utf-8")
     datos = {"motivos": list(motivos_aprobados),
-             "conteos": {k: int(_marca(marcado, k).sum()) for k in motivos_aprobados}}
+             "conteos": {k: int(_marca(marcado, k).sum()) for k in motivos_aprobados},  # se traslapan
+             "total": len(marcado), "conservados": len(limpio)}
     (carpeta / "exclusiones.json").write_text(
         json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     return destino

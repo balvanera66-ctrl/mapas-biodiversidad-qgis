@@ -139,7 +139,7 @@ def test_guardar_depuracion(tmp_path):
     assert len(pd.read_csv(ruta)) == 1
     assert len(pd.read_csv(tmp_path / "02_depuracion" / "registros_marcados.csv")) == 2
     j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
-    assert j == {"motivos": ["coord_cero"], "conteos": {"coord_cero": 1}}
+    assert j == {"motivos": ["coord_cero"], "conteos": {"coord_cero": 1}, "total": 2, "conservados": 1}
     assert not list((tmp_path / "00_originales").iterdir())
 
 
@@ -166,7 +166,7 @@ def test_excluir_en_mar_tras_marcar(tmp_path):
     assert list(limpio["id_registro"]) == ["r1"]
     guardar_depuracion(marcado, limpio, ["en_mar"], tmp_path)
     j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
-    assert j == {"motivos": ["en_mar"], "conteos": {"en_mar": 1}}
+    assert j == {"motivos": ["en_mar"], "conteos": {"en_mar": 1}, "total": 2, "conservados": 1}
 
 
 def test_remarcar_conserva_en_mar():

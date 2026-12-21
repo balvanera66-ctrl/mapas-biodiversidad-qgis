@@ -159,7 +159,7 @@ marcado = pd.read_csv(RUTA / "02_depuracion" / "registros_marcados.csv", encodin
 ok = set(aprobaciones(RUTA))
 motivos = [m for m in pedidos if f"exclusión: {m}" in ok]   # los no aprobados no se aplican
 limpio = aplicar_exclusiones(marcado, motivos)
-guardar_depuracion(marcado, limpio, motivos, RUTA)  # registros_marcados.csv, limpio.csv, exclusiones.json
+guardar_depuracion(marcado, limpio, motivos, RUTA)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados)
 registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} registros; motivos {motivos}")
 ```
 
