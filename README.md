@@ -89,10 +89,13 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 
 ## Limitaciones conocidas
 
-- Las partes que usan PyQGIS (capas, marca de puntos en el mar, composición del mapa) están escritas y con pruebas, pero aún no se han ejecutado en un QGIS real.
+- Las partes que usan PyQGIS se probaron con QGIS 3.44.16 LTR en Windows 11 (primera corrida real, diciembre de 2026: `docs/correcciones-primera-corrida.md`). Otras versiones y sistemas no se han probado.
 - El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos), sin tablas de centroides ni de instituciones.
 - Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real.
 - Las copias de esas observaciones que llegan por GBIF (misma coordenada y fecha) también se marcan como `coord_oculta`.
+- `atipico_geografico` marca registros a más de 100 km (`umbral_atipico_km`) del registro más cercano de la misma especie; no compara contra un mapa de distribución.
+- `en_mar` no marca puntos a menos de 2 km (`margen_m`) de la costa de la capa de tierra; con Natural Earth 1:10m una isla pequeña puede quedar fuera de la capa.
+- La revisión de la distribución del nombre aceptado (`revisar_en_area`) se basa en los conteos de GBIF del género en el área: detecta separaciones como la de *Rhinella horribilis*, pero la decisión se confirma en el catálogo del grupo.
 - `fuera_de_fechas` solo revisa fechas en formato ISO (AAAA-MM-DD); las demás no se verifican.
 - Las citas y licencias de `skills/mapas-biodiversidad/referencias/fuentes.md` deben verificarse en cada sitio antes de publicar.
 

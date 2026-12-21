@@ -86,6 +86,15 @@ finally:
   `area_estudio.gpkg`.
 - Para el mapa de ubicación conviene una capa de contexto amplia (país o continente) sin
   recortar, solo reproyectada.
+- **ANP de CONANP (capa `anpmx` de CONABIO):** trae también las reservas marinas (Caribe Mexicano,
+  Tiburón Ballena…), que dominan el mapa de una especie terrestre. Para especies terrestres,
+  propón recortarlas a tierra (`recortar(anp, estados, anp_terrestres.gpkg)`) y registra esa capa.
+  Solo trae ANP federales de México: si el área cubre otros países, dilo en el informe. Lee
+  versión y licencia (CC BY-NC 2.5 MX) en el `anpmx.xml` del zip.
+- Registra con `registrar_capa` solo las capas que saldrán en el mapa (no máscaras como
+  `area_estudio.gpkg`): "Fuentes" del mapa y el párrafo de métodos citan `capas.json`.
+- Guarda un estilo `.qml` junto a cada capa final (`capa.saveNamedStyle(ruta.qml)`, mismo nombre que
+  el archivo): QGIS lo carga solo al abrirla y el mapa no queda con colores al azar.
 - **Valores de raster en los puntos** (si el usuario los pidió): en el mismo tipo de script usa
   `processing.run("native:rastersampling", ...)` sobre `02_depuracion/limpio.csv` cargado con
   `mapasbio.qgis.capas.cargar_puntos` y guarda `03_capas/valores_en_puntos.csv`.

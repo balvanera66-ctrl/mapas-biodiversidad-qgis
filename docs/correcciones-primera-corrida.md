@@ -52,28 +52,25 @@ cursivas automáticas cuando la categoría es `especie` (opción `cursiva`).
 27. **N en la leyenda** (`mostrar_n`, por omisión sí) y coordenadas en grados enteros como
     "92°W" cuando el intervalo es de 1° o más.
 
-## Pendientes (no bloquean este mapa)
+## Corregidas en la cuarta ronda (las que estaban pendientes)
 
-11. **Taxonomía sin geografía** (`mapasbio/taxonomia.py`, `agents/taxonomo.md`): GBIF Backbone
-    resolvió *Bufo marinus* → *Rhinella marina*, pero en México la especie es *R. horribilis*
-    (Acevedo-Rincón et al. 2016). El taxónomo debe comparar la distribución del nombre aceptado
-    con el área del proyecto cuando el catálogo mencione separaciones recientes, y contar
-    registros por nombre en el área (iNaturalist dio 0 para *R. marina* y 1204 para
-    *R. horribilis*).
-12. **Columna `autoridad` vacía** en `nombres.csv`: GBIF no devolvió el autor en la coincidencia.
-13. **`atipico_geografico` supone una distribución compacta** (`mapasbio/depuracion.py`): mide la
-    distancia al centro de los registros; marcó 187 registros del suroeste, todos dentro de la
-    distribución nativa. Necesita otro criterio (p. ej. distancia al vecino más cercano o
-    comparación con un polígono de distribución).
-14. **`en_mar` con Natural Earth 1:10m** marca islas y costa (Ciudad del Carmen, Cozumel,
-    Ambergris Caye): 66 registros reales. Usar una costa más fina o un margen en metros.
-15. (Corregido: ver 21.)
-16. **ANP marinas**: la capa federal de CONANP incluye reservas marinas que dominan el mapa de una
-    especie terrestre. El agente `capas` debería ofrecer recortar las ANP a tierra.
-17. **Licencia de la capa de ANP** (geoportal CONABIO, `anpmx`) por confirmar en su metadato.
-18. **Caída al cerrar QGIS** (segmentation fault en `exitQgis`, código 139): pasó al correr las
-    pruebas con `-x` y en `scripts/14_anp_terrestres.py`, después de guardar todo. Parece darse
-    cuando queda viva una capa de Python al cerrar. El trabajo queda guardado, pero el código de
-    salida confunde a los agentes: revisar `cerrar_qgis` (liberar capas antes de `exitQgis`).
-19. **Advertencia `saveDefaultStyle()` obsoleta** en QGIS 3.44: usar `saveDefaultStyle(categorías)`
-    o `saveNamedStyle` en futuras versiones.
+11. **Taxonomía sin geografía** → `revisar_en_area` (`mapasbio/taxonomia.py`): compara los registros
+    de GBIF del género en el área; si el nombre aceptado tiene menos de la cuarta parte y otra
+    especie tiene más, la fila pasa a `REVISAR` con una `nota` de conteos. Probado contra GBIF real:
+    Yucatán se marca (*R. marina* 244, *R. horribilis* 919); Queensland, donde *R. marina* está
+    introducida, no. `agents/taxonomo.md` pide leer la distribución en el catálogo.
+12. **`autoridad` vacía en sinónimos** → se pide la autoría del nombre aceptado a GBIF.
+13. **`atipico_geografico`** → distancia al registro más cercano de la misma especie
+    (`umbral_atipico_km`, 100 km); las copias exactas no cuentan. Datos reales: 0 de 2367 (antes
+    187); un punto falso en el Atlántico sí se marca.
+14. **`en_mar` con costa gruesa** → `margen_m` (2 km) y columna `dist_tierra_m`. Datos reales: de 66
+    quedan 4, a 5.7 y 13 km mar adentro (mediana de los 66: 317 m).
+16. **ANP marinas** → `agents/capas.md` propone recortarlas a tierra para especies terrestres.
+17. **Licencia de ANP** → CC BY-NC 2.5 MX, leída del `anpmx.xml` (ver 26).
+18. **Caída al cerrar QGIS** → reproducida 3 de 3 veces con una capa viva al cerrar. El lanzador
+    `correr_en_qgis.py` sale con `os._exit` tras vaciar la salida: 3 de 3 terminan con código 0 y
+    el código de error del script se conserva.
+19. **`saveDefaultStyle()` obsoleta** → el plugin no la usaba; `agents/capas.md` recomienda
+    `saveNamedStyle(ruta.qml)`, comprobado sin advertencias y cargado solo al abrir la capa.
+
+No quedan pendientes de esta corrida.

@@ -48,12 +48,18 @@ try:
     from mapasbio.qgis.mapa import componer_mapa
     RUTA = Path(r"<ruta del proyecto>")
     opciones = {
-        "titulo": "Registros de Rhinella marina en la península de Yucatán",  # obligatorio
+        "titulo": "Registros de <i>Rhinella horribilis</i> en la península de Yucatán",  # obligatorio; admite <i>
         "puntos": "02_depuracion/limpio.csv",                                  # obligatorio
         "tamano": "A4",                 # o "carta"
         "dpi": 300,
         "campo_categoria": "especie",   # colores Okabe-Ito por categoría
-        # "capas": ["03_capas/vector/estados.gpkg", ...],  # de abajo hacia arriba; por omisión, todas las de capas.json
+        # "capas": [  # de abajo hacia arriba; por omisión, todas las de capas.json
+        #     {"ruta": "03_capas/vector/estados.gpkg", "nombre": "Estados"},          # nombre en la leyenda
+        #     {"ruta": "03_capas/raster/relieve.tif", "nombre": "Relieve", "leyenda": False},  # solo fondo
+        # ],
+        # "tamano_punto": 1.6,  # mm (2.4 por omisión); más chico con muchos registros
+        # "mostrar_n": True,    # "(n = 1 282)" en la leyenda
+        # "cursiva": True,      # nombres en cursivas (por omisión si campo_categoria es "especie")
         # "contexto": "03_capas/vector/pais.gpkg",          # capa del mapa de ubicación
         # "siluetas": [{"imagen": "05_mapas/siluetas/rhinella.png", "credito": "Rhinella marina: <autor>, PhyloPic, CC BY 3.0"}],
     }
