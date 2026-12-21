@@ -38,7 +38,8 @@ def test_src_cruza_ecuador_no_usa_utm():
 def test_registrar_capa(tmp_path):
     capa = tmp_path / "03_capas" / "vector" / "tierra.gpkg"
     registrar_capa(tmp_path, capa, "EPSG:6372", "INEGI", "Libre uso")
-    registrar_capa(tmp_path, capa, "EPSG:4326", "Natural Earth", "Dominio público")
+    registrar_capa(tmp_path, tmp_path / "03_capas" / "vector" / "mar.gpkg", "EPSG:4326", "Natural Earth",
+                   "Dominio público")
     texto = (tmp_path / "03_capas" / "capas.json").read_text(encoding="utf-8")
     datos = json.loads(texto)
     assert len(datos) == 2
@@ -46,3 +47,13 @@ def test_registrar_capa(tmp_path):
     assert datos[0]["crs"] == "EPSG:6372"
     assert set(datos[0]) == {"ruta", "crs", "fuente", "licencia", "fecha"}
     assert "Dominio público" in texto  # ensure_ascii=False
+
+
+def test_registrar_capa_misma_ruta_reemplaza(tmp_path):
+    capa = tmp_path / "03_capas" / "vector" / "tierra.gpkg"
+    registrar_capa(tmp_path, capa, "EPSG:6372", "INEGI", "Libre uso")
+    registrar_capa(tmp_path, tmp_path / "03_capas" / "otra.gpkg", "EPSG:6372", "INEGI", "Libre uso")
+    registrar_capa(tmp_path, capa, "EPSG:32616", "INEGI", "Libre uso")  # cambio de SRC: misma ruta
+    datos = json.loads((tmp_path / "03_capas" / "capas.json").read_text(encoding="utf-8"))
+    assert [(d["ruta"], d["crs"]) for d in datos] == [("03_capas/vector/tierra.gpkg", "EPSG:32616"),
+                                                    ("03_capas/otra.gpkg", "EPSG:6372")]

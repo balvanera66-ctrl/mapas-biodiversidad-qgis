@@ -17,8 +17,14 @@ def registrar_capa(ruta_proyecto: Path, ruta_capa: Path, crs: str, fuente: str, 
         ruta = ruta.resolve().relative_to(proyecto.resolve())
     except ValueError:
         pass  # capa fuera del proyecto: se guarda la ruta tal cual
-    datos.append({"ruta": ruta.as_posix(), "crs": crs, "fuente": fuente,
-                  "licencia": licencia, "fecha": date.today().isoformat()})
+    nueva = {"ruta": ruta.as_posix(), "crs": crs, "fuente": fuente,
+             "licencia": licencia, "fecha": date.today().isoformat()}
+    # misma ruta (p. ej. al cambiar el SRC): se reemplaza en su lugar, no se duplica
+    i = next((i for i, d in enumerate(datos) if isinstance(d, dict) and d.get("ruta") == nueva["ruta"]), None)
+    if i is None:
+        datos.append(nueva)
+    else:
+        datos[i] = nueva
     temporal = archivo.with_suffix(".json.tmp")
     temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(temporal, archivo)

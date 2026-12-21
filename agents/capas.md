@@ -37,7 +37,8 @@ hace el coordinador si el usuario elige otro en la Aprobación 4.
 
 Si el coordinador te pide **rehacer en otro SRC** (cambio aprobado en la Aprobación 4), lee
 `src` de `proyecto.yaml`, repite el paso 3 con ese código y vuelve a registrar las capas finales
-con el nuevo SRC.
+con el nuevo SRC (registrar la misma ruta reemplaza su entrada en `capas.json`, no la duplica; si
+la ruta cambia, la entrada vieja queda y hay que quitarla a mano).
 
 Consulta `skills/mapas-biodiversidad/referencias/fuentes.md` (en `RAIZ_PLUGIN`) para URL,
 licencia y cita. Descarga con un script numerado (`requests`) o pide al usuario que baje a mano
