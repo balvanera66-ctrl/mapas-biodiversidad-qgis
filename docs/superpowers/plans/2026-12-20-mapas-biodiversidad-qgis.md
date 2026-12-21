@@ -71,12 +71,12 @@ mapas-biodiversidad-qgis/
 **Interfaces:**
 - Produces: fixture `tests/conftest.py::qgis_disponible` (bool) y marcador `@pytest.mark.qgis` que salta si `import qgis.core` falla.
 
-- [ ] **Step 1:** `git init`, rama `main`.
-- [ ] **Step 2: Write the failing test** `test_plugin_json_valido`: `plugin.json` carga como JSON, `name == "mapas-biodiversidad-qgis"`, `license == "MIT"`; `marketplace.json` lista un plugin con ese mismo nombre y `source == "./"`.
-- [ ] **Step 3:** Run `pytest tests/test_plugin.py -v` → FAIL (archivo no existe).
-- [ ] **Step 4:** Crear los archivos. `pyproject.toml` con dependencias de Tech Stack (sin PyQGIS) y extra `[test]` con pytest.
-- [ ] **Step 5:** Run `pytest -v` → PASS.
-- [ ] **Step 6:** Commit `feat: esqueleto del plugin`.
+- [x] **Step 1:** `git init`, rama `main`.
+- [x] **Step 2: Write the failing test** `test_plugin_json_valido`: `plugin.json` carga como JSON, `name == "mapas-biodiversidad-qgis"`, `license == "MIT"`; `marketplace.json` lista un plugin con ese mismo nombre y `source == "./"`.
+- [x] **Step 3:** Run `pytest tests/test_plugin.py -v` → FAIL (archivo no existe).
+- [x] **Step 4:** Crear los archivos. `pyproject.toml` con dependencias de Tech Stack (sin PyQGIS) y extra `[test]` con pytest.
+- [x] **Step 5:** Run `pytest -v` → PASS.
+- [x] **Step 6:** Commit `feat: esqueleto del plugin`.
 
 ### Task 2: Carpeta de proyecto, configuración y bitácora
 
@@ -93,11 +93,11 @@ mapas-biodiversidad-qgis/
   - `aprobaciones(ruta: Path) -> list[str]` — textos de las líneas APROBADO.
 - Plantilla YAML con claves: `especies`, `grupo`, `area` (`bbox: [oeste, sur, este, norte]` o `poligono`), `tipo_mapa`, `destino`, `src` (vacío = automático), `autor`, `institucion`, `fuentes`, `fechas`.
 
-- [ ] **Step 1: Write the failing tests:** `test_crear_proyecto_crea_carpetas` (todas las de `CARPETAS` existen); `test_crear_proyecto_existente_no_sobrescribe` (archivo previo en `00_originales/` y `proyecto.yaml` editado siguen idénticos tras segunda llamada); `test_utf8` (autor `"José Peña"` sobrevive ida y vuelta); `test_registrar_y_aprobaciones`.
-- [ ] **Step 2:** Run `pytest tests/test_proyecto.py -v` → FAIL.
-- [ ] **Step 3:** Implementar con `pathlib` y `yaml.safe_dump(..., allow_unicode=True)`.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: carpeta de proyecto y bitácora`.
+- [x] **Step 1: Write the failing tests:** `test_crear_proyecto_crea_carpetas` (todas las de `CARPETAS` existen); `test_crear_proyecto_existente_no_sobrescribe` (archivo previo en `00_originales/` y `proyecto.yaml` editado siguen idénticos tras segunda llamada); `test_utf8` (autor `"José Peña"` sobrevive ida y vuelta); `test_registrar_y_aprobaciones`.
+- [x] **Step 2:** Run `pytest tests/test_proyecto.py -v` → FAIL.
+- [x] **Step 3:** Implementar con `pathlib` y `yaml.safe_dump(..., allow_unicode=True)`.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: carpeta de proyecto y bitácora`.
 
 ### Task 3: Resolución taxonómica
 
@@ -112,15 +112,15 @@ mapas-biodiversidad-qgis/
   - `guardar_tabla(filas: list[dict], ruta_proyecto: Path) -> Path` → `01_taxonomia/nombres.csv`.
 - Servicio: `https://api.gbif.org/v1/species/match?name=<nombre>&verbose=true`. Reglas: `matchType == "NONE"` → NO_ENCONTRADO; `matchType == "FUZZY"` o `confidence < 90` o `status == "DOUBTFUL"` → REVISAR; `status` SYNONYM/HETEROTYPIC_SYNONYM/HOMOTYPIC_SYNONYM → SINONIMO con `nombre_aceptado = species`; ACCEPTED → ACEPTADO. `fuente = "GBIF Backbone Taxonomy"`. El subagente taxónomo confirma los REVISAR en el catálogo especializado (Task 10).
 
-- [ ] **Step 1: Write the failing tests** con un `obtener` falso que devuelve JSON grabado:
+- [x] **Step 1: Write the failing tests** con un `obtener` falso que devuelve JSON grabado:
   - `test_sinonimo`: `"Bufo marinus"` → `estado == "SINONIMO"`, `nombre_aceptado == "Rhinella marina"`.
   - `test_fuzzy_revisar`, `test_no_encontrado`.
   - `test_nombre_con_autor`: `"Bufo marinus (Linnaeus, 1758)"` da el mismo resultado que `"Bufo marinus"`.
   - `test_error_de_red_no_escribe`: `obtener` lanza `requests.ConnectionError` → `resolver_nombres` lanza `RuntimeError` con texto que contiene `"sin conexión"` y no se crea `nombres.csv`.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implementar; quitar autor/año con regex sobre paréntesis y años antes de consultar.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: resolución taxonómica`.
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Implementar; quitar autor/año con regex sobre paréntesis y años antes de consultar.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: resolución taxonómica`.
 
 ### Task 4: Descarga de registros
 
@@ -136,11 +136,11 @@ mapas-biodiversidad-qgis/
   - `guardar_crudo(df, ruta_proyecto, fuente: str) -> Path` → `00_originales/<fuente>_<fecha>.csv`; nunca sobrescribe (agrega sufijo).
 - SNIB-CONABIO y UNAM: importación manual del CSV que el usuario baja; documentado en `fuentes.md` (Task 10).
 
-- [ ] **Step 1: Write the failing tests:** `test_gbif_paginacion` (dos páginas falsas → filas sumadas, columnas == `COLUMNAS`); `test_inat_normaliza_columnas`; `test_sin_resultados` (DataFrame vacío con `COLUMNAS`); `test_error_de_red_no_escribe`; `test_guardar_crudo_no_sobrescribe`.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implementar.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: descarga GBIF e iNaturalist`.
+- [x] **Step 1: Write the failing tests:** `test_gbif_paginacion` (dos páginas falsas → filas sumadas, columnas == `COLUMNAS`); `test_inat_normaliza_columnas`; `test_sin_resultados` (DataFrame vacío con `COLUMNAS`); `test_error_de_red_no_escribe`; `test_guardar_crudo_no_sobrescribe`.
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Implementar.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: descarga GBIF e iNaturalist`.
 
 ### Task 5: Lectura del CSV de campo y depuración
 
@@ -159,11 +159,11 @@ mapas-biodiversidad-qgis/
   - `resumen(df) -> dict[str, int]` — conteo por motivo para el informe.
 - Reglas: duplicado = misma `especie`, `lat`/`lon` redondeados a 4 decimales y misma `fecha` (se conserva el primero). Atípico geográfico = distancia al punto mediano de la especie > mediana + 3·MAD (solo si la especie tiene ≥ 10 registros). Punto en el mar y centroides se marcan en Task 6 (necesitan capas).
 
-- [ ] **Step 1: Write the failing tests:** `test_leer_csv_campo_coma_decimal`, `test_leer_csv_campo_encabezados_espanol`, `test_leer_csv_campo_dms_rechaza`; uno por cada motivo (`test_marca_coord_cero`, etc.); `test_marcar_no_quita_filas` (`len` igual); `test_aplicar_solo_aprobados` (marcado por `duplicado` sin aprobar sigue presente).
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implementar con pandas/numpy.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: depuración de registros`.
+- [x] **Step 1: Write the failing tests:** `test_leer_csv_campo_coma_decimal`, `test_leer_csv_campo_encabezados_espanol`, `test_leer_csv_campo_dms_rechaza`; uno por cada motivo (`test_marca_coord_cero`, etc.); `test_marcar_no_quita_filas` (`len` igual); `test_aplicar_solo_aprobados` (marcado por `duplicado` sin aprobar sigue presente).
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Implementar con pandas/numpy.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: depuración de registros`.
 
 ### Task 6: SRC y capas con PyQGIS
 
@@ -181,11 +181,11 @@ mapas-biodiversidad-qgis/
   - `registrar_capa(ruta_proyecto, ruta_capa, crs, fuente, licencia) -> None` — agrega a `03_capas/capas.json` (lista de `{ruta, crs, fuente, licencia, fecha}`).
   - Script de arranque `mapasbio/qgis/correr.py` que inicializa `QgsApplication` sin interfaz y `processing`; documentar cómo invocarlo con `python-qgis-ltr.bat` de OSGeo4W.
 
-- [ ] **Step 1: Write the failing tests:** `test_src_area_chica` (bbox en Yucatán dentro de zona 16 → `EPSG:32616`); `test_src_cruza_zonas` (bbox de todo México → `EPSG:6372`); `test_src_fuera_mexico_pide_confirmar`. En `tests/qgis/` (marcados `qgis`): `test_reproyectar_cambia_crs`, `test_recortar_reduce_extension`, `test_marcar_en_mar`.
-- [ ] **Step 2:** Run `pytest tests/test_src.py -v` → FAIL.
-- [ ] **Step 3:** Implementar.
-- [ ] **Step 4:** Run `pytest -v` → PASS (QGIS: saltadas si no está instalado; correr con el Python de QGIS cuando esté).
-- [ ] **Step 5:** Commit `feat: SRC y geoprocesos`.
+- [x] **Step 1: Write the failing tests:** `test_src_area_chica` (bbox en Yucatán dentro de zona 16 → `EPSG:32616`); `test_src_cruza_zonas` (bbox de todo México → `EPSG:6372`); `test_src_fuera_mexico_pide_confirmar`. En `tests/qgis/` (marcados `qgis`): `test_reproyectar_cambia_crs`, `test_recortar_reduce_extension`, `test_marcar_en_mar`.
+- [x] **Step 2:** Run `pytest tests/test_src.py -v` → FAIL.
+- [x] **Step 3:** Implementar.
+- [x] **Step 4:** Run `pytest -v` → PASS (QGIS: saltadas si no está instalado; correr con el Python de QGIS cuando esté).
+- [x] **Step 5:** Commit `feat: SRC y geoprocesos`.
 
 ### Task 7: Percepción remota
 
@@ -200,11 +200,11 @@ mapas-biodiversidad-qgis/
   - `componer(escena: dict, bandas: list[str], bbox, salida: Path) -> Path` — GeoTIFF recortado con máscara de nubes (SCL para Sentinel-2, QA_PIXEL para Landsat).
   - `COMPOSICIONES = {"color_natural": {...}, "falso_color": {...}}` por colección.
 
-- [ ] **Step 1: Write the failing tests:** `test_ndvi_valores` (rojo 0.1, nir 0.5 → 0.6667 ± 1e-4); `test_ndvi_division_cero`; `test_buscar_escenas_filtra_nubes` (cliente STAC falso).
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implementar con `pystac-client` + `planetary-computer` + `rasterio`.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: percepción remota`.
+- [x] **Step 1: Write the failing tests:** `test_ndvi_valores` (rojo 0.1, nir 0.5 → 0.6667 ± 1e-4); `test_ndvi_division_cero`; `test_buscar_escenas_filtra_nubes` (cliente STAC falso).
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Implementar con `pystac-client` + `planetary-computer` + `rasterio`.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: percepción remota`.
 
 ### Task 8: Composición del mapa y exportación
 
@@ -221,11 +221,11 @@ mapas-biodiversidad-qgis/
   - `agregar_silueta(layout, imagen: Path, credito: str) -> None` y registro en `05_mapas/creditos.csv`.
 - Estilo: paleta apta para daltonismo (Okabe-Ito para categorías), tipografía sans sobria, metadatos del `.qgz` con autor e institución de `proyecto.yaml`.
 
-- [ ] **Step 1: Write the failing tests** (marcados `qgis`): `test_componer_mapa_exporta` (existen los 3 archivos; PNG con DPI 300 leído de metadatos); `test_sin_faltantes` (`faltantes == []`); `test_verificar_layout_detecta_faltante` (layout sin escala → `["escala"]`); `test_metadatos_autor`.
-- [ ] **Step 2:** Run → FAIL (o SKIP sin QGIS).
-- [ ] **Step 3:** Implementar con `QgsPrintLayout`, `QgsLayoutItemMap`, `QgsLayoutItemScaleBar`, `QgsLayoutItemLegend`, `QgsLayoutItemPicture`, `QgsLayoutExporter`.
-- [ ] **Step 4:** Run con el Python de QGIS → PASS.
-- [ ] **Step 5:** Commit `feat: composición y exportación del mapa`.
+- [x] **Step 1: Write the failing tests** (marcados `qgis`): `test_componer_mapa_exporta` (existen los 3 archivos; PNG con DPI 300 leído de metadatos); `test_sin_faltantes` (`faltantes == []`); `test_verificar_layout_detecta_faltante` (layout sin escala → `["escala"]`); `test_metadatos_autor`.
+- [x] **Step 2:** Run → FAIL (o SKIP sin QGIS).
+- [x] **Step 3:** Implementar con `QgsPrintLayout`, `QgsLayoutItemMap`, `QgsLayoutItemScaleBar`, `QgsLayoutItemLegend`, `QgsLayoutItemPicture`, `QgsLayoutExporter`.
+- [x] **Step 4:** Run con el Python de QGIS → PASS.
+- [x] **Step 5:** Commit `feat: composición y exportación del mapa`.
 
 ### Task 9: Revisor de calidad y párrafo de métodos
 
@@ -241,11 +241,11 @@ mapas-biodiversidad-qgis/
   - `redactar_metodos(ruta: Path) -> str` — párrafo en español con fuentes y fechas de descarga, autoridad taxonómica, criterios y conteos de depuración, SRC, software (QGIS versión) y la frase de uso de IA: "El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin mapas-biodiversidad-qgis; todas las decisiones fueron revisadas y aprobadas por los autores."
   - `escribir_informe(ruta, problemas, metodos) -> Path` → `informes/revision.md`.
 
-- [ ] **Step 1: Write the failing tests:** un proyecto de ejemplo en `tmp_path` por cada regla (`test_detecta_nombre_sin_resolver`, `test_detecta_exclusion_sin_aprobar`, `test_detecta_src_distinto`, …); `test_proyecto_limpio_sin_problemas`; `test_metodos_incluye_ia_y_fuentes`.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implementar.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: revisor de calidad`.
+- [x] **Step 1: Write the failing tests:** un proyecto de ejemplo en `tmp_path` por cada regla (`test_detecta_nombre_sin_resolver`, `test_detecta_exclusion_sin_aprobar`, `test_detecta_src_distinto`, …); `test_proyecto_limpio_sin_problemas`; `test_metodos_incluye_ia_y_fuentes`.
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Implementar.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: revisor de calidad`.
 
 ### Task 10: Skill coordinadora y subagentes
 
@@ -259,11 +259,11 @@ mapas-biodiversidad-qgis/
 - Cada agente: frontmatter `name`, `description`, `tools`; cuerpo con qué funciones usa, qué escribe, formato de su informe (conteos + ejemplos + qué necesita aprobar) y "no borra ni cambia nada sin aprobación". `taxonomo.md` incluye cómo confirmar REVISAR en World Spider Catalog, The Reptile Database, Amphibian Species of the World, World Flora Online/POWO. `revisor.md` no corrige: solo reporta.
 - `fuentes.md`: URL, licencia y cómo citar de GBIF, iNaturalist/NaturaLista, SNIB-CONABIO, datos abiertos UNAM, INEGI, Natural Earth, WorldClim, CONANP/WDPA, PhyloPic, Planetary Computer, y los catálogos taxonómicos.
 
-- [ ] **Step 1: Write the failing test** `test_frontmatter_agentes`: cada `.md` en `agents/` tiene `name`, `description`, `tools`; `name` == nombre del archivo; `SKILL.md` menciona los 6 agentes por nombre y contiene 6 encabezados `Aprobación`.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Escribir los archivos.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5:** Commit `feat: skill coordinadora y subagentes`.
+- [x] **Step 1: Write the failing test** `test_frontmatter_agentes`: cada `.md` en `agents/` tiene `name`, `description`, `tools`; `name` == nombre del archivo; `SKILL.md` menciona los 6 agentes por nombre y contiene 6 encabezados `Aprobación`.
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Escribir los archivos.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5:** Commit `feat: skill coordinadora y subagentes`.
 
 ### Task 11: Ejemplo de punta a punta y documentación
 
@@ -277,13 +277,13 @@ mapas-biodiversidad-qgis/
 - README (español): qué hace, requisitos (QGIS LTR ≥ 3.28, Python 3.11), instalación con `/plugin marketplace add <usuario>/mapas-biodiversidad-qgis` y `/plugin install`, un ejemplo de uso, sección "Uso de IA en publicaciones", hoja de ruta v2.
 - CONTRIBUTING: cómo correr pruebas, cómo agregar una fuente de datos (función en `descarga.py` que devuelva `COLUMNAS` + entrada en `fuentes.md` + prueba), cómo agregar una autoridad taxonómica.
 
-- [ ] **Step 1: Write the failing test** `test_ejemplo_fases_puras` (con red falsa grabada): crear proyecto → resolver nombres (Bufo marinus → Rhinella marina) → descargar → marcar → aplicar exclusiones aprobadas → `revisar_proyecto` sin problemas ALTA de taxonomía/depuración.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** completar lo que falte. **Step 4:** Run → PASS.
-- [ ] **Step 5 (manual, requiere QGIS instalado por el usuario):** correr el ejemplo completo desde Claude Code con la skill cargada desde la carpeta del repo (`claude --plugin-dir .`), pasar los 6 puntos de aprobación y revisar `05_mapas/mapa.png` con el usuario.
-- [ ] **Step 6:** Commit `docs: ejemplo, README y guía de contribución`.
+- [x] **Step 1: Write the failing test** `test_ejemplo_fases_puras` (con red falsa grabada): crear proyecto → resolver nombres (Bufo marinus → Rhinella marina) → descargar → marcar → aplicar exclusiones aprobadas → `revisar_proyecto` sin problemas ALTA de taxonomía/depuración.
+- [x] **Step 2:** Run → FAIL. **Step 3:** completar lo que falte. **Step 4:** Run → PASS.
+- [x] **Step 5 (manual, requiere QGIS instalado por el usuario):** correr el ejemplo completo desde Claude Code con la skill cargada desde la carpeta del repo (`claude --plugin-dir .`), pasar los 6 puntos de aprobación y revisar `05_mapas/mapa.png` con el usuario.
+- [x] **Step 6:** Commit `docs: ejemplo, README y guía de contribución`.
 
 ### Task 12: Publicación en GitHub (solo con permiso explícito)
 
-- [ ] **Step 1:** Preguntar al usuario nombre del repositorio y cuenta; confirmar que será **público**.
-- [ ] **Step 2:** Con su "sí": `gh repo create <cuenta>/mapas-biodiversidad-qgis --public --source . --push`.
+- [x] **Step 1:** Preguntar al usuario nombre del repositorio y cuenta; confirmar que será **público**.
+- [x] **Step 2:** Con su "sí": `gh repo create <cuenta>/mapas-biodiversidad-qgis --public --source . --push`.
 - [ ] **Step 3:** Verificar desde otra carpeta: `/plugin marketplace add <cuenta>/mapas-biodiversidad-qgis` lista el plugin.
