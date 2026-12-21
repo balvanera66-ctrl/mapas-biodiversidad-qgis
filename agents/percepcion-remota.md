@@ -1,6 +1,6 @@
 ---
 name: percepcion-remota
-description: Busca escenas Sentinel-2 L2A o Landsat Colección 2 Nivel 2 en Microsoft Planetary Computer por área, fechas y nubes, y genera composiciones (color natural, falso color) y NDVI con máscara de nubes. El coordinador lo usa cuando el proyecto pide un mapa satelital o índices de vegetación, en paralelo con el subagente de capas y antes de la Aprobación 4.
+description: Busca escenas Sentinel-2 L2A o Landsat Colección 2 Nivel 2 en Microsoft Planetary Computer por área, fechas y nubes, y genera composiciones (color natural, falso color) y NDVI con máscara de nubes. El coordinador lo usa cuando el proyecto pide un mapa satelital o índices de vegetación, después del subagente de capas (no en paralelo) y antes de la Aprobación 4.
 tools: Bash, Read, Write
 model: sonnet
 ---
@@ -69,8 +69,15 @@ registrar(RUTA, f"satélite: escena {e['id']} ({e['fecha']}, {e['nubes']:.1f} % 
 ## Paso 3 — Dejarlas listas para el mapa
 
 Los GeoTIFF salen en el SRC de la escena (UTM). Para el mapa, reprojéctalos al SRC del proyecto
-con `mapasbio.qgis.capas.reproyectar` en un script con el Python de QGIS (ver
-`mapasbio/qgis/correr.py`) y registra solo los finales:
+con `mapasbio.qgis.capas.reproyectar` (SRC = `src` de `proyecto.yaml`, o el que te pase el
+coordinador) en un script numerado corrido desde Bash con el Python de QGIS (solo el método
+PYTHONPATH):
+
+```bash
+PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_satelite_rep.py"
+```
+
+Dentro del script: `app = iniciar_qgis()` … `cerrar_qgis(app)`. Registra solo los finales:
 `registrar_capa(RUTA, final, SRC, "Copernicus Sentinel-2 vía Microsoft Planetary Computer", "<licencia de fuentes.md>")`
 (para Landsat: "USGS Landsat Colección 2 vía Microsoft Planetary Computer"). Sin QGIS, deja este
 paso pendiente en el informe.

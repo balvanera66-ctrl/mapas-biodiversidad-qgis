@@ -29,22 +29,23 @@ hacen los subagentes; el criterio científico es del usuario.
 
 ## Cómo correr el código
 
-El código vive en el paquete `mapasbio`, en la raíz del plugin (la carpeta que contiene
-`mapasbio/`, dos niveles arriba de esta skill). Al empezar, averigua esa ruta y pásala a cada
-subagente como `RAIZ_PLUGIN`.
+El código vive en el paquete `mapasbio`, en la raíz del plugin. `RAIZ_PLUGIN` es
+`${CLAUDE_PLUGIN_ROOT}` (Claude Code lo sustituye en las skills de un plugin). Si no se
+sustituyó, es la carpeta que contiene `mapasbio/`, dos niveles arriba de esta skill. Pásala
+siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`.
 
 - **Python normal** (taxonomía, descargas, depuración, SRC, satélite, revisión): comprueba con
   `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar
   (`python -m pip install -e "<RAIZ_PLUGIN>"`).
 - **Python de QGIS** (cargar puntos, reproyectar, recortar, marcar puntos en el mar, componer y
-  exportar el mapa). Sigue la docstring de `mapasbio/qgis/correr.py`:
+  exportar el mapa). **Usa solo el método PYTHONPATH**, en Bash (Git Bash), en una sola línea:
+  ```bash
+  PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<proyecto>/scripts/NN_nombre.py"
   ```
-  set PYTHONPATH=<RAIZ_PLUGIN>
-  "C:\Program Files\QGIS 3.xx\bin\python-qgis-ltr.bat" <proyecto>\scripts\NN_nombre.py
-  ```
-  (`python-qgis.bat` si instaló la versión más reciente y no la LTR). Dentro del script:
-  `app = iniciar_qgis()` … `cerrar_qgis(app)`. **Nunca instales nada con pip dentro del Python
-  de QGIS.** Pregunta al usuario la ruta de su QGIS una vez y anótala en la bitácora.
+  donde `<QGIS>` es p. ej. `/c/Program Files/QGIS 3.34.0` (`python-qgis.bat` si instaló la
+  versión más reciente y no la LTR). Dentro del script: `app = iniciar_qgis()` …
+  `cerrar_qgis(app)`. **Nunca instales nada con pip dentro del Python de QGIS** (ni siquiera con
+  `--user`). Pregunta al usuario la ruta de su QGIS una vez y anótala en la bitácora.
 - Si QGIS aún no está instalado, avanza con las fases que no lo necesitan y avisa qué queda
   pendiente (marca `en_mar`, reproyección y recorte, mapa). QGIS LTR 3.28 o más reciente.
 
@@ -94,8 +95,8 @@ campo del usuario a `00_originales/` (copia; el original queda donde estaba). Co
 Lanza cada subagente con la herramienta de agentes (nombre `taxonomo`, `depurador`, `capas`,
 `percepcion-remota`, `cartografo` o `revisor`; instalado como plugin puede aparecer como
 `mapas-biodiversidad-qgis:<nombre>`). En el mensaje dale siempre: ruta del proyecto,
-`RAIZ_PLUGIN`, ruta del Python de QGIS si aplica, qué hacer y lo ya aprobado. Fase 3 y 4 se
-pueden lanzar en paralelo. Si el usuario pide repetir una fase, la fase se rehace sin tocar
+`RAIZ_PLUGIN`, ruta del Python de QGIS si aplica, qué hacer y lo ya aprobado. Las fases 3 y 4 van
+una después de la otra (no en paralelo): primero `capas`, luego `percepcion-remota`. Si el usuario pide repetir una fase, la fase se rehace sin tocar
 `00_originales/` ni las aprobaciones ya registradas.
 
 Cada subagente termina con un informe (conteos + ejemplos + qué necesita aprobar) guardado en
@@ -112,10 +113,17 @@ Pregunta: "¿Apruebas este plan o cambiamos algo?". Con el sí:
 
 Muestra solo los nombres `REVISAR` y `NO_ENCONTRADO` de `01_taxonomia/nombres.csv`: nombre
 original, propuesta, confianza, lo que encontró el `taxonomo` en el catálogo del grupo (con
-enlace) y los sinónimos que se actualizarán. Los `ACEPTADO` se resumen en un conteo. Por cada
-decisión del usuario:
-`registrar(ruta, "nombre: <original> → <aceptado> (<fuente>)", aprobado=True)`.
-Después pide al `taxonomo` que aplique solo lo aprobado.
+enlace). Muestra también, aparte, cada `SINONIMO` (original → aceptado): **cambiar un nombre por
+su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen en un conteo.
+
+- Por cada `SINONIMO` que el usuario acepte:
+  `registrar(ruta, "nombre: <original> → <aceptado> (GBIF Backbone Taxonomy)", aprobado=True)`.
+- Por cada decisión sobre un `REVISAR` o `NO_ENCONTRADO`:
+  `registrar(ruta, "nombre: <original> → <aceptado> (<fuente>)", aprobado=True)`.
+
+Después pide al `taxonomo` que aplique solo lo aprobado. El `depurador` solo descarga nombres
+`ACEPTADO` o con una línea `nombre: <original> → <aceptado> (…)` aprobada; los demás se omiten y
+se listan en su informe.
 
 ## Aprobación 3 — Registros a excluir
 
@@ -132,8 +140,13 @@ Luego pide al `depurador` que genere el CSV limpio con esos motivos.
 Muestra el SRC propuesto con su razón (`elegir_src`), la lista de capas (ruta, fuente, licencia,
 SRC) y, si hubo satélite, las escenas elegidas (fecha, % de nubes, productos generados). Pregunta
 si el SRC y las capas están bien. Con el sí:
-`registrar(ruta, "capas y SRC: <EPSG> (<n> capas)", aprobado=True)`. Si el usuario elige otro
-SRC, escríbelo en `src` de `proyecto.yaml` y anótalo en la bitácora.
+`registrar(ruta, "capas y SRC: <EPSG> (<n> capas)", aprobado=True)`.
+
+Si el usuario elige **otro SRC**, todavía no registres la aprobación:
+1. Escribe el nuevo código en `src` de `proyecto.yaml` y anótalo con `registrar(ruta, "SRC cambiado a <EPSG> a pedido del usuario")`.
+2. Vuelve a lanzar `capas` (reproyectar y recortar en el nuevo SRC) y, si hubo satélite, la
+   reproyección de `percepcion-remota`, para que `03_capas/capas.json` quede en el nuevo SRC.
+3. Muestra otra vez la lista de capas con su SRC y solo con el sí registra la aprobación.
 
 ## Aprobación 5 — Vista previa en PNG
 

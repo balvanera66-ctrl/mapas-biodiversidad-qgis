@@ -20,8 +20,11 @@ aprobaciones.
 ## Paso 1 — Versión de QGIS (si está instalado)
 
 ```
-"<ruta de QGIS>\bin\python-qgis-ltr.bat" -c "from qgis.core import Qgis; print(Qgis.QGIS_VERSION)"
+"<QGIS>/bin/python-qgis-ltr.bat" -c "from qgis.core import Qgis; print(Qgis.QGIS_VERSION)"
 ```
+
+`<VERSION>` en los comandos de abajo es la versión entre comillas (`'3.34.0'`) o `None` sin
+comillas si QGIS no está instalado o no se pudo leer.
 
 ## Paso 2 — Revisión automática (Python normal, con Bash)
 
@@ -31,7 +34,7 @@ from pathlib import Path
 from mapasbio.revision import revisar_proyecto, redactar_metodos
 RUTA = Path(r'<ruta del proyecto>')
 for p in revisar_proyecto(RUTA): print(p)
-print(redactar_metodos(RUTA, '<versión de QGIS o None>'))
+print(redactar_metodos(RUTA, <VERSION>))
 "
 ```
 
@@ -68,7 +71,7 @@ RUTA = Path(r'<ruta del proyecto>')
 orden = ['ALTA', 'MEDIA', 'BAJA']
 problemas = revisar_proyecto(RUTA) + [<problemas del paso 3>]
 problemas.sort(key=lambda p: orden.index(p['gravedad']))
-print(escribir_informe(RUTA, problemas, redactar_metodos(RUTA, '<versión de QGIS o None>')))
+print(escribir_informe(RUTA, problemas, redactar_metodos(RUTA, <VERSION>)))
 "
 ```
 

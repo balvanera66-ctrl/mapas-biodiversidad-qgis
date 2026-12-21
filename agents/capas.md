@@ -35,6 +35,10 @@ hace el coordinador si el usuario elige otro en la Aprobación 4.
 
 ## Paso 2 — Conseguir las capas
 
+Si el coordinador te pide **rehacer en otro SRC** (cambio aprobado en la Aprobación 4), lee
+`src` de `proyecto.yaml`, repite el paso 3 con ese código y vuelve a registrar las capas finales
+con el nuevo SRC.
+
 Consulta `skills/mapas-biodiversidad/referencias/fuentes.md` (en `RAIZ_PLUGIN`) para URL,
 licencia y cita. Descarga con un script numerado (`requests`) o pide al usuario que baje a mano
 las que requieren formulario o aceptar términos (WDPA, algunas de INEGI y CONANP). Guarda los
@@ -43,8 +47,13 @@ otro nombre). Si el usuario trae sus propias capas, cópialas a `00_originales/c
 
 ## Paso 3 — Reproyectar y recortar (Python de QGIS)
 
-Script `scripts/NN_capas.py`, corrido como indica `mapasbio/qgis/correr.py`
-(`set PYTHONPATH=<RAIZ_PLUGIN>` y `python-qgis-ltr.bat scripts\NN_capas.py`):
+Script `scripts/NN_capas.py`, corrido con el Python de QGIS desde Bash (solo el método
+PYTHONPATH; nunca pip en el Python de QGIS):
+
+```bash
+PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_capas.py"
+```
+
 
 ```python
 from pathlib import Path

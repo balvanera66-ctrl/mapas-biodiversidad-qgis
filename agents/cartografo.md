@@ -30,8 +30,13 @@ usuario.
 
 ## Paso 2 — Componer y exportar (Python de QGIS)
 
-Script `scripts/NN_mapa.py` (NN = siguiente número libre), corrido como indica
-`mapasbio/qgis/correr.py` (`set PYTHONPATH=<RAIZ_PLUGIN>` y `python-qgis-ltr.bat`):
+Script `scripts/NN_mapa.py` (NN = siguiente número libre), corrido con el Python de QGIS desde
+Bash (solo el método PYTHONPATH; nunca pip en el Python de QGIS):
+
+```bash
+PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_mapa.py"
+```
+
 
 ```python
 from pathlib import Path

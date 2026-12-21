@@ -17,29 +17,43 @@ Juntas los registros, los marcas con el motivo de cada marca y propones qué exc
 
 ## Paso 1 — Descargar y guardar crudos
 
-Usa solo nombres resueltos (`ACEPTADO` o `SINONIMO`) de `01_taxonomia/nombres.csv`, columna
-`nombre_aceptado`, y el `area.bbox` de `proyecto.yaml`. Script `scripts/NN_descarga.py`
-(NN = siguiente número libre), Python normal:
+Usa el `area.bbox` de `proyecto.yaml` y, de `01_taxonomia/nombres.csv`, solo los nombres que
+puedes usar:
+- `ACEPTADO`: su `nombre_aceptado`.
+- `SINONIMO`: su `nombre_aceptado` **solo si** la bitácora tiene la aprobación
+  `nombre: <original> → <aceptado> (…)`. Sin ella, se omite.
+- `REVISAR` y `NO_ENCONTRADO`: se omiten.
+
+Los omitidos se listan en el informe. Script `scripts/NN_descarga.py` (NN = siguiente número
+libre), Python normal:
 
 ```python
 import pandas as pd
 from pathlib import Path
-from mapasbio.proyecto import cargar_config, registrar
+from mapasbio.proyecto import aprobaciones, cargar_config, registrar
 from mapasbio.descarga import descargar_gbif, descargar_inaturalist, guardar_crudo
 
 RUTA = Path(r"<ruta del proyecto>")
 cfg = cargar_config(RUTA)
-nombres = pd.read_csv(RUTA / "01_taxonomia" / "nombres.csv", encoding="utf-8")
-aceptados = sorted(set(nombres.loc[nombres.estado.isin(["ACEPTADO", "SINONIMO"]), "nombre_aceptado"]))
+nombres = pd.read_csv(RUTA / "01_taxonomia" / "nombres.csv", encoding="utf-8", dtype=str).fillna("")
+ok = aprobaciones(RUTA)
+usar, omitidos = set(), []
+for _, f in nombres.iterrows():
+    aprobado = any(a.startswith(f"nombre: {f.nombre_original} → {f.nombre_aceptado} (") for a in ok)
+    if f.estado == "ACEPTADO" or (f.estado == "SINONIMO" and aprobado):
+        usar.add(f.nombre_aceptado)
+    else:
+        omitidos.append(f"{f.nombre_original} ({f.estado}{', sin aprobación' if f.estado == 'SINONIMO' else ''})")
 gbif = []
-for n in aceptados:
+for n in sorted(usar):
     df = descargar_gbif(n, cfg["area"]["bbox"])
     if df.attrs.get("truncado"):          # léelo antes de concatenar: concat pierde attrs
         print(f"TRUNCADO: {n}")
     gbif.append(df)
 gbif = pd.concat(gbif, ignore_index=True)
 destino = guardar_crudo(gbif, RUTA, "GBIF")   # 00_originales/GBIF_AAAA-MM-DD.csv, nunca sobrescribe
-registrar(RUTA, f"descarga GBIF: {len(gbif)} registros -> {destino.name}")
+registrar(RUTA, f"descarga GBIF: {len(gbif)} registros -> {destino.name}; omitidos: {omitidos or 'ninguno'}")
+print(destino.name, omitidos)
 # iNaturalist igual con descargar_inaturalist(n, bbox) y guardar_crudo(..., "iNaturalist")
 ```
 
@@ -50,38 +64,83 @@ registrar(RUTA, f"descarga GBIF: {len(gbif)} registros -> {destino.name}")
 - **GBIF + iNaturalist:** las observaciones de grado de investigación de iNaturalist ya llegan a
   GBIF. Si se piden ambas fuentes, avísalo: habrá duplicados entre fuentes.
 - **SNIB-CONABIO y datos abiertos UNAM:** se descargan a mano; el usuario deja el CSV en
-  `00_originales/` y lo lees con `leer_csv_campo`.
+  `00_originales/` y lo lees con `leer_csv_campo` en el paso 2. Si un archivo no se lee (p. ej.
+  la descarga oficial de GBIF viene separada por tabuladores), pregunta al coordinador.
 - Sin internet, las funciones lanzan un error claro y no escriben nada: repórtalo.
 
-## Paso 2 — Unir y marcar
+## Paso 2 — Unir y marcar (script propio, no depende del paso 1)
+
+Script nuevo `scripts/NN_marcado.py`. Vuelve a leer los crudos desde `00_originales/` (los
+nombres de archivo que imprimió el paso 1) y el CSV de campo **solo si existe**:
 
 ```python
-from mapasbio.depuracion import leer_csv_campo, marcar_registros, resumen
+import pandas as pd
+from pathlib import Path
+from mapasbio.proyecto import cargar_config, registrar
+from mapasbio.depuracion import leer_csv_campo, marcar_registros
 
-campo = leer_csv_campo(RUTA / "00_originales" / "<csv de campo>.csv")  # coma decimal y latitud/longitud OK; GMS se rechaza
-todos = pd.concat([gbif, inat, campo], ignore_index=True)
+RUTA = Path(r"<ruta del proyecto>")
+ORIG = RUTA / "00_originales"
+cfg = cargar_config(RUTA)
+CRUDOS = ["GBIF_AAAA-MM-DD.csv", "iNaturalist_AAAA-MM-DD.csv"]   # de guardar_crudo
+MANUALES = {"campo.csv": "campo"}          # CSV del usuario, SNIB, UNAM...: {archivo: fuente}; {} si no hay
+partes = [pd.read_csv(ORIG / c, encoding="utf-8", dtype={"fecha": str}) for c in CRUDOS]
+for archivo, fuente in MANUALES.items():
+    if (ORIG / archivo).exists():
+        d = leer_csv_campo(ORIG / archivo)   # coma decimal y latitud/longitud OK; GMS se rechaza
+        d["fuente"] = fuente
+        partes.append(d)
+todos = pd.concat(partes, ignore_index=True)
 todos["fecha"] = todos["fecha"].fillna("").astype(str).str[:10]  # misma forma de fecha entre fuentes
 f = cfg.get("fechas") or {}
 marcado = marcar_registros(todos, (f["inicio"], f["fin"]) if f.get("inicio") else None)
-ilegibles = int(((todos.fecha != "") & pd.to_datetime(todos.fecha, errors="coerce", format="%Y-%m-%d").isna()).sum())
+ilegibles = todos[(todos.fecha != "") & pd.to_datetime(todos.fecha, errors="coerce", format="%Y-%m-%d").isna()]
 (RUTA / "02_depuracion").mkdir(exist_ok=True)
 marcado.to_csv(RUTA / "02_depuracion" / "registros_marcados.csv", index=False, encoding="utf-8")
 registrar(RUTA, f"depuración: {len(marcado)} registros marcados -> 02_depuracion/registros_marcados.csv")
-print(resumen(marcado), ilegibles)
+print(len(ilegibles), ilegibles.fecha.head(5).tolist())
 ```
 
-Si `leer_csv_campo` rechaza el CSV (grados-minutos-segundos, valores no numéricos, sin columna de
+Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéricos, sin columna de
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.
 
 Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórtalas aparte.
 
-**`en_mar`** (requiere QGIS y una capa de polígonos de tierra, p. ej. Natural Earth *land*
-1:10m; si aún no existe, descárgala como archivo nuevo en `00_originales/capas/`, se lee sin
-modificarla): en un script numerado corrido con el Python de QGIS
-(`iniciar_qgis()` … `cerrar_qgis(app)`), aplica
-`mapasbio.qgis.capas.marcar_en_mar(marcado, capa_tierra)` **antes** de guardar. Solo tiene
-sentido para especies terrestres; para especies marinas o costeras pregunta al coordinador
-antes de proponer su exclusión. Si no hay QGIS o capa de tierra, di que no se evaluó.
+### `en_mar` (requiere QGIS)
+
+Necesita una capa de polígonos de tierra, p. ej. Natural Earth *land* 1:10m; si aún no existe,
+descárgala como archivo nuevo en `00_originales/capas/` (se lee sin modificarla). Script aparte
+`scripts/NN_en_mar.py`, que lee `registros_marcados.csv`, marca y lo vuelve a escribir:
+
+```python
+import pandas as pd
+from pathlib import Path
+from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+from mapasbio.proyecto import registrar
+
+app = iniciar_qgis()
+try:
+    from mapasbio.qgis.capas import marcar_en_mar
+    RUTA = Path(r"<ruta del proyecto>")
+    archivo = RUTA / "02_depuracion" / "registros_marcados.csv"
+    marcado = marcar_en_mar(pd.read_csv(archivo, encoding="utf-8", dtype={"fecha": str}),
+                            RUTA / "00_originales" / "capas" / "ne_10m_land.shp")
+    marcado.to_csv(archivo, index=False, encoding="utf-8")
+    registrar(RUTA, f"depuración: {int(marcado.marca_en_mar.sum())} registros marcados en_mar")
+finally:
+    cerrar_qgis(app)
+```
+
+Córrelo desde Bash con el Python de QGIS (solo el método PYTHONPATH):
+
+```bash
+PYTHONPATH="<RAIZ_PLUGIN>" "<QGIS>/bin/python-qgis-ltr.bat" "<RUTA>/scripts/NN_en_mar.py"
+```
+
+Después sigue con el Python normal: `resumen(pd.read_csv(archivo, ...))` de
+`mapasbio.depuracion` da los conteos por motivo para el informe. `en_mar` solo tiene sentido
+para especies terrestres; para especies marinas o costeras pregunta al coordinador antes de
+proponer su exclusión. Si no hay QGIS o capa de tierra, di que no se evaluó.
 
 ## Paso 3 — Generar el limpio (solo cuando el coordinador lo pida)
 
@@ -116,6 +175,8 @@ aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 
 ## Registros por fuente
 | Fuente | Registros | Archivo en 00_originales |
+## Nombres omitidos (REVISAR, NO_ENCONTRADO o sinónimo sin aprobación)
+- (lista, o "ninguno")
 ## Descarga GBIF truncada: sí/no (si sí: recomendar descarga oficial con DOI)
 ## Fechas que no se pudieron leer: n (ejemplos: ...)
 

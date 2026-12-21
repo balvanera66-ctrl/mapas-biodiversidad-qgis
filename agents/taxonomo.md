@@ -21,16 +21,41 @@ Lee `especies` y `grupo` de `proyecto.yaml`. Escribe el script en `scripts/NN_ta
 (NN = siguiente número libre de dos dígitos en `scripts/`) y córrelo con el Python normal:
 
 ```python
+import re
+from datetime import date
 from pathlib import Path
-from mapasbio.proyecto import cargar_config, registrar
+from mapasbio.proyecto import aprobaciones, cargar_config, registrar
 from mapasbio.taxonomia import resolver_nombres, guardar_tabla
 
 RUTA = Path(r"<ruta del proyecto>")
+DECISION = re.compile(r"^nombre: (.+?) → (.+?) \((.+)\)$")
+
+def reaplicar(filas):
+    """Vuelve a aplicar las decisiones `nombre: … → …` ya aprobadas en la bitácora."""
+    hechas = []
+    for linea in aprobaciones(RUTA):
+        m = DECISION.match(linea)
+        if not m:
+            continue
+        original, aceptado, fuente = m.groups()
+        for f in filas:
+            if f["nombre_original"] == original and f["estado"] in ("REVISAR", "NO_ENCONTRADO"):
+                f.update(nombre_aceptado=aceptado, fuente=fuente, fecha_consulta=date.today().isoformat(),
+                         estado="ACEPTADO" if aceptado == original else "SINONIMO")
+                hechas.append(linea)
+    return hechas
+
 especies = cargar_config(RUTA)["especies"]
 filas = resolver_nombres(especies)          # consulta GBIF Backbone Taxonomy, nombre por nombre
+hechas = reaplicar(filas)                   # antes de guardar: guardar_tabla sobrescribe nombres.csv
 destino = guardar_tabla(filas, RUTA)        # 01_taxonomia/nombres.csv
-registrar(RUTA, f"taxonomía: {len(filas)} nombres consultados en GBIF Backbone Taxonomy -> {destino.name}")
+registrar(RUTA, f"taxonomía: {len(filas)} nombres consultados en GBIF Backbone Taxonomy -> "
+                f"{destino.name}; {len(hechas)} decisiones aprobadas reaplicadas")
+print(hechas)
 ```
+
+Si es una **repetición** de la fase, `reaplicar` conserva las decisiones que el usuario ya
+aprobó; lista en el informe cuáles se reaplicaron.
 
 Los nombres con autor y año (`Bufo marinus (Linnaeus, 1758)`) se aceptan tal cual. Si no hay
 internet, `resolver_nombres` lanza un error claro y no escribe nada: díselo al coordinador.
@@ -64,9 +89,10 @@ para que el usuario lo vea él mismo.
 El coordinador te pasa las decisiones que **ya** registró en la bitácora como
 `(APROBADO) nombre: <original> → <aceptado> (<fuente>)`. Compruébalo con
 `mapasbio.proyecto.aprobaciones(RUTA)`; si una decisión no está, no la apliques y avisa.
-En un script nuevo numerado, actualiza solo esas filas de `01_taxonomia/nombres.csv`
-(`nombre_aceptado`, `estado` → `ACEPTADO` o `SINONIMO`, `fuente` → catálogo consultado,
-`fecha_consulta` → hoy), escribe en UTF-8 y registra:
+En un script nuevo numerado, lee `01_taxonomia/nombres.csv` (con `csv.DictReader`, UTF-8),
+aplica la misma función `reaplicar` del paso 1 (solo toca filas `REVISAR` o `NO_ENCONTRADO` con
+decisión aprobada: `nombre_aceptado`, `estado` → `ACEPTADO` o `SINONIMO`, `fuente` → catálogo
+consultado, `fecha_consulta` → hoy), guárdalo con `guardar_tabla` y registra:
 `registrar(RUTA, "taxonomía: aplicadas N decisiones aprobadas en nombres.csv")`.
 
 Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
@@ -91,8 +117,11 @@ Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 | REVISAR | n |
 | NO_ENCONTRADO | n |
 
-## Sinónimos que se actualizarán (ejemplos)
+## Sinónimos (cada uno necesita aprobación para usarse)
 - Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)
+
+## Decisiones ya aprobadas que se reaplicaron
+- (o "ninguna")
 
 ## Necesita aprobación
 | Nombre original | Propuesta | Confianza | Catálogo del grupo | Enlace |
