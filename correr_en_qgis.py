@@ -19,6 +19,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
 sys.path[:0] = [str(RAIZ), str(RAIZ / ".venv-qgis" / "Lib" / "site-packages")]
+os.environ["MAPASBIO_LANZADOR"] = "1"  # cerrar_qgis no llama a exitQgis: el lanzador sale con os._exit
 
 
 def _correr(args):

@@ -100,6 +100,9 @@ def recortar(capa_ruta: Path, mascara: Path, salida: Path) -> Path:
         raise ValueError(f"La máscara debe ser una capa vectorial de polígonos: {mascara}")
     Path(salida).parent.mkdir(parents=True, exist_ok=True)
     if tipo == "vector":
+        # capas oficiales con polígonos inválidos (p. ej. ANP de CONABIO) detenían el recorte
+        capa = processing.run("native:fixgeometries", {"INPUT": capa, "OUTPUT": "memory:"})["OUTPUT"]
+        masc = processing.run("native:fixgeometries", {"INPUT": masc, "OUTPUT": "memory:"})["OUTPUT"]
         processing.run("native:clip", {"INPUT": capa, "OVERLAY": masc, "OUTPUT": str(salida)})
     else:
         processing.run("gdal:cliprasterbymasklayer", {

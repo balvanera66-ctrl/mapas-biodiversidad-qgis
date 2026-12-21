@@ -119,3 +119,16 @@ def test_marcar_fuera_de_area(tmp_path):
     assert out["marca_fuera_del_area"].tolist() == [False, True, True, False]
     assert out["motivos"].tolist() == ["", "fuera_del_area", "duplicado; fuera_del_area", "coord_vacia"]
     assert capas.marcar_fuera_de_area(df, area, margen_m=2000)["marca_fuera_del_area"].tolist() == [False, False, True, False]
+
+
+def test_recortar_repara_geometrias_invalidas(tmp_path):
+    # segunda corrida real: la capa de ANP de CONABIO traía un polígono inválido y el recorte se detenía
+    mono = [[-89.0, 20.6], [-88.6, 21.2], [-88.6, 20.6], [-89.0, 21.2], [-89.0, 20.6]]  # "moño": se cruza
+    entrada = tmp_path / "invalida.geojson"
+    entrada.write_text(json.dumps({"type": "FeatureCollection", "features": [{
+        "type": "Feature", "properties": {"n": 1}, "geometry": {"type": "Polygon", "coordinates": [mono]}}]}),
+        encoding="utf-8")
+    mascara = _poligono(tmp_path / "area.geojson", -89.5, 20.5, -88.5, 21.3)
+    salida = capas.recortar(entrada, mascara, tmp_path / "03_capas" / "vector" / "recorte.gpkg")
+    capa = QgsVectorLayer(str(salida), "r", "ogr")
+    assert capa.isValid() and capa.featureCount() == 1

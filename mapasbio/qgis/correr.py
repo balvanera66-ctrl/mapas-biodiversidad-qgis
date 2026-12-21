@@ -47,4 +47,8 @@ def iniciar_qgis() -> QgsApplication:
 
 
 def cerrar_qgis(app: QgsApplication) -> None:
+    # Con el lanzador correr_en_qgis.py el proceso termina con os._exit: exitQgis no hace falta y, si el
+    # script falló a medio proceso, tronaba dentro de exitQgis (segmentation fault) y se perdía su código.
+    if os.environ.get("MAPASBIO_LANZADOR") == "1":
+        return
     app.exitQgis()
