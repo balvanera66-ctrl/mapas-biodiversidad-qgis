@@ -4,3 +4,4 @@
 .superpowers/
 *.egg-info/
 .venv/
+.venv-qgis/

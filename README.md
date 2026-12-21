@@ -4,7 +4,7 @@ Plugin de [Claude Code](https://claude.com/claude-code) para elaborar mapas de b
 
 ## Qué hace
 
-Una skill coordinadora (`mapas-biodiversidad`) y cinco subagentes hacen el trabajo en fases:
+Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, depurador, capas, percepción remota, cartógrafo y revisor) hacen el trabajo en fases:
 
 | Fase | Qué pasa |
 |---|---|
@@ -36,7 +36,7 @@ En Claude Code:
 
 (`<usuario>` es la cuenta de GitHub donde se publica el repositorio.)
 
-El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`).
+El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS.
 
 ### Que QGIS pueda importar `mapasbio`
 

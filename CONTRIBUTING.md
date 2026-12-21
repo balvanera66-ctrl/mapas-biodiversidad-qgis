@@ -14,11 +14,16 @@ python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
-Las pruebas que necesitan PyQGIS están marcadas con `qgis` y se omiten si QGIS no está disponible. Para correrlas, usa el Python de QGIS con `PYTHONPATH` (nunca `pip` dentro de él):
+Las pruebas que necesitan PyQGIS están marcadas con `qgis` y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest ni pandas y no se le instala nada con `pip`; en su lugar se crea un entorno virtual aparte que usa el Python de QGIS y ve sus paquetes (sin verificar todavía con un QGIS real):
 
 ```bash
-PYTHONPATH="<carpeta del repositorio>" "<QGIS>/bin/python-qgis-ltr.bat" -m pytest -m qgis -q
+"<QGIS>/bin/python-qgis-ltr.bat" -m venv --system-site-packages .venv-qgis
+.venv-qgis/Scripts/python -m pip install pytest pandas pyyaml requests
+.venv-qgis/Scripts/python -m pip install --no-deps -e .   # o usa PYTHONPATH="<carpeta del repositorio>"
+.venv-qgis/Scripts/python -m pytest -m qgis -q
 ```
+
+Esto nunca modifica el intérprete propio de QGIS; todo se instala en `.venv-qgis/`.
 
 ## Convenciones
 

@@ -8,7 +8,7 @@ import pandas as pd
 
 from mapasbio.depuracion import aplicar_exclusiones, guardar_depuracion, marcar_registros
 from mapasbio.descarga import descargar_gbif, descargar_inaturalist, guardar_crudo
-from mapasbio.proyecto import crear_proyecto, registrar
+from mapasbio.proyecto import aprobaciones, crear_proyecto, registrar
 from mapasbio.revision import revisar_proyecto
 from mapasbio.taxonomia import guardar_tabla, resolver_nombres
 
@@ -69,6 +69,7 @@ def test_ejemplo_fases_puras(tmp_path):
     filas = resolver_nombres(["Bufo marinus"], obtener=_obtener)
     guardar_tabla(filas, ruta)
     registrar(ruta, "nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)", aprobado=True)
+    assert "nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)" in aprobaciones(ruta)
     nombres = pd.read_csv(ruta / "01_taxonomia" / "nombres.csv", encoding="utf-8")
     assert nombres.loc[0, "estado"] == "SINONIMO" and nombres.loc[0, "nombre_aceptado"] == "Rhinella marina"
 
