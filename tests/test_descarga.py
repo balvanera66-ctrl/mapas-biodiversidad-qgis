@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 import requests
 
-from mapasbio.descarga import COLUMNAS, descargar_gbif, descargar_inaturalist, guardar_crudo
+from mapasbio.descarga import COLUMNAS, descargar_gbif, descargar_inaturalist, guardar_crudo, marcar_copias_no_vigentes
 
 BBOX = [-100.0, 15.0, -90.0, 25.0]
 
@@ -129,3 +129,23 @@ def test_guardar_crudo_no_sobrescribe(tmp_path):
     assert a.parent.name == "00_originales"
     assert b.name.endswith("_2.csv") and c.name.endswith("_3.csv")
     assert a.read_text(encoding="utf-8").count("á") == len(COLUMNAS)
+
+
+def test_copias_de_inaturalist_no_vigentes():
+    # segunda corrida real: SNIB conservaba 26 observaciones de NaturaLista que ya no eran de grado de
+    # investigación o ya no eran la especie (o se borraron)
+    df = pd.DataFrame({
+        "fuente": ["iNaturalist", "SNIB-CONABIO", "SNIB-CONABIO", "SNIB-CONABIO", "SNIB-CONABIO", "GBIF"],
+        "id_registro": ["1", "a", "b", "c", "d", "e"],
+        "especie": ["P a"] * 6,
+        "url_origen": ["", "https://www.inaturalist.org/observations/1", "https://www.inaturalist.org/observations/2",
+                       "https://www.inaturalist.org/observations/3", "https://www.inaturalist.org/observations/4", ""]})
+    respuesta = {"results": [{"id": 2, "quality_grade": "research", "taxon": {"name": "P a"}},
+                             {"id": 3, "quality_grade": "needs_id", "taxon": {"name": "P a"}}]}  # 4 ya no existe
+    consultas = []
+    def obtener(url, params=None, headers=None, timeout=None):
+        consultas.append(params["id"])
+        return Resp(respuesta)
+    out = marcar_copias_no_vigentes(df, obtener=obtener)
+    assert out["marca_observacion_no_vigente"].tolist() == [False, False, False, True, True, False]
+    assert consultas == ["2,3,4"]  # la 1 ya está en la descarga de iNaturalist: no se consulta

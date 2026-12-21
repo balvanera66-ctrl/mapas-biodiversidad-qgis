@@ -158,6 +158,19 @@ Córrelo desde Bash con el Python de QGIS (solo el lanzador `correr_en_qgis.py`)
 primera corrida, 62 de 66 registros "en el mar" estaban a menos de 2 km de la costa; mediana
 317 m). Pon en el informe la distancia de los que quedan marcados.
 
+### `observacion_no_vigente` (copias de iNaturalist en SNIB u otras fuentes)
+
+SNIB integra observaciones de NaturaLista con su enlace (`url_origen`) y conserva la identificación
+de cuando las copió. Después del marcado, con el Python normal:
+
+```python
+from mapasbio.descarga import marcar_copias_no_vigentes
+marcado = marcar_copias_no_vigentes(marcado)  # consulta iNaturalist solo las que no están en la descarga
+```
+
+Marca las que ya no existen, ya no son de grado de investigación o ya no son la especie (en la
+segunda corrida: 26 de SNIB, ninguna vigente). Agrega el motivo a la columna `motivos`.
+
 ### `fuera_del_area` (requiere QGIS; solo si el proyecto tiene `area.poligono`)
 
 La descarga usa el rectángulo `area.bbox`, que trae registros de países o estados vecinos. En el

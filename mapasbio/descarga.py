@@ -90,6 +90,32 @@ def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=reque
     return df
 
 
+def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get) -> pd.DataFrame:
+    """Marca las copias (p. ej. de SNIB) de observaciones de iNaturalist que ya no sostienen el registro.
+
+    Para cada fila con `url_origen` a una observación de iNaturalist que no está en la descarga de
+    iNaturalist del proyecto, consulta su estado actual: se marca `observacion_no_vigente` si ya no
+    existe, si no es de grado de investigación o si su taxón ya no es la `especie` de la fila.
+    """
+    out = df.copy()
+    marca = pd.Series(False, index=out.index)
+    if "url_origen" in out:
+        obs = out["url_origen"].fillna("").astype(str).str.extract(r"inaturalist\.org/observations/(\d+)")[0]
+        presentes = set(out.loc[out["fuente"].astype(str).str.lower() == "inaturalist", "id_registro"].astype(str))
+        revisar = obs.notna() & ~obs.isin(presentes)
+        pendientes = sorted(set(obs[revisar]), key=int)
+        vigentes = {}
+        for i in range(0, len(pendientes), 200):
+            datos = _pedir(obtener, URL_INAT, {"id": ",".join(pendientes[i:i + 200]), "per_page": 200}, "iNaturalist")
+            for o in datos.get("results", []):
+                vigentes[str(o["id"])] = (o.get("quality_grade"), (o.get("taxon") or {}).get("name"))
+        for k in out.index[revisar]:
+            grado, taxon = vigentes.get(obs[k], (None, None))
+            marca[k] = not (grado == "research" and taxon == out.at[k, "especie"])
+    out["marca_observacion_no_vigente"] = marca.astype(bool)
+    return out
+
+
 def guardar_crudo(df: pd.DataFrame, ruta_proyecto, fuente: str) -> Path:
     carpeta = Path(ruta_proyecto) / "00_originales"
     carpeta.mkdir(parents=True, exist_ok=True)

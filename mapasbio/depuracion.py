@@ -14,7 +14,8 @@ from mapasbio.descarga import COLUMNAS
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
            "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta")
 # en_mar y fuera_del_area los marca el Python de QGIS (mapasbio.qgis.capas), no marcar_registros.
-MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar", "fuera_del_area")
+# observacion_no_vigente la marca mapasbio.descarga.marcar_copias_no_vigentes (consulta iNaturalist).
+MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar", "fuera_del_area", "observacion_no_vigente")
 _SINONIMOS = {
     "lat": {"lat", "latitud", "latitude", "decimallatitude"},
     "lon": {"lon", "longitud", "longitude", "decimallongitude", "lng"},
