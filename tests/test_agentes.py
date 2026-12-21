@@ -74,3 +74,11 @@ def test_aprobaciones_de_nombres_y_src():
     assert "en paralelo" not in skill.replace("(no en paralelo)", "")
     revisor = (RAIZ / "agents" / "revisor.md").read_text(encoding="utf-8")
     assert "'<versión de QGIS o None>'" not in revisor
+
+
+def test_en_mar_tras_remarcar_y_bbox_siempre():
+    depurador = (RAIZ / "agents" / "depurador.md").read_text(encoding="utf-8")
+    paso2 = depurador.split("## Paso 2")[1].split("## Paso 3")[0]
+    assert "vuelve a correr `NN_en_mar`" in paso2  # NN_marcado parte de los crudos y pierde marca_en_mar
+    skill = SKILL.read_text(encoding="utf-8")
+    assert "nunca dejes `area.bbox` vacío" in skill

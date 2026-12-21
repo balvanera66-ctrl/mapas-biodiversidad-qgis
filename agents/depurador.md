@@ -135,6 +135,10 @@ finally:
     cerrar_qgis(app)
 ```
 
+**Cada vez que se vuelva a correr `NN_marcado` (parte de los crudos y reescribe
+`registros_marcados.csv` sin `marca_en_mar`), vuelve a correr `NN_en_mar` después**; si no, las
+marcas `en_mar` se pierden.
+
 Córrelo desde Bash con el Python de QGIS (solo el método PYTHONPATH):
 
 ```bash

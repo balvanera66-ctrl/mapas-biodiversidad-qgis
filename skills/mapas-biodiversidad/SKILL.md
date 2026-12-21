@@ -75,6 +75,11 @@ Pregunta en pocas preguntas, una a la vez si el usuario duda, los campos de
 | `fuentes` | GBIF, iNaturalist/NaturaLista, SNIB-CONABIO, datos abiertos UNAM, CSV de campo propio. |
 | `fechas` | `{inicio: AAAA-MM-DD, fin: AAAA-MM-DD}` o vacío si no hay filtro. |
 
+Todo proyecto lleva `area.bbox` (las descargas, el SRC y el mapa lo usan): nunca dejes `area.bbox` vacío.
+Si el usuario da un polígono, guarda su ruta en `area.poligono` y además su rectángulo envolvente
+en grados (EPSG:4326) en `area.bbox`, sacado del vector (con el Python de QGIS: extensión de la
+capa transformada a EPSG:4326); dile al usuario que lo derivaste y anótalo en la bitácora.
+
 Pregunta también **en qué carpeta** quiere el proyecto (una carpeta durable, no temporal) y si
 tiene CSV de campo. Luego crea el proyecto:
 
