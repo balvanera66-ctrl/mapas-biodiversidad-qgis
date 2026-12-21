@@ -1,6 +1,8 @@
 """Pruebas del modo en vivo con QGIS."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytestmark = pytest.mark.qgis
@@ -50,8 +52,42 @@ def test_proyecto_destino_sin_ventana_es_nuevo(tmp_path):
     assert p is not QgsProject.instance()
 
 
+def test_proyecto_destino_corrupto_sin_ventana_falla(tmp_path):
+    qgz = tmp_path / "mapa.qgz"
+    qgz.write_bytes(b"\x00\x01basura\xff" * 50)
+    antes = qgz.read_bytes()
+    with pytest.raises(RuntimeError, match="mapa.qgz"):
+        vivo.proyecto_destino(qgz)
+    assert qgz.read_bytes() == antes
+
+
+def test_proyecto_destino_corrupto_en_vivo_falla(con_ventana, monkeypatch, tmp_path):
+    abierto = QgsProject()
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: abierto))
+    qgz = tmp_path / "mapa.qgz"
+    qgz.write_bytes(b"basura" * 50)
+    with pytest.raises(RuntimeError, match="mapa.qgz"):
+        vivo.proyecto_destino(qgz)
+
+
+def test_proyecto_destino_mismo_archivo_devuelve_instancia(con_ventana, monkeypatch, tmp_path):
+    abierto = QgsProject()
+    abierto.setFileName(str(tmp_path / "mapa.qgz"))
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: abierto))
+    assert vivo.proyecto_destino(tmp_path / "mapa.qgz") is abierto
+
+
+def test_proyecto_destino_ruta_relativa_y_mayusculas(con_ventana, monkeypatch, tmp_path):
+    abierto = QgsProject()
+    abierto.setFileName(str(tmp_path / "Mapa.qgz"))
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: abierto))
+    monkeypatch.chdir(tmp_path)
+    assert vivo.proyecto_destino(Path("mapa.qgz").with_name("MAPA.QGZ")) is abierto
+
+
 def test_iniciar_qgis_en_vivo_reusa_instancia(con_ventana):
+    antes = QgsApplication.instance()
     app = correr.iniciar_qgis()
-    assert app is QgsApplication.instance()
+    assert app is antes
     correr.cerrar_qgis(app)  # en vivo no cierra: la sesión sigue funcionando
-    assert QgsApplication.instance() is app
+    assert QgsApplication.instance() is antes

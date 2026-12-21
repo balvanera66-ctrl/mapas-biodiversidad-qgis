@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 import runpy
 from pathlib import Path
 
@@ -42,6 +43,21 @@ def correr_script(script: Path) -> None:
     runpy.run_path(str(script), run_name="__main__")
 
 
+def _misma_ruta(a, b) -> bool:
+    norm = lambda r: os.path.normcase(str(Path(r).resolve()))  # noqa: E731
+    return norm(a) == norm(b)
+
+
+def _leer(proyecto, qgz: Path) -> None:
+    if not proyecto.read(str(qgz)):
+        raise RuntimeError(f"No se pudo leer el proyecto {qgz.name} (¿dañado o bloqueado?)")
+
+
+def _guardar(proyecto, qgz: Path) -> None:
+    if not proyecto.write(str(qgz)):
+        raise RuntimeError(f"No se pudo guardar el proyecto {qgz.name}")
+
+
 def proyecto_destino(qgz: Path):
     """Proyecto de QGIS donde un script debe trabajar: el abierto (en vivo) o uno nuevo."""
     from qgis.core import QgsProject
@@ -50,18 +66,18 @@ def proyecto_destino(qgz: Path):
     if not en_vivo():
         proyecto = QgsProject()
         if qgz.exists():
-            proyecto.read(str(qgz))
+            _leer(proyecto, qgz)
         return proyecto
     proyecto = QgsProject.instance()
     abierto = proyecto.fileName()
     if abierto:
-        if Path(abierto) != qgz:
+        if not _misma_ruta(abierto, qgz):
             raise ValueError(f"En QGIS está abierto otro proyecto: {Path(abierto).name}")
         return proyecto
     if proyecto.isDirty():
         raise ValueError("El proyecto abierto en QGIS tiene cambios sin guardar; guárdalo o ciérralo")
     if qgz.exists():
-        proyecto.read(str(qgz))
+        _leer(proyecto, qgz)
     else:
-        proyecto.write(str(qgz))
+        _guardar(proyecto, qgz)
     return proyecto
