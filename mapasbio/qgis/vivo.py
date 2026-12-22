@@ -81,3 +81,93 @@ def proyecto_destino(qgz: Path):
     else:
         _guardar(proyecto, qgz)
     return proyecto
+
+
+GRUPOS = {"depuracion": "02 Depuración", "capas": "03 Capas", "satelite": "04 Satélite", "mapa": "05 Mapa"}
+
+
+def grupo_de_fase(qp, fase: str):
+    """Grupo del árbol de capas de la fase (lo crea abajo del árbol si no existe)."""
+    if fase not in GRUPOS:
+        raise ValueError(f"Fase desconocida: {fase} (usa {', '.join(GRUPOS)})")
+    raiz = qp.layerTreeRoot()
+    return raiz.findGroup(GRUPOS[fase]) or raiz.addGroup(GRUPOS[fase])
+
+
+def _clave_fuente(capa) -> str:
+    ruta, _, resto = capa.source().partition("|")
+    return os.path.normcase(os.path.abspath(ruta)) + "|" + resto
+
+
+def poner_en_grupo(qp, fase: str, capa, posicion: int = -1) -> None:
+    """Pone la capa (ya registrada en el proyecto) en el grupo de la fase, moviéndola si estaba en otro lado.
+
+    Conserva el id de la capa, su estilo y si está encendida."""
+    grupo = grupo_de_fase(qp, fase)
+    nodo = qp.layerTreeRoot().findLayer(capa.id())
+    if nodo is not None and nodo.parent() is grupo:
+        return
+    if nodo is None:
+        grupo.insertLayer(posicion, capa) if posicion >= 0 else grupo.addLayer(capa)
+        return
+    copia = nodo.clone()
+    nodo.parent().removeChildNode(nodo)
+    grupo.insertChildNode(posicion if posicion >= 0 else len(grupo.children()), copia)
+
+
+def cargar_en_grupo(qp, fase: str, capas: list) -> list:
+    """Carga cada (ruta, nombre) en el grupo de la fase y devuelve las capas; si la fuente ya estaba
+    cargada en el grupo, se reemplaza (no se duplica)."""
+    from mapasbio.qgis.capas import _abrir
+
+    grupo = grupo_de_fase(qp, fase)
+    cargadas = []
+    for ruta, nombre in capas:
+        capa = _abrir(Path(ruta))[0]
+        capa.setName(nombre)
+        posicion = len(grupo.children())
+        for hijo in list(grupo.findLayers()):
+            if hijo.layer() is not None and _clave_fuente(hijo.layer()) == _clave_fuente(capa):
+                posicion = grupo.children().index(hijo)
+                qp.removeMapLayer(hijo.layerId())  # quita también el nodo del árbol
+        qp.addMapLayer(capa, False)
+        grupo.insertLayer(min(posicion, len(grupo.children())), capa)
+        cargadas.append(capa)
+    return cargadas
+
+
+def cargar_marcados(qp, marcado_csv: Path):
+    """Capa de trabajo "Registros marcados" (en memoria: no entra en la foto de cambios) en el grupo de
+    depuración, categorizada por ``motivos`` (vacío = "conservado"). Se reemplaza si ya existía."""
+    from qgis.core import (
+        QgsCategorizedSymbolRenderer, QgsFeature, QgsLegendRenderer, QgsLegendStyle, QgsMapLayerLegendUtils,
+        QgsMarkerSymbol, QgsRendererCategory, QgsVectorLayer,
+    )
+
+    from mapasbio.mapa_textos import PALETA
+    from mapasbio.qgis.capas import cargar_puntos
+
+    origen = cargar_puntos(Path(marcado_csv), "EPSG:4326")
+    capa = QgsVectorLayer("Point?crs=EPSG:4326", "Registros marcados", "memory")
+    capa.dataProvider().addAttributes(origen.fields().toList())
+    capa.updateFields()
+    capa.dataProvider().addFeatures([QgsFeature(f) for f in origen.getFeatures()])
+    capa.updateExtents()
+    for vieja in qp.mapLayersByName("Registros marcados"):
+        qp.removeMapLayer(vieja.id())
+    campo = "coalesce(nullif(\"motivos\", ''), 'conservado')"
+    valores = sorted({(f["motivos"] if isinstance(f["motivos"], str) and f["motivos"] else "conservado")
+                      for f in capa.getFeatures()})
+    categorias = []
+    for i, valor in enumerate(valores):
+        color = "#9e9e9e" if valor == "conservado" else PALETA[i % len(PALETA)]
+        simbolo = QgsMarkerSymbol.createSimple({"name": "circle", "color": color,
+                                                "outline_color": "#333333", "size": "2.2"})
+        categorias.append(QgsRendererCategory(valor, simbolo, valor))
+    capa.setRenderer(QgsCategorizedSymbolRenderer(campo, categorias))
+    qp.addMapLayer(capa, False)
+    nodo = grupo_de_fase(qp, "depuracion").insertLayer(0, capa)
+    # capa de trabajo: no sale en la leyenda del mapa (sin título y sin símbolos)
+    QgsLegendRenderer.setNodeLegendStyle(nodo, QgsLegendStyle.Hidden)
+    QgsMapLayerLegendUtils.setLegendNodeOrder(nodo, [])
+    return capa

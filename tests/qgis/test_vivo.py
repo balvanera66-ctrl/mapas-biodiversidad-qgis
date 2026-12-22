@@ -9,7 +9,7 @@ pytestmark = pytest.mark.qgis
 pytest.importorskip("qgis.core")
 
 import qgis.utils  # noqa: E402
-from qgis.core import QgsApplication, QgsProject  # noqa: E402
+from qgis.core import QgsApplication, QgsMapLayerLegendUtils, QgsProject  # noqa: E402
 
 from mapasbio.qgis import correr, vivo  # noqa: E402
 
@@ -91,3 +91,40 @@ def test_iniciar_qgis_en_vivo_reusa_instancia(con_ventana):
     assert app is antes
     correr.cerrar_qgis(app)  # en vivo no cierra: la sesión sigue funcionando
     assert QgsApplication.instance() is antes
+
+
+def _geojson(ruta: Path) -> Path:
+    ruta.write_text(
+        '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},'
+        '"geometry":{"type":"Point","coordinates":[-89,21]}}]}', encoding="utf-8")
+    return ruta
+
+
+def test_cargar_dos_veces_no_duplica(tmp_path):
+    qp = QgsProject()
+    ruta = _geojson(tmp_path / "a.geojson")
+    vivo.cargar_en_grupo(qp, "capas", [(ruta, "Capa A")])
+    nuevas = vivo.cargar_en_grupo(qp, "capas", [(ruta, "Capa A bis")])
+    grupo = qp.layerTreeRoot().findGroup("03 Capas")
+    assert [n.layer().name() for n in grupo.findLayers()] == ["Capa A bis"]
+    assert len(qp.mapLayers()) == 1 and nuevas[0].name() == "Capa A bis"
+
+
+def test_fase_invalida(tmp_path):
+    with pytest.raises(ValueError, match="rara"):
+        vivo.cargar_en_grupo(QgsProject(), "rara", [(_geojson(tmp_path / "a.geojson"), "A")])
+
+
+def test_marcados_por_motivo(tmp_path):
+    csv = tmp_path / "marcado.csv"
+    csv.write_text("especie,lat,lon,motivos\nA,21.0,-89.0,en_mar\nA,20.9,-89.1,fuera_del_area\n"
+                   "A,20.8,-89.2,\nA,20.7,-89.3,\n", encoding="utf-8")
+    qp = QgsProject()
+    capa = vivo.cargar_marcados(qp, csv)
+    assert sorted(c.label() for c in capa.renderer().categories()) == ["conservado", "en_mar", "fuera_del_area"]
+    assert capa.featureCount() == 4
+    assert qp.layerTreeRoot().findGroup("02 Depuración").findLayer(capa.id()) is not None
+    nodo = qp.layerTreeRoot().findLayer(capa.id())  # capa de trabajo: nada de ella sale en la leyenda
+    assert QgsMapLayerLegendUtils.legendNodeOrder(nodo) == [] and nodo.customProperty("legend/title-style") == "hidden"
+    vivo.cargar_marcados(qp, csv)  # otra vez: se reemplaza
+    assert len(qp.mapLayersByName("Registros marcados")) == 1

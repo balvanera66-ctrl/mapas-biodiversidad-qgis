@@ -24,6 +24,7 @@ from qgis.core import (
     QgsLayoutItemScaleBar,
     QgsLayoutPoint,
     QgsLayoutSize,
+    QgsLegendRenderer,
     QgsLegendStyle,
     QgsMarkerSymbol,
     QgsPrintLayout,
@@ -66,7 +67,7 @@ from mapasbio.qgis.estado import (
     poner_elementos_manuales,
     sincronizar_cambios,
 )
-from mapasbio.qgis.vivo import proyecto_destino
+from mapasbio.qgis.vivo import grupo_de_fase, poner_en_grupo, proyecto_destino
 from mapasbio.src import elegir_src
 
 FUENTE = "Arial" if sys.platform == "win32" else "DejaVu Sans"
@@ -217,7 +218,9 @@ def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list) -> None:
     if ocultas:  # capas de fondo (p. ej. relieve) fuera de la leyenda; siguen en el mapa
         leyenda.setAutoUpdateModel(False)
         for capa in ocultas:
-            leyenda.model().rootGroup().removeLayer(capa)
+            nodo = leyenda.model().rootGroup().findLayer(capa)  # puede estar dentro del grupo "05 Mapa"
+            if nodo is not None:
+                nodo.parent().removeChildNode(nodo)
 
 
 def _capas_de_mapas(layout, crs, puntos, extras, contexto) -> None:
@@ -493,14 +496,21 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         reescritos.add("registros")
     if nueva_capa:
         qp.addMapLayer(puntos, False)
-        raiz.insertLayer(0, puntos)  # arriba de todo en el árbol (y en la leyenda)
+    # Las capas del mapa van en el grupo "05 Mapa" (sin encabezado en la leyenda). Un proyecto anterior
+    # con las capas sueltas en la raíz las pasa al grupo conservando ids y estilos.
+    QgsLegendRenderer.setNodeLegendStyle(grupo_de_fase(qp, "mapa"), QgsLegendStyle.Hidden)
+    poner_en_grupo(qp, "mapa", puntos, 0)  # arriba de todo en el árbol (y en la leyenda)
     if capas_cambian:
         for capa in reversed(extras):
             qp.addMapLayer(capa, False)
-            raiz.addLayer(capa)  # el árbol (y la leyenda) va de arriba hacia abajo
+            poner_en_grupo(qp, "mapa", capa)  # el árbol (y la leyenda) va de arriba hacia abajo
         if opciones.get("contexto"):
             for capa in contexto:
                 qp.addMapLayer(capa, False)  # registrada (se guarda) pero fuera de la leyenda
+    else:
+        for capa in extras:
+            if raiz.findLayer(capa.id()) is not None:  # solo las que siguen en el árbol
+                poner_en_grupo(qp, "mapa", capa)
 
     if opciones.get("extension"):
         extension = QgsRectangle(*opciones["extension"])

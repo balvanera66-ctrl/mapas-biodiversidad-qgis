@@ -506,3 +506,50 @@ def test_aviso_tras_varias_actualizaciones(tmp_path):
                 "intervalo de la cuadrícula recalculado por cambio de extensión",
                 "mapa de ubicación rehecho por cambio de extensión o de capas"):
         assert f"(MANUAL) revisar a mano: {que}" in res["manuales"]
+
+
+def _arbol(p):
+    return {n.name(): [c.name() for c in n.children()] for n in p.layerTreeRoot().children()
+            if hasattr(n, "children") and n.nodeType() == 0}
+
+
+def test_capas_del_mapa_en_grupo_sin_encabezado_en_leyenda(tmp_path):
+    from qgis.core import QgsLegendRenderer, QgsLegendStyle, QgsLayerTree
+
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    assert _arbol(p) == {"05 Mapa": ["Registros", "tierra"]}
+    modelo = layout.itemById("leyenda").model()
+    grupos = [n for n in modelo.rootGroup().children() if QgsLayerTree.isGroup(n)]
+    assert all(QgsLegendRenderer.nodeLegendStyle(g, modelo) == QgsLegendStyle.Hidden for g in grupos)
+    assert [c.name() for c in modelo.rootGroup().findLayers()] == ["Registros", "tierra"]
+
+
+def test_recomponer_sin_cambios_no_da_avisos_por_el_grupo(tmp_path):
+    from mapasbio.qgis.estado import sincronizar_cambios
+
+    raiz = _proyecto(tmp_path / "proy")
+    _componer(raiz)
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert res["manuales"] == []
+    p, _ = _layout(res["qgz"])
+    assert sincronizar_cambios(raiz, p) == []
+    assert "(MANUAL)" not in (raiz / "bitacora.md").read_text(encoding="utf-8") if (raiz / "bitacora.md").exists() else True
+
+
+def test_capas_sueltas_en_la_raiz_pasan_al_grupo_sin_perder_id(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    p, _ = _componer(raiz)
+    ids = {c.name(): c.id() for c in p.mapLayers().values()}
+    raiz_arbol = p.layerTreeRoot()
+    grupo = raiz_arbol.findGroup("05 Mapa")
+    for nodo in list(grupo.children()):  # proyecto de antes: capas sueltas en la raíz
+        copia = nodo.clone()
+        grupo.removeChildNode(nodo)
+        raiz_arbol.addChildNode(copia)
+    raiz_arbol.removeChildNode(grupo)
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    res = mapa.componer_mapa(raiz, exportar=False)
+    p, _ = _layout(res["qgz"])
+    assert _arbol(p) == {"05 Mapa": ["Registros", "tierra"]}
+    assert {c.name(): c.id() for c in p.mapLayers().values()} == ids
