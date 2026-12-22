@@ -233,7 +233,8 @@ def _ids_unicos(df: pd.DataFrame) -> None:
         det = "; ".join(f"{k} ({v})" for k, v in list(fuentes.items())[:10])
         raise ValueError(f"{fuentes.size} id_registro repetidos al unir las fuentes: {det}. Una corrección a mano de "
                          "uno de ellos afectaría a todos. Pregunta al usuario cómo distinguirlos (p. ej. un "
-                         "prefijo de fuente en una de ellas, 'gbif-123') antes de marcar; no los cambies sin su "
+                         "prefijo de fuente en una de ellas, 'gbif-123'; si son varios archivos de campo, una fuente distinta por "
+                         "archivo en MANUALES) antes de marcar; no los cambies sin su "
                          "aprobación ni si ya hay correcciones a mano de esos registros.")
 
 
@@ -383,9 +384,10 @@ def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
         raise ValueError(f"Parámetros desconocidos: {desconocidos}; los válidos son {list(PARAMETROS)}")
     for k, v in (parametros or {}).items():
         if k == "fechas":
-            if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 2 and all(
-                    isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x) for x in v)):
-                raise ValueError(f"Parámetro fechas: {v!r}; usa [inicio, fin] en AAAA-MM-DD o None.")
+            if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 2 and any(v) and all(
+                    x is None or isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x) for x in v)):
+                raise ValueError(f"Parámetro fechas: {v!r}; usa [inicio, fin] en AAAA-MM-DD (None en el extremo "
+                                 "que no hay) o None.")
         elif isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
             raise ValueError(f"Parámetro {k}: {v!r}; debe ser un número (no texto).")
     carpeta = Path(ruta_proyecto) / "02_depuracion"

@@ -209,3 +209,10 @@ Hallazgos menores M2–M11 (M1 ya estaba) y dos pendientes de las revisiones.
   memoria muy larga hacía fallar `resolve()` en Windows). `conteo_derived_dataset(...,
   usados=informes/gbif_registros_usados.csv)` toma de ahí el `datasetKey` y solo consulta a GBIF
   los registros que no están.
+- **Revisión de la tanda C.** Si `aprobar` no puede reemplazar un archivo después de anotar la
+  línea (APROBADO), anota que la corrección no se pudo guardar completa y relanza. Con la lista
+  de crudos, una fuente de `proyecto.yaml` sin archivo usado sale como "(sin registros)".
+  `guardar_depuracion` acepta `fechas` con un solo extremo (`[inicio, None]`) y el párrafo de
+  métodos dice "desde el …" o "hasta el …". El depurador lee el CSV de campo con
+  `leer_csv_campo(..., fuente=fuente)` y el error de id repetidos sugiere una fuente por archivo de
+  campo. `registros.gpkg` se reconoce sin importar mayúsculas.

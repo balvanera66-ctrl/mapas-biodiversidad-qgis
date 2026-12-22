@@ -125,8 +125,7 @@ MANUALES = {"campo.csv": "campo"}          # solo los datos de campo del usuario
 partes = []
 for archivo, fuente in MANUALES.items():   # primero: entre duplicados se conserva el primero
     if (ORIG / archivo).exists():
-        d = leer_csv_campo(ORIG / archivo)   # coma decimal y latitud/longitud OK; GMS se rechaza
-        d["fuente"] = fuente
+        d = leer_csv_campo(ORIG / archivo, fuente=fuente)   # coma decimal y latitud/longitud OK; GMS se rechaza
         partes.append(d)
 partes += [pd.read_csv(ORIG / c, encoding="utf-8", dtype={"fecha": str}) for c in CRUDOS]
 todos = pd.concat(partes, ignore_index=True)
@@ -311,7 +310,7 @@ limpio = aplicar_exclusiones(marcado, motivos)
 # quita los que no se evaluaron (p. ej. sin QGIS no hay margen_en_mar_m)
 PARAMETROS = {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 4, "umbral_atipico_km": 100,
               "margen_en_mar_m": 2000, "margen_fuera_del_area_m": 2000,
-              "fechas": ["AAAA-MM-DD", "AAAA-MM-DD"]}  # inicio y fin de proyecto.yaml; quítalo si no hay
+              "fechas": ["AAAA-MM-DD", "AAAA-MM-DD"]}  # inicio y fin de proyecto.yaml (None en el que falte); quítalo si no hay ninguno
 CRUDOS = [...] + list(MANUALES)  # los archivos que unió NN_marcado (cópialos de ese script): sus fechas van a métodos
 guardar_depuracion(marcado, limpio, motivos, RUTA, parametros=PARAMETROS, crudos=CRUDOS)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados, parametros, crudos)
 registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} registros; motivos {motivos}")

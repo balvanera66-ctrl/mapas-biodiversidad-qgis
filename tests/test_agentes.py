@@ -114,3 +114,8 @@ def test_fragmentos_del_depurador_sin_keyerror_ni_concat_vacio():
     assert 'f["fin"]' not in depurador and 'f["inicio"]' not in depurador
     paso1 = depurador.split("## Paso 1")[1].split("## Paso 2")[0]
     assert paso1.index("if not usar:") < paso1.index("pd.concat(gbif")
+
+
+def test_depurador_lee_campo_con_su_fuente():
+    paso2 = (RAIZ / "agents" / "depurador.md").read_text(encoding="utf-8").split("## Paso 2")[1].split("## Paso 3")[0]
+    assert "leer_csv_campo(ORIG / archivo, fuente=fuente)" in paso2

@@ -176,7 +176,12 @@ def aprobar(proyecto: Path, ids: list[str], motivo: str) -> int:
         for t, _ in pares:
             t.unlink(missing_ok=True)
         raise
-    reemplazar(pares)
+    try:
+        reemplazar(pares)
+    except BaseException as e:  # la línea (APROBADO) ya está: que la bitácora diga que no quedó guardada
+        registrar(proyecto, f"(MANUAL) la corrección de registros {_detalle(elegidas)} no se pudo guardar completa "
+                            f"({type(e).__name__}: {e}); cierra el archivo y vuelve a aprobar")
+        raise
     return len(elegidas)
 
 

@@ -155,3 +155,22 @@ def test_aprobar_escribe_todo_o_nada_y_la_bitacora_primero(tmp_path, monkeypatch
         assert any(a.startswith("(MANUAL) corrección de registros: mover 2") for a in aprobaciones(raiz))
     assert not list((raiz / "02_depuracion").glob("*.tmp"))
 
+
+
+def test_aprobar_que_no_se_pudo_guardar_lo_anota(tmp_path, monkeypatch):
+    # revisión de la tanda C: la línea (APROBADO) ya estaba escrita y el reemplazo falló
+    import os
+    raiz = _con_pendiente(tmp_path)
+    reemplazar = os.replace
+
+    def falla(origen, destino):
+        if str(destino).endswith("correcciones_pendientes.csv"):
+            raise PermissionError("abierto en Excel")
+        reemplazar(origen, destino)
+
+    monkeypatch.setattr(os, "replace", falla)
+    with pytest.raises(PermissionError):
+        cor.aprobar(raiz, ["2"], "revisado")
+    texto = (raiz / "bitacora.md").read_text(encoding="utf-8")
+    assert "no se pudo guardar completa" in texto and "abierto en Excel" in texto
+    assert texto.index("(APROBADO) (MANUAL) corrección de registros") < texto.index("no se pudo guardar")

@@ -592,3 +592,21 @@ def test_fechas_con_un_solo_extremo():
               {"lat": 1.2345, "lon": 2.2345, "fecha": "2020-01-01"}])
     assert _motivos(df, fechas=("2000-01-01", None)) == ["fuera_de_fechas", ""]
     assert _motivos(df, fechas=(None, "2000-01-01")) == ["", "fuera_de_fechas"]
+
+
+def test_guardar_depuracion_acepta_fechas_con_un_solo_extremo(tmp_path):
+    crear_proyecto(tmp_path, {})
+    marcado = marcar_registros(_df([{"lat": 1.2345, "lon": 1.2345}]))
+    for f in (["2000-01-01", None], [None, "2020-12-31"]):
+        guardar_depuracion(marcado, marcado, [], tmp_path, parametros={"fechas": f})
+        j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
+        assert j["parametros"]["fechas"] == f
+    with pytest.raises(ValueError):
+        guardar_depuracion(marcado, marcado, [], tmp_path, parametros={"fechas": [None, None]})
+
+
+def test_id_repetido_sugiere_una_fuente_por_archivo():
+    df = _df([{"lat": 20.1, "lon": -89.1, "fuente": "campo", "id_registro": "campo-1"},
+              {"lat": 20.5, "lon": -89.5, "fuente": "campo", "id_registro": "campo-1"}])
+    with pytest.raises(ValueError, match="una fuente distinta por archivo"):
+        marcar_registros(df)

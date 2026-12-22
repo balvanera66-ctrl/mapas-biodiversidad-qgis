@@ -245,8 +245,9 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
             if m.group(2) not in fechas.setdefault(k, []):  # varias descargas del mismo día: una sola fecha
                 fechas[k].append(m.group(2))
     if nombre:
-        partes = [f"{f} (descargado el {', '.join(sorted(fechas[k]))})" if k in fechas else str(f)
-                  for k, f in nombre.items()]
+        # con la lista de crudos, una fuente configurada sin archivo usado se dice (no se calla)
+        partes = [f"{f} (descargado el {', '.join(sorted(fechas[k]))})" if k in fechas
+                  else f"{f} (sin registros)" if usados is not None else str(f) for k, f in nombre.items()]
         frases.append("Los registros de presencia se obtuvieron de " + "; ".join(partes) + ".")
 
     capas, err = _json(ruta / "03_capas" / "capas.json", list)
@@ -369,8 +370,9 @@ def _umbrales(p) -> dict:
         m = num("margen_fuera_del_area_m")
         out["fuera_del_area"] = f"a más de {km(m)} del área de estudio" if m else "fuera del polígono del área de estudio"
     f = p.get("fechas")
-    if isinstance(f, list) and len(f) == 2 and all(isinstance(x, str) for x in f):
-        out["fuera_de_fechas"] = f"fuera del periodo del {f[0]} al {f[1]}"
+    if isinstance(f, list) and len(f) == 2 and all(isinstance(x, str) or x is None for x in f) and any(f):
+        out["fuera_de_fechas"] = ("fuera del periodo " + (f"del {f[0]} al {f[1]}" if all(f) else
+                                  f"desde el {f[0]}" if f[0] else f"hasta el {f[1]}"))
     return {k: v + "; " for k, v in out.items()}
 
 

@@ -443,3 +443,28 @@ def test_metodos_sin_taxonomia_o_depuracion_no_afirma_todo_aprobado(tmp_path):
         (p / rel).unlink()
         m = redactar_metodos(p)
         assert FRASE_ALT in m and IA not in m, rel
+
+
+def test_metodos_fuente_configurada_sin_crudo_usado(tmp_path):
+    # revisión de la tanda C: con la lista de crudos, una fuente de proyecto.yaml sin archivo usado se dice
+    p = _limpio(tmp_path)
+    (p / "proyecto.yaml").write_text("especies: [Bufo marinus]\narea: {bbox: [-89.5, 20.5, -88.5, 21.3]}\n"
+                                     "fuentes: [GBIF, iNaturalist/NaturaLista]\n", encoding="utf-8")
+    (p / "00_originales" / "GBIF_2026-12-21.csv").write_text("x\n", encoding="utf-8")
+    assert "iNaturalist/NaturaLista." in redactar_metodos(p)  # sin la lista: como antes
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}, "total": 10, "conservados": 7,
+           "crudos": ["GBIF_2026-12-21.csv"]})
+    assert "GBIF (descargado el 2026-12-21); iNaturalist/NaturaLista (sin registros)." in redactar_metodos(p)
+
+
+def test_metodos_periodo_con_un_solo_extremo(tmp_path):
+    # revisión de la tanda C: fechas con solo inicio o solo fin
+    p = _limpio(tmp_path)
+    registrar(p, "exclusión: fuera_de_fechas", aprobado=True)
+    for fechas, texto in ((["2000-01-01", None], "fuera del periodo desde el 2000-01-01"),
+                          ([None, "2020-12-31"], "fuera del periodo hasta el 2020-12-31")):
+        _json(p / "02_depuracion" / "exclusiones.json",
+              {"motivos": ["fuera_de_fechas"], "conteos": {"fuera_de_fechas": 2}, "total": 10, "conservados": 8,
+               "parametros": {"fechas": fechas}})
+        assert texto in redactar_metodos(p)
