@@ -63,7 +63,8 @@ try:
         # "contexto": "03_capas/vector/pais.gpkg",          # capa del mapa de ubicación
         # "siluetas": [{"imagen": "05_mapas/siluetas/rhinella.png", "credito": "Rhinella marina: <autor>, PhyloPic, CC BY 3.0"}],
     }
-    ya_hay = (RUTA / "05_mapas" / "opciones_mapa.json").exists()  # manda el archivo
+    from mapasbio.mapa_opciones import leer_opciones
+    ya_hay = bool(leer_opciones(RUTA).get("titulo"))  # con el mapa ya armado manda el archivo
     r = componer_mapa(RUTA, None if ya_hay else opciones)
     registrar(RUTA, f"mapa exportado: mapa.png, mapa.pdf, mapa.qgz; faltantes: {r['faltantes'] or 'ninguno'}")
     print(r)
@@ -78,8 +79,9 @@ finally:
 - Escribe `05_mapas/mapa.qgz`, `mapa.png` (300 ppp), `mapa.pdf`, `registros.gpkg`,
   `mapa.json` (con `faltantes`) y `creditos.csv` (vía `registrar_credito`, uno por silueta).
 - La primera vez guarda las opciones en `05_mapas/opciones_mapa.json`. Para ajustar el mapa
-  **edita ese archivo**, no el diccionario del script (si el archivo no trae `titulo` y `puntos`,
-  agrégalos ahí).
+  **edita ese archivo**, no el diccionario del script. Si el archivo existe sin `titulo` (lo creó
+  la sincronización porque el usuario agregó capas a mano antes del primer mapa), el diccionario
+  manda y se le suman esas capas.
 - Si `mapa.qgz` ya existe, primero copia lo hecho a mano (las líneas vienen en `r["manuales"]`:
   ponlas en el informe) y actualiza la composición sin rehacerla.
 - Lanza `ValueError` si hay correcciones de registros pendientes (las aprueba o rechaza el usuario
@@ -87,11 +89,9 @@ finally:
 
 Para agregar una silueta a una composición ya armada existe
 `mapasbio.qgis.mapa.agregar_silueta(layout, imagen, credito)`, pero lo normal es pasarlas en
-`opciones["siluetas"]`. Al actualizar una composición existente no se agregan siluetas nuevas: hay
-que borrar la composición en QGIS para que se arme otra vez (pide permiso al coordinador).
-**Cuidado:** al actualizar, el crédito de una silueta nueva sí entra en "fuentes" aunque su imagen
-no, y el mapa acreditaría una silueta que no se ve. Rehaz la composición, o que el usuario la
-agregue a mano y se sincronice.
+`opciones["siluetas"]`: al actualizar una composición existente se agregan las siluetas nuevas
+(las que ya están no se repiten). Si falta la imagen o el crédito de una silueta, `componer_mapa`
+lanza `ValueError` antes de tocar la composición.
 
 ## Paso 3 — Revisar la vista previa
 

@@ -8,3 +8,6 @@
 
 # proyectos de mapas del usuario (datos y resultados): no se suben al repositorio público
 mapas/
+
+# base de estilos que crea QGIS en la carpeta de trabajo al iniciarse sin perfil
+symbology-style.db

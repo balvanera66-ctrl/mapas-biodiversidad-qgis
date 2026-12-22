@@ -123,6 +123,11 @@ script.
   pasan al mapa final. Las que el usuario ponga en la raíz o en "05 Mapa" se adoptan.
 - **Opciones del mapa:** viven en `05_mapas/opciones_mapa.json`. Para cambiar el mapa edita ese
   archivo (no el diccionario de un script) y vuelve a componer.
+- **Proyectos de la v1:** la primera composición rehace "Mapa" entera y deja la anterior en
+  `05_mapas/estado/mapa_v1.qgz` (línea `revisar a mano` en la bitácora). Un script de la v1 que
+  retoca la composición después de `componer_mapa` (texto agregado, escala numérica...) hay que
+  reescribirlo como opciones o como elementos a mano antes de usarlo en la v2: si no, cada
+  corrida apila sus retoques.
 - **Antes de las aprobaciones 3, 4 y 5**, enseña el avance con `get_canvas_screenshot` o
   `render_map`.
 - Los módulos de `mapasbio` quedan cargados en la sesión de QGIS (`sys.modules`): si se actualizó
