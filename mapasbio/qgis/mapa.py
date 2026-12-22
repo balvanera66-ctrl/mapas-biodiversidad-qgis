@@ -67,7 +67,7 @@ from mapasbio.qgis.estado import (
     poner_elementos_manuales,
     sincronizar_cambios,
 )
-from mapasbio.qgis.vivo import grupo_de_fase, poner_en_grupo, proyecto_destino
+from mapasbio.qgis.vivo import GRUPOS, grupo_de_fase, poner_en_grupo, proyecto_destino
 from mapasbio.src import elegir_src
 
 FUENTE = "Arial" if sys.platform == "win32" else "DejaVu Sans"
@@ -214,13 +214,19 @@ def _grados(mapa: QgsLayoutItemMap, crs, qp) -> QgsRectangle:
 
 
 def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list) -> None:
-    leyenda.setAutoUpdateModel(True)  # la leyenda sigue al árbol de capas del proyecto
-    if ocultas:  # capas de fondo (p. ej. relieve) fuera de la leyenda; siguen en el mapa
-        leyenda.setAutoUpdateModel(False)
-        for capa in ocultas:
-            nodo = leyenda.model().rootGroup().findLayer(capa)  # puede estar dentro del grupo "05 Mapa"
-            if nodo is not None:
-                nodo.parent().removeChildNode(nodo)
+    """Leyenda con solo las capas del grupo "05 Mapa" (las de trabajo de otras fases no salen) y sin las
+    capas de fondo (p. ej. relieve), que siguen en el mapa. El modelo queda fijo: lo rehace este código
+    cuando cambia la lista de capas."""
+    leyenda.setAutoUpdateModel(True)  # toma el árbol del proyecto...
+    leyenda.setAutoUpdateModel(False)  # ...y lo congela
+    raiz = leyenda.model().rootGroup()
+    for nodo in list(raiz.children()):
+        if nodo.name() != GRUPOS["mapa"]:
+            raiz.removeChildNode(nodo)
+    for capa in ocultas:
+        nodo = raiz.findLayer(capa)  # dentro del grupo "05 Mapa"
+        if nodo is not None:
+            nodo.parent().removeChildNode(nodo)
 
 
 def _capas_de_mapas(layout, crs, puntos, extras, contexto) -> None:

@@ -25,6 +25,7 @@ from mapasbio import cambios
 from mapasbio.mapa_opciones import guardar_opciones, leer_opciones
 from mapasbio.mapa_textos import leer_capas
 from mapasbio.proyecto import registrar
+from mapasbio.qgis.vivo import en_grupo_de_trabajo
 
 ARCHIVO = "05_mapas/estado/foto.json"
 APLICADO = "05_mapas/estado/aplicado.json"  # opciones e ids de la última composición hecha
@@ -69,6 +70,8 @@ def foto(qp: QgsProject, proyecto: Path) -> dict:
     for capa in qp.mapLayers().values():
         if capa.providerType() in ("memory", "virtual") or not Path(capa.source().split("|")[0]).is_file():
             continue  # sin archivo (memoria, WMS...): no se puede nombrar ni reaplicar desde las opciones
+        if en_grupo_de_trabajo(qp, capa):
+            continue  # capas de trabajo de las fases 02-04: el mapa final no las adopta
         capas[_clave_capa(capa, proyecto)] = {
             "nombre": capa.name(),
             "visible": bool(qp.layerTreeRoot().findLayer(capa.id()) and
@@ -110,7 +113,10 @@ def _arbol_hash(grupo) -> str:
     raiz = doc.createElement("leyenda")
     doc.appendChild(raiz)
     grupo.writeXml(raiz, QgsReadWriteContext())
-    return _sha1(doc.toString())
+    # la ruta (barras) y el orden personalizado cambian al guardar y releer el proyecto sin que nadie edite
+    texto = re.sub(r"<custom-order.*?(?:/>|</custom-order>)", "",
+                   re.sub(r' source="[^"]*"', "", doc.toString()), flags=re.S)
+    return _sha1(texto)
 
 
 def guardar_foto(proyecto: Path, foto: dict) -> Path:

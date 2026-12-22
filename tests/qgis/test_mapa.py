@@ -553,3 +553,72 @@ def test_capas_sueltas_en_la_raiz_pasan_al_grupo_sin_perder_id(tmp_path):
     p, _ = _layout(res["qgz"])
     assert _arbol(p) == {"05 Mapa": ["Registros", "tierra"]}
     assert {c.name(): c.id() for c in p.mapLayers().values()} == ids
+
+
+def _raster_tif(ruta):
+    from osgeo import gdal, osr
+
+    ds = gdal.GetDriverByName("GTiff").Create(str(ruta), 10, 10, 1, gdal.GDT_Byte)
+    ds.SetGeoTransform((-89.5, 0.1, 0, 21.3, 0, -0.1))
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(4326)
+    ds.SetProjection(srs.ExportToWkt())
+    ds.GetRasterBand(1).Fill(1)
+    return ruta
+
+
+def test_capas_de_trabajo_no_pasan_al_mapa_final(tmp_path, monkeypatch):
+    import qgis.utils
+    from qgis.core import QgsLayerTreeModel
+    from mapasbio.qgis import vivo
+
+    raiz = _proyecto(tmp_path / "proy")
+    (raiz / "02_depuracion" / "marcado.csv").write_text(
+        "especie,lat,lon,motivos\nA,21.0,-89.0,en_mar\nA,20.9,-89.1,fuera_del_area\nA,20.8,-89.2,\n",
+        encoding="utf-8")
+    abierto = QgsProject()
+    abierto.setFileName(str(raiz / "05_mapas" / "mapa.qgz"))
+    monkeypatch.setattr(qgis.utils, "iface", object(), raising=False)
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: abierto))
+    marcados = vivo.cargar_marcados(abierto, raiz / "02_depuracion" / "marcado.csv")
+    opciones = {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}
+    mapa.componer_mapa(raiz, opciones, exportar=False)
+    layout = abierto.layoutManager().layoutByName("Mapa")
+
+    def conjuntos():
+        return ([c.name() for c in layout.itemById("mapa").layers()],
+                [c.name() for c in layout.itemById("mapa_ubicacion").layers()],
+                [n.name() for n in layout.itemById("leyenda").model().rootGroup().findLayers()])
+
+    antes = conjuntos()
+    otra = raiz / "03_capas" / "vector" / "extra.geojson"
+    otra.write_text((raiz / "03_capas" / "vector" / "tierra.geojson").read_text(encoding="utf-8"), encoding="utf-8")
+    vivo.cargar_en_grupo(abierto, "capas", [(otra, "CAPA_TRABAJO")])
+    vivo.cargar_en_grupo(abierto, "satelite", [(_raster_tif(raiz / "03_capas" / "sat.tif"), "SATELITE")])
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert res["manuales"] == []
+    assert conjuntos() == antes and "CAPA_TRABAJO" not in antes[0] + antes[2]
+    assert [c.name() for c in abierto.layerTreeRoot().children()] == \
+        ["02 Depuración", "03 Capas", "04 Satélite", "05 Mapa"]  # en el orden de las fases
+    assert "capas" not in leer_opciones_de(raiz) or "CAPA_TRABAJO" not in json.dumps(leer_opciones_de(raiz))
+    # en el panel, la capa marcada sigue mostrando sus categorías por motivo
+    modelo = QgsLayerTreeModel(abierto.layerTreeRoot())
+    assert len(modelo.layerLegendNodes(abierto.layerTreeRoot().findLayer(marcados.id()))) == 3
+
+
+def leer_opciones_de(raiz):
+    from mapasbio.mapa_opciones import leer_opciones
+    return leer_opciones(raiz)
+
+
+def test_capa_agregada_en_la_raiz_se_adopta(tmp_path):
+    from qgis.core import QgsVectorLayer
+
+    raiz = _proyecto(tmp_path / "proy")
+    p, _ = _componer(raiz)
+    otra = raiz / "03_capas" / "vector" / "extra.geojson"
+    otra.write_text((raiz / "03_capas" / "vector" / "tierra.geojson").read_text(encoding="utf-8"), encoding="utf-8")
+    p.addMapLayer(QgsVectorLayer(str(otra), "extra", "ogr"))  # a mano, en la raíz
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert any("extra.geojson" in m for m in res["manuales"])

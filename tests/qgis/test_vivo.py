@@ -9,7 +9,7 @@ pytestmark = pytest.mark.qgis
 pytest.importorskip("qgis.core")
 
 import qgis.utils  # noqa: E402
-from qgis.core import QgsApplication, QgsMapLayerLegendUtils, QgsProject  # noqa: E402
+from qgis.core import QgsApplication, QgsProject  # noqa: E402
 
 from mapasbio.qgis import correr, vivo  # noqa: E402
 
@@ -124,7 +124,5 @@ def test_marcados_por_motivo(tmp_path):
     assert sorted(c.label() for c in capa.renderer().categories()) == ["conservado", "en_mar", "fuera_del_area"]
     assert capa.featureCount() == 4
     assert qp.layerTreeRoot().findGroup("02 Depuración").findLayer(capa.id()) is not None
-    nodo = qp.layerTreeRoot().findLayer(capa.id())  # capa de trabajo: nada de ella sale en la leyenda
-    assert QgsMapLayerLegendUtils.legendNodeOrder(nodo) == [] and nodo.customProperty("legend/title-style") == "hidden"
     vivo.cargar_marcados(qp, csv)  # otra vez: se reemplaza
     assert len(qp.mapLayersByName("Registros marcados")) == 1

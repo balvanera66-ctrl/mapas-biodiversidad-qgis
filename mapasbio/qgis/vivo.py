@@ -91,7 +91,22 @@ def grupo_de_fase(qp, fase: str):
     if fase not in GRUPOS:
         raise ValueError(f"Fase desconocida: {fase} (usa {', '.join(GRUPOS)})")
     raiz = qp.layerTreeRoot()
-    return raiz.findGroup(GRUPOS[fase]) or raiz.addGroup(GRUPOS[fase])
+    grupo = raiz.findGroup(GRUPOS[fase])
+    if grupo is None:  # en el orden de las fases (02, 03, 04, 05), cree el que cree primero
+        posicion = sum(1 for f in list(GRUPOS)[:list(GRUPOS).index(fase)] if raiz.findGroup(GRUPOS[f]))
+        grupo = raiz.insertGroup(posicion, GRUPOS[fase])
+    return grupo
+
+
+def en_grupo_de_trabajo(qp, capa) -> bool:
+    """True si la capa está en un grupo de trabajo (02, 03, 04): no entra en el mapa final por sí sola."""
+    nodo = qp.layerTreeRoot().findLayer(capa.id())
+    padre = nodo.parent() if nodo is not None else None
+    while padre is not None and padre.parent() is not None:  # sube hasta justo debajo de la raíz
+        if padre.name() in [GRUPOS[f] for f in GRUPOS if f != "mapa"]:
+            return True
+        padre = padre.parent()
+    return False
 
 
 def _clave_fuente(capa) -> str:
@@ -140,8 +155,7 @@ def cargar_marcados(qp, marcado_csv: Path):
     """Capa de trabajo "Registros marcados" (en memoria: no entra en la foto de cambios) en el grupo de
     depuración, categorizada por ``motivos`` (vacío = "conservado"). Se reemplaza si ya existía."""
     from qgis.core import (
-        QgsCategorizedSymbolRenderer, QgsFeature, QgsLegendRenderer, QgsLegendStyle, QgsMapLayerLegendUtils,
-        QgsMarkerSymbol, QgsRendererCategory, QgsVectorLayer,
+        QgsCategorizedSymbolRenderer, QgsFeature, QgsMarkerSymbol, QgsRendererCategory, QgsVectorLayer,
     )
 
     from mapasbio.mapa_textos import PALETA
@@ -166,8 +180,5 @@ def cargar_marcados(qp, marcado_csv: Path):
         categorias.append(QgsRendererCategory(valor, simbolo, valor))
     capa.setRenderer(QgsCategorizedSymbolRenderer(campo, categorias))
     qp.addMapLayer(capa, False)
-    nodo = grupo_de_fase(qp, "depuracion").insertLayer(0, capa)
-    # capa de trabajo: no sale en la leyenda del mapa (sin título y sin símbolos)
-    QgsLegendRenderer.setNodeLegendStyle(nodo, QgsLegendStyle.Hidden)
-    QgsMapLayerLegendUtils.setLegendNodeOrder(nodo, [])
+    grupo_de_fase(qp, "depuracion").insertLayer(0, capa)
     return capa
