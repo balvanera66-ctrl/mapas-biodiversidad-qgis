@@ -60,6 +60,7 @@ try:
         # "tamano_punto": 1.6,  # mm (2.4 por omisión); más chico con muchos registros
         # "mostrar_n": True,    # "(n = 1 282)" en la leyenda
         # "cursiva": True,      # nombres en cursivas (por omisión si campo_categoria es "especie")
+        # "hemisferios": "en",  # coordenadas N/S/E/W (por omisión); "es" para N/S/E/O
         # "contexto": "03_capas/vector/pais.gpkg",          # capa del mapa de ubicación
         # "siluetas": [{"imagen": "05_mapas/siluetas/rhinella.png", "credito": "Rhinella marina: <autor>, PhyloPic, CC BY 3.0"}],
     }

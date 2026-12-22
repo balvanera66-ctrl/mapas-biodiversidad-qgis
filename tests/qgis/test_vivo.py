@@ -126,3 +126,46 @@ def test_marcados_por_motivo(tmp_path):
     assert qp.layerTreeRoot().findGroup("02 Depuración").findLayer(capa.id()) is not None
     vivo.cargar_marcados(qp, csv)  # otra vez: se reemplaza
     assert len(qp.mapLayersByName("Registros marcados")) == 1
+
+
+class _Lienzo:
+    def __init__(self):
+        self.extensiones = []
+
+    def mapSettings(self):
+        class _Ajustes:
+            def layerExtentToOutputExtent(self, capa, extension):
+                return extension
+        return _Ajustes()
+
+    def setExtent(self, extension):
+        self.extensiones.append(extension)
+
+    def refresh(self):
+        pass
+
+
+def test_proyecto_destino_al_leer_en_vivo_acerca_a_los_registros(monkeypatch, tmp_path):
+    from qgis.core import QgsVectorLayer
+
+    puntos = tmp_path / "puntos.geojson"
+    puntos.write_text('{"type":"FeatureCollection","features":['
+                      '{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[-89,21]}},'
+                      '{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[-88,20]}}]}',
+                      encoding="utf-8")
+    guardado = QgsProject()
+    guardado.addMapLayer(QgsVectorLayer(str(puntos), "Registros", "ogr"))
+    assert guardado.write(str(tmp_path / "mapa.qgz"))
+
+    lienzo, abierto = _Lienzo(), QgsProject()
+    monkeypatch.setattr(qgis.utils, "iface", type("Iface", (), {"mapCanvas": lambda self: lienzo})(),
+                        raising=False)
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: abierto))
+    vivo.proyecto_destino(tmp_path / "mapa.qgz")
+    assert len(lienzo.extensiones) == 1
+    e = lienzo.extensiones[0]
+    assert (e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()) == (-89, 20, -88, 21)
+    vivo.proyecto_destino(tmp_path / "mapa.qgz")  # ya abierto: no se le mueve la vista al usuario
+    assert len(lienzo.extensiones) == 1
+    abierto.clear()  # sin esto, al recolectar los proyectos al final de la suite QGIS truena
+    guardado.clear()

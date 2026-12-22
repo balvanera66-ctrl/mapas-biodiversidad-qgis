@@ -158,7 +158,22 @@ def _flecha_norte() -> str | None:
     return None
 
 
-def _cuadricula(mapa: QgsLayoutItemMap, extension_grados: QgsRectangle) -> None:
+def _anotaciones(grid: QgsLayoutItemMapGrid, paso: float, hemisferios: str) -> None:
+    """Grados (enteros, o grados y minutos si el intervalo es menor que 1°) con sufijo de hemisferio. Los
+    formatos de QGIS traducen el sufijo según su idioma ("O" en español, "W" sin ventana): por eso expresión."""
+    oeste = "O" if hemisferios == "es" else "W"
+    valor = ("to_string(round(abs(@grid_number))) || '°'" if paso >= 1
+             else "to_dm(abs(@grid_number), @grid_axis, 0)")
+    grid.setAnnotationFormat(QgsLayoutItemMapGrid.CustomFormat)
+    # sin sufijo en 0° ni en el meridiano 180 (ambiguos), como QGIS
+    grid.setAnnotationExpression(
+        f"with_variable('g', {valor}, @g || CASE "
+        "WHEN regexp_match(@g, '^0°(0+′)?$') OR (@grid_axis = 'x' AND regexp_match(@g, '^180°(0+′)?$')) THEN '' "
+        f"WHEN @grid_axis = 'x' THEN if(@grid_number < 0, '{oeste}', 'E') "
+        "ELSE if(@grid_number < 0, 'S', 'N') END)")
+
+
+def _cuadricula(mapa: QgsLayoutItemMap, extension_grados: QgsRectangle, hemisferios: str = "en") -> None:
     grid = QgsLayoutItemMapGrid("cuadricula", mapa)
     grid.setCrs(QgsCoordinateReferenceSystem("EPSG:4326"))
     paso = intervalo_grados(max(extension_grados.width(), extension_grados.height()))
@@ -170,10 +185,7 @@ def _cuadricula(mapa: QgsLayoutItemMap, extension_grados: QgsRectangle) -> None:
         linea.setColor(QColor(150, 150, 150, 160))
         linea.setWidth(0.1)
     grid.setAnnotationEnabled(True)
-    # grados enteros: "92°W"; intervalos menores: grados y minutos
-    grid.setAnnotationFormat(QgsLayoutItemMapGrid.DecimalWithSuffix if paso >= 1
-                             else QgsLayoutItemMapGrid.DegreeMinute)
-    grid.setAnnotationPrecision(0)
+    _anotaciones(grid, paso, hemisferios)
     # latitud a la izquierda, longitud arriba y abajo; la derecha choca con la columna lateral
     G = QgsLayoutItemMapGrid
     for lado, mostrar in ((G.Left, G.LatitudeOnly), (G.Top, G.LongitudeOnly),
@@ -368,6 +380,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                          f"{ARCHIVO_OPCIONES} o con elementos puestos a mano en QGIS antes de volver a correrlo.")
     habia_qgz = qgz.exists()
     qp = proyecto_destino(qgz)
+    editadas = leer_opciones(proyecto)  # antes de sincronizar: lo que anote la sincronización no se repite
     manuales = sincronizar_cambios(proyecto, qp) if habia_qgz else []  # antes de reescribir nada
     _sin_pendientes(proyecto)
 
@@ -413,6 +426,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         raise ValueError(f"La composición 'Mapa' ya existe en hoja {_tamano_de(layout)} y las opciones piden "
                          f"{tamano}: cambiar la hoja obliga a rehacerla. Borra la composición en QGIS "
                          f"(o deja 'tamano' en {_tamano_de(layout)}).")
+    hemisferios = opciones.get("hemisferios", "en")
+    if hemisferios not in ("en", "es"):
+        raise ValueError(f"Opción 'hemisferios' no válida: {hemisferios} (usa 'en' para N/S/E/W o 'es' para N/S/E/O).")
     dpi = int(opciones.get("dpi", 300))
     titulo = opciones["titulo"]
 
@@ -578,7 +594,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             mapa = layout.itemById("mapa")
             mapa.zoomToExtent(extension)
             _zoom_ubicacion(layout, qp, crs, contexto, extension)
-            _cuadricula(mapa, _grados(mapa, crs, qp))
+            _cuadricula(mapa, _grados(mapa, crs, qp), hemisferios)
             escala = layout.itemById("escala")
             escala.applyDefaultSize(QgsUnitTypes.DistanceKilometers)  # según la extensión ya puesta
             escala.update()
@@ -614,7 +630,14 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                         avisar("cuadricula" in hechas_a_mano, "intervalo de la cuadrícula recalculado por cambio de extensión")
                         grid.setIntervalX(paso)
                         grid.setIntervalY(paso)
+                        if grid.annotationFormat() == QgsLayoutItemMapGrid.CustomFormat:
+                            _anotaciones(grid, paso, hemisferios)  # el paso puede cruzar 1°
                         reescritos.add("cuadricula")
+                mapa.updateBoundingRect()
+            if cambio("hemisferios") and isinstance(mapa, QgsLayoutItemMap):
+                for grid in mapa.grids().asList():
+                    if grid.name() == "cuadricula":
+                        _anotaciones(grid, grid.intervalX(), hemisferios)
                 mapa.updateBoundingRect()
             if (ext_cambia or capas_cambian) and layout.itemById("mapa_ubicacion") is not None:
                 avisar("ubicacion" in hechas_a_mano, "mapa de ubicación rehecho por cambio de extensión o de capas")
@@ -647,8 +670,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                  + "".join(f"; reescribe {s} antes de volver a correrlo" for s in retocan))
         registrar(proyecto, linea)
         manuales.append(linea)
-    if aplicado is not None and _opciones_cambiadas(aplicado["opciones"], opc_json):
-        registrar(proyecto, f"opciones del mapa cambiadas: {_opciones_cambiadas(aplicado['opciones'], opc_json)}")
+    if aplicado is not None and _opciones_cambiadas(aplicado["opciones"], editadas):
+        registrar(proyecto, f"opciones del mapa cambiadas: {_opciones_cambiadas(aplicado['opciones'], editadas)}")
     final = foto(qp, proyecto)
     guardar_foto(proyecto, final)  # lo que sigue se compara contra este estado
     hechas = {**{k: final.get(k) for k in HUELLAS}, "registros": _estilo_hash(puntos)}

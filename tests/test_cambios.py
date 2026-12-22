@@ -170,3 +170,24 @@ def test_capa_nueva_ya_listada_no_se_duplica():
     opciones = {"capas": ["03_capas/vector/tierra.geojson", {"ruta": "03_capas/vector/rios.geojson"}]}
     nuevas, pendientes = cambios.aplicar_diferencias(opciones, cambios.diferencias(a, b))
     assert nuevas == opciones and pendientes == []
+
+
+def test_linea_bitacora_de_elemento_sin_nombre_dice_tipo_y_posicion():
+    base = {"id": "", "pos": [12.0, 140.0, 20.0, 10.0]}
+    for extra, nombre in (({"tipo": "QgsLayoutItemShape", "forma": "rectángulo"}, "rectángulo"),
+                          ({"tipo": "QgsLayoutItemShape"}, "forma"),  # foto vieja, sin "forma"
+                          ({"tipo": "QgsLayoutItemPolyline"}, "flecha"),
+                          ({"tipo": "QgsLayoutItemLabel"}, "etiqueta"),
+                          ({"tipo": "QgsLayoutItemRaro"}, "elemento")):
+        a, b = _foto(), _foto()
+        b["elementos"]["{2c09}"] = {**base, **extra}
+        assert cambios.linea_bitacora(cambios.diferencias(a, b)[0]) == \
+            f"(MANUAL) elemento nuevo: {nombre} en x=12.0, y=140.0"
+        assert cambios.linea_bitacora(cambios.diferencias(b, a)[0]) == \
+            f"(MANUAL) elemento quitado: {nombre} en x=12.0, y=140.0"
+
+
+def test_linea_bitacora_de_elemento_con_nombre():
+    a, b = _foto(), _foto()
+    del b["elementos"]["u3"]
+    assert cambios.linea_bitacora(cambios.diferencias(a, b)[0]) == "(MANUAL) elemento quitado: escala"

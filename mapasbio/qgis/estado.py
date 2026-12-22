@@ -14,6 +14,7 @@ from qgis.core import (
     QgsLayoutItemLegend,
     QgsLayoutItemMap,
     QgsLayoutItemPage,
+    QgsLayoutItemShape,
     QgsMapLayer,
     QgsPrintLayout,
     QgsProject,
@@ -32,6 +33,8 @@ ARCHIVO = "05_mapas/estado/foto.json"
 APLICADO = "05_mapas/estado/aplicado.json"  # opciones e ids de la última composición hecha
 MANUALES = "05_mapas/elementos_manuales"
 ESTILOS = "05_mapas/estilos"
+_FORMAS = {QgsLayoutItemShape.Ellipse: "elipse", QgsLayoutItemShape.Rectangle: "rectángulo",
+           QgsLayoutItemShape.Triangle: "triángulo"}
 
 
 def _sha1(texto: str) -> str:
@@ -92,6 +95,8 @@ def foto(qp: QgsProject, proyecto: Path) -> dict:
                                   "pos": [pos.x(), pos.y(), tam.width(), tam.height()]}
         if isinstance(item, QgsLayoutItemLabel):
             elementos[item.uuid()]["texto"] = item.text()
+        if isinstance(item, QgsLayoutItemShape):
+            elementos[item.uuid()]["forma"] = _FORMAS.get(item.shapeType(), "forma")
     huellas = dict.fromkeys(cambios.HUELLAS)  # lo que las opciones no describen
     for item in (layout.items() if layout else []):
         if isinstance(item, QgsLayoutItemMap) and item.id() in ("mapa", "mapa_ubicacion"):

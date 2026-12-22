@@ -118,6 +118,22 @@ def aplicar_diferencias(opciones: dict, difs: list[dict]) -> tuple[dict, list[di
     return nuevas, pendientes
 
 
+_TIPOS = {"Shape": "forma", "Label": "etiqueta", "Picture": "imagen", "Polyline": "flecha", "Polygon": "polígono",
+          "Map": "mapa", "Legend": "leyenda", "ScaleBar": "escala", "Group": "grupo"}
+
+
+def _elemento(dif: dict) -> str:
+    """El id del elemento o, si no tiene, su tipo y posición."""
+    if dif["id"]:
+        return dif["id"]
+    e = dif["ahora"] or dif["antes"]
+    clase = e.get("tipo", "")
+    # las tablas quedan en la composición como marcos (QgsLayoutFrame)
+    nombre = e.get("forma") or ("tabla" if clase == "QgsLayoutFrame"
+                                else _TIPOS.get(clase.removeprefix("QgsLayoutItem"), "elemento"))
+    return f"{nombre} en x={e['pos'][0]:.1f}, y={e['pos'][1]:.1f}"
+
+
 def linea_bitacora(dif: dict) -> str:
     """Línea de bitácora de un cambio hecho a mano en QGIS."""
     nombre = dif.get("id") or dif["clave"]
@@ -127,9 +143,9 @@ def linea_bitacora(dif: dict) -> str:
     elif tipo == "texto":
         texto = f"texto de {nombre} cambiado a «{ahora}»"
     elif tipo == "elemento_nuevo":
-        texto = f"elemento nuevo {nombre}"
+        texto = f"elemento nuevo: {_elemento(dif)}"
     elif tipo == "elemento_quitado":
-        texto = f"elemento {nombre} quitado"
+        texto = f"elemento quitado: {_elemento(dif)}"
     elif tipo == "extension":
         texto = "extensión del mapa cambiada"
     elif tipo == "leyenda":

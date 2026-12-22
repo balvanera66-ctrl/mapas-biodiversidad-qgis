@@ -88,9 +88,23 @@ def proyecto_destino(qgz: Path):
         raise ValueError("El proyecto abierto en QGIS tiene cambios sin guardar; guárdalo o ciérralo")
     if qgz.exists():
         _leer(proyecto, qgz)
+        _ver_registros(proyecto)
     else:
         _guardar(proyecto, qgz)
     return proyecto
+
+
+def _ver_registros(proyecto) -> None:
+    """Acerca el lienzo a "Registros": un .qgz guardado sin ventana no trae vista y se vería en blanco."""
+    from qgis.utils import iface
+
+    lienzo = iface.mapCanvas()
+    capas = proyecto.mapLayersByName("Registros")
+    if capas:
+        lienzo.setExtent(lienzo.mapSettings().layerExtentToOutputExtent(capas[0], capas[0].extent()))
+    else:
+        lienzo.zoomToFullExtent()
+    lienzo.refresh()
 
 
 GRUPOS = {"depuracion": "02 Depuración", "capas": "03 Capas", "satelite": "04 Satélite", "mapa": "05 Mapa"}

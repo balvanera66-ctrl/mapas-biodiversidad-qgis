@@ -127,7 +127,7 @@ def test_cuadricula_cabe_en_la_exportacion():
     mapa._cuadricula(m, QgsRectangle(-92, 18, -87, 22))
     assert m.boundingRect().width() > m.rect().width()
     g = m.grids().asList()[0]
-    assert g.annotationFormat() == g.DecimalWithSuffix and g.annotationPrecision() == 0  # "92°W"
+    assert g.annotationFormat() == g.CustomFormat and _anotacion(g, -92, "x") == "92°W"
 
 
 def test_capas_con_nombre_fuera_de_leyenda_y_fuentes_usadas(tmp_path):
@@ -644,3 +644,77 @@ def test_copia_de_trabajo_de_una_capa_del_mapa_sobrevive_al_cambio_de_capas(tmp_
     assert trabajo[0].renderer().symbol().color().name() == "#ff0000"
     en_mapa = [n.layer() for n in raiz_arbol.findGroup("05 Mapa").findLayers()]
     assert [c.name() for c in en_mapa] == ["Registros", "Tierra firme"] and en_mapa[1].id() != trabajo[0].id()
+
+
+ANCHA = [0.0, 1800000.0, 900000.0, 2800000.0]  # metros UTM, varios grados: intervalo entero
+
+
+def _rejilla(layout):
+    return [g for g in layout.itemById("mapa").grids().asList() if g.name() == "cuadricula"][0]
+
+
+def _anotacion(grid, valor, eje):
+    from qgis.core import QgsExpression, QgsExpressionContext, QgsExpressionContextScope
+
+    ambito = QgsExpressionContextScope()
+    ambito.setVariable("grid_number", valor)
+    ambito.setVariable("grid_axis", eje)
+    contexto = QgsExpressionContext()
+    contexto.appendScope(ambito)
+    expresion = QgsExpression(grid.annotationExpression())
+    texto = expresion.evaluate(contexto)
+    assert not expresion.hasEvalError(), expresion.evalErrorString()
+    return texto
+
+
+def test_sufijos_de_la_cuadricula_no_dependen_del_idioma(tmp_path):
+    from qgis.core import QgsLayoutItemMapGrid
+
+    raiz = _proyecto(tmp_path / "proy")
+    _, layout = _componer(raiz, extension=ANCHA)
+    grid = _rejilla(layout)
+    assert grid.annotationFormat() == QgsLayoutItemMapGrid.CustomFormat
+    assert [_anotacion(grid, v, e) for v, e in ((-92, "x"), (92, "x"), (21, "y"), (-21, "y"), (0, "y"), (-180, "x"))] \
+        == ["92°W", "92°E", "21°N", "21°S", "0°", "180°"]
+
+
+def test_cuadricula_con_minutos(tmp_path):
+    _, layout = _componer(_proyecto(tmp_path / "proy"), hemisferios="es")
+    grid = _rejilla(layout)
+    assert grid.intervalX() < 1
+    assert [_anotacion(grid, v, e) for v, e in ((-89.5, "x"), (20.25, "y"), (0, "y"))] \
+        == ["89°30′O", "20°15′N", "0°0′"]
+
+
+def test_cambiar_hemisferios_se_aplica_y_sin_cambio_no_se_toca(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p, layout = _componer(raiz, extension=ANCHA)
+    _rejilla(layout).setAnnotationExpression("'a mano'")
+    assert p.write(str(qgz))
+    _editar_opciones(raiz, tamano_punto=4.0)
+    p, layout = _layout(mapa.componer_mapa(raiz, exportar=False)["qgz"])
+    assert _rejilla(layout).annotationExpression() == "'a mano'"
+    _editar_opciones(raiz, hemisferios="es")
+    p, layout = _layout(mapa.componer_mapa(raiz, exportar=False)["qgz"])
+    assert _anotacion(_rejilla(layout), -92, "x") == "92°O"
+
+
+def test_hemisferios_no_valido_rechaza(tmp_path):
+    with pytest.raises(ValueError, match="hemisferios"):
+        _componer(_proyecto(tmp_path / "proy"), hemisferios="fr")
+
+
+def test_lo_que_anota_la_sincronizacion_no_se_repite(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p, layout = _componer(raiz)
+    from qgis.core import QgsLayoutPoint, QgsUnitTypes
+
+    layout.itemById("leyenda").attemptMove(QgsLayoutPoint(30, 40, QgsUnitTypes.LayoutMillimeters))
+    assert p.write(str(qgz))
+    _editar_opciones(raiz, tamano_punto=4.0)
+    mapa.componer_mapa(raiz, exportar=False)
+    bitacora = (raiz / "bitacora.md").read_text(encoding="utf-8")
+    linea = [x for x in bitacora.splitlines() if "opciones del mapa cambiadas" in x][0]
+    assert "tamano_punto" in linea and "posiciones" not in linea
