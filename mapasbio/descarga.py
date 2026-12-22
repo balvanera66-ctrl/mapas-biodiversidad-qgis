@@ -18,8 +18,9 @@ _OCULTA = "coord_oculta"
 # GBIF agrega sus columnas Darwin Core tal cual: basisOfRecord (fósiles y ejemplares vivos se marcan
 # base_no_silvestre), datasetKey y license (para el derived dataset con DOI, ver conteo_derived_dataset),
 # distanceFromCentroidInMeters (cerca_de_centroide, ver mapasbio.sospechosas) e informationWithheld
-# (coordenada_oculta).
-EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license", "distanceFromCentroidInMeters", "informationWithheld"]
+# (coordenada_oculta). `titular` es rightsHolder o, si falta, recordedBy (ver mapasbio.licencias).
+EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license", "distanceFromCentroidInMeters", "informationWithheld",
+               "titular"]
 URL_GBIF = "https://api.gbif.org/v1/occurrence/search"
 URL_INAT = "https://api.inaturalist.org/v1/observations"
 _TOPE_GBIF = 100000  # la API de búsqueda de GBIF no pagina más allá de offset+limit = 100000
@@ -87,7 +88,8 @@ def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get
                           "institucion": r.get("institutionCode"),
                           "incertidumbre_m": r.get("coordinateUncertaintyInMeters"),
                           _OCULTA: coordenada_oculta(r.get("informationWithheld")),
-                          **{k: r.get(k) for k in EXTRAS_GBIF}})
+                          **{k: r.get(k) for k in EXTRAS_GBIF},
+                          "titular": r.get("rightsHolder") or r.get("recordedBy")})
         offset += limite
         if datos.get("endOfRecords", True) or not datos.get("results"):
             break
@@ -123,11 +125,14 @@ def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=reque
                           "lat": coords[1], "lon": coords[0], "fecha": r.get("observed_on"),
                           "fuente": "iNaturalist", "institucion": "iNaturalist",
                           "incertidumbre_m": r.get("positional_accuracy") if precision is None else precision,
-                          _OCULTA: oculta})
+                          _OCULTA: oculta,
+                          # license_code nulo = todos los derechos reservados: queda vacío
+                          "license": r.get("license_code"),
+                          "titular": (r.get("user") or {}).get("name") or (r.get("user") or {}).get("login")})
         if len(res) < por_pagina:
             break
         ultimo = res[-1]["id"]
-    df = _tabla(filas)
+    df = _tabla(filas, ("license", "titular"))
     df[["lat", "lon"]] = df[["lat", "lon"]].apply(pd.to_numeric, errors="coerce")
     return df
 

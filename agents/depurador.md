@@ -227,6 +227,16 @@ el informe y pregunta si el usuario quiere otro). `decimales_duplicado=3` junta 
 de nuevo. Escribe los valores en el script aunque sean los de omisión: el paso 3 los copia a
 `exclusiones.json` para el párrafo de métodos.
 
+### Licencia y titular (`license`, `titular`)
+
+Las descargas traen `license` (la licencia de cada registro) y `titular` (GBIF: `rightsHolder` o
+`recordedBy`; iNaturalist: nombre o usuario del observador). En iNaturalist, `license` vacía significa
+todos los derechos reservados. No marcan ni excluyen nada. Los crudos de antes no las traen: cuando se
+necesiten (p. ej. para un mapa web), `mapasbio.licencias.completar_licencias(RUTA)` consulta solo lo que
+falte de GBIF e iNaturalist y escribe `02_depuracion/licencias.csv` sin tocar `limpio.csv` ni
+`00_originales/`; `leer_licencias(RUTA, limpio)` las junta por `id_registro` y `fuente`. Los registros de
+otras fuentes quedan sin licencia conocida.
+
 ### `en_mar` (requiere QGIS)
 
 Necesita una capa de polígonos de tierra, p. ej. Natural Earth *land* 1:10m; si aún no existe,

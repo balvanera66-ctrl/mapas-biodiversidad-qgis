@@ -33,6 +33,8 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - URL: https://www.inaturalist.org/ · NaturaLista (México, CONABIO): https://www.naturalista.mx/
 - Licencia: **por observación** y por foto (CC0, CC BY, CC BY-NC y otras; algunas con todos los
   derechos reservados). El plugin solo descarga observaciones de **grado de investigación**.
+- En la API, `license_code` nulo (la columna `license` queda vacía) significa **todos los derechos
+  reservados**, no falta de dato.
 - Cómo citar: `iNaturalist (<año>). Observaciones de <taxón> descargadas el <fecha> de
   https://www.inaturalist.org`. Las observaciones de grado de investigación también están en GBIF
   como el conjunto "iNaturalist Research-grade Observations"; si usas ambas fuentes, habrá

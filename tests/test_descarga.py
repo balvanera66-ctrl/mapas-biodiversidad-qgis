@@ -38,7 +38,7 @@ def test_gbif_paginacion():
     assert len(df) == 3
     assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license",
                                            "distanceFromCentroidInMeters",
-                                           "informationWithheld"]
+                                           "informationWithheld", "titular"]
     assert df.loc[0, "fuente"] == "GBIF"
     assert llamadas[0]["decimalLongitude"] == "-100.0,-90.0"
     assert llamadas[0]["decimalLatitude"] == "15.0,25.0"
@@ -88,7 +88,7 @@ def test_inat_normaliza_columnas():
         return Resp({"results": [r1, r2]})
 
     df = descargar_inaturalist("Rhinella marina", BBOX, obtener=obtener, por_pagina=3)
-    assert list(df.columns) == COLUMNAS + ["coord_oculta"]
+    assert list(df.columns) == COLUMNAS + ["coord_oculta", "license", "titular"]
     assert df.loc[0, "lat"] == 19.4 and df.loc[0, "lon"] == -99.1
     assert pd.isna(df.loc[1, "lat"])
     assert (df["fuente"] == "iNaturalist").all()
@@ -283,7 +283,7 @@ def test_gbif_conserva_base_dataset_y_licencia():
     df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": [r], "endOfRecords": True}))
     assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license",
                                            "distanceFromCentroidInMeters",
-                                           "informationWithheld"]
+                                           "informationWithheld", "titular"]
     assert df.loc[0, "distanceFromCentroidInMeters"] == 500
     assert df.loc[0, "basisOfRecord"] == "FOSSIL_SPECIMEN" and df.loc[0, "datasetKey"] == "k1"
     assert df.loc[0, "license"].endswith("by/4.0/legalcode")
@@ -370,3 +370,18 @@ def test_gbif_marca_ocultas_por_information_withheld(aviso, oculta):
         r["informationWithheld"] = aviso
     df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": [r], "endOfRecords": True}))
     assert df["coord_oculta"].tolist() == [oculta] and df.loc[0, "informationWithheld"] == aviso
+
+
+def test_gbif_titular_es_rights_holder_o_recorded_by():
+    res = [{**gbif_reg(1), "rightsHolder": "Museo", "recordedBy": "Ana"}, {**gbif_reg(2), "recordedBy": "Beto"},
+           gbif_reg(3)]
+    df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": res, "endOfRecords": True}))
+    assert df["titular"].fillna("").tolist() == ["Museo", "Beto", ""]
+
+
+def test_inat_licencia_y_titular():
+    res = [{"id": 1, "license_code": "cc-by-nc", "user": {"name": "Ana Pérez", "login": "ana"}},
+           {"id": 2, "license_code": None, "user": {"name": "", "login": "beto"}}, {"id": 3}]
+    df = descargar_inaturalist("X y", BBOX, obtener=lambda *a, **k: Resp({"results": res}))
+    assert df["license"].fillna("").tolist() == ["cc-by-nc", "", ""]
+    assert df["titular"].fillna("").tolist() == ["Ana Pérez", "beto", ""]
