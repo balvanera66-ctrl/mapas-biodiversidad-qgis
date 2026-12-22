@@ -474,13 +474,13 @@ def _sin_pendientes(proyecto: Path) -> None:
                          "(correcciones.aprobar / correcciones.rechazar) antes de rehacer el mapa.")
 
 
-def _puntos_temporales(proyecto: Path, puntos, crs_id: str, con_pendientes: bool = False) -> QgsVectorLayer:
-    """Capa en memoria de los puntos (normalmente limpio.csv) con las correcciones aprobadas (y las
-    pendientes, si se piden), en crs_id."""
+def _puntos_temporales(proyecto: Path, puntos, crs_id: str, con_pendientes: bool = False) -> tuple:
+    """(capa en memoria, n fuera): los puntos (normalmente limpio.csv) con las correcciones aprobadas (y las
+    pendientes, si se piden), en crs_id, sin las n filas sin coordenadas válidas (no cuentan en la leyenda)."""
     from mapasbio import correcciones
 
-    csv = correcciones.puntos_corregidos(proyecto, _ruta(proyecto, puntos))
-    return cargar_puntos(correcciones.con_pendientes(proyecto) if con_pendientes else csv, crs_id)
+    csv, fuera = correcciones.puntos_corregidos(proyecto, _ruta(proyecto, puntos))
+    return cargar_puntos(correcciones.con_pendientes(proyecto) if con_pendientes else csv, crs_id), fuera
 
 
 def _escribir_registros(qp: QgsProject, proyecto: Path, temporal: QgsVectorLayer) -> Path:
@@ -534,7 +534,7 @@ def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
     if n is None:
         raise ValueError(f"Los puntos de {puntos} no tienen 'id_registro': no se puede rehacer la capa sin "
                          "perder lo editado a mano.")
-    _escribir_registros(qp, proyecto, _puntos_temporales(proyecto, puntos, capas[0].crs().authid(), True))
+    _escribir_registros(qp, proyecto, _puntos_temporales(proyecto, puntos, capas[0].crs().authid(), True)[0])
     _recargar(capas[0])  # lo que tenía el buffer de edición ya quedó pendiente y escrito
     if actual is not None:
         actual["puntos_hash"] = _puntos_hash(qp)
@@ -565,6 +565,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                          f"{ARCHIVO_OPCIONES} o con elementos puestos a mano en QGIS antes de volver a correrlo.")
     habia_foto = (proyecto / ARCHIVO_FOTO).exists()  # antes de sincronizar, que la crea
     leer_foto(proyecto), leer_aplicado(proyecto)  # dañados: ValueError antes de abrir, sincronizar o escribir nada
+    if exportar:
+        _sin_bloqueo(png, pdf)  # antes de escribir estado: no quedaría un qgz nuevo con PNG/PDF viejos
     habia_qgz = qgz.exists()
     qp = proyecto_destino(qgz)
     if habia_qgz:  # sin mapa.qgz no hay a qué volver si falla: nada se pierde
@@ -633,6 +635,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     crs = QgsCoordinateReferenceSystem(crs_id)
     if not crs.isValid():
         raise ValueError(f"SRC no válido en proyecto.yaml: {crs_id}")
+    if layout is not None and not v1:
+        _mismo_src(layout, qp, crs, opciones)
 
     qp.setCrs(crs, True)  # True: fija el elipsoide del SRC; sin él la barra de escala falla en SRC geográficos
     md = qp.metadata()
@@ -717,7 +721,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     else:
         extras, contexto, ocultas = previas["extras"], previas["contexto"], []
 
-    temporal = _puntos_temporales(proyecto, opciones["puntos"], crs_id)
+    temporal, sin_coordenadas = _puntos_temporales(proyecto, opciones["puntos"], crs_id)
     if temporal.featureCount() == 0:
         raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
     campo = opciones.get("campo_categoria", "especie")
@@ -906,6 +910,11 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                  + "".join(f"; reescribe {s} antes de volver a correrlo" for s in retocan))
         registrar(proyecto, linea)
         manuales.append(linea)
+    if sin_coordenadas:
+        registrar(proyecto, f"{sin_coordenadas} {'registro' if sin_coordenadas == 1 else 'registros'} de "
+                            f"{opciones['puntos']} sin coordenadas válidas (lat/lon vacías, no numéricas o fuera de "
+                            f"rango) {'queda' if sin_coordenadas == 1 else 'quedan'} fuera del mapa y de los n de "
+                            "la leyenda; siguen en el CSV")
     if aplicado is not None and _opciones_cambiadas(aplicado["opciones"], editadas):
         registrar(proyecto, f"opciones del mapa cambiadas: {_opciones_cambiadas(aplicado['opciones'], editadas)}")
     final = foto(qp, proyecto)
@@ -919,19 +928,59 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                 "contexto": [c.id() for c in contexto]}})
     if not exportar:
         return {"qgz": qgz, "faltantes": faltantes, "manuales": manuales}
-    exportador = QgsLayoutExporter(layout)
-    ajustes_png = QgsLayoutExporter.ImageExportSettings()
-    ajustes_png.dpi = dpi
-    if exportador.exportToImage(str(png), ajustes_png) != QgsLayoutExporter.Success:
-        raise RuntimeError(f"No se pudo exportar el PNG: {exportador.errorFile() or png}")
-    ajustes_pdf = QgsLayoutExporter.PdfExportSettings()
-    ajustes_pdf.dpi = dpi
-    if exportador.exportToPdf(str(pdf), ajustes_pdf) != QgsLayoutExporter.Success:
-        raise RuntimeError(f"No se pudo exportar el PDF: {pdf}")
+    # a temporales y luego se reemplazan juntos: un fallo no deja un PNG nuevo con el PDF viejo
+    png_tmp, pdf_tmp = salida / "mapa_tmp.png", salida / "mapa_tmp.pdf"
+    try:
+        exportador = QgsLayoutExporter(layout)
+        ajustes_png = QgsLayoutExporter.ImageExportSettings()
+        ajustes_png.dpi = dpi
+        if exportador.exportToImage(str(png_tmp), ajustes_png) != QgsLayoutExporter.Success:
+            raise RuntimeError(f"No se pudo exportar el PNG: {exportador.errorFile() or png}")
+        ajustes_pdf = QgsLayoutExporter.PdfExportSettings()
+        ajustes_pdf.dpi = dpi
+        if exportador.exportToPdf(str(pdf_tmp), ajustes_pdf) != QgsLayoutExporter.Success:
+            raise RuntimeError(f"No se pudo exportar el PDF: {pdf}")
+        _sin_bloqueo(png, pdf)  # se pudo abrir entre la revisión del principio y ahora
+        os.replace(pdf_tmp, pdf)
+        os.replace(png_tmp, png)
+    finally:
+        png_tmp.unlink(missing_ok=True)
+        pdf_tmp.unlink(missing_ok=True)
 
     resultado = {"qgz": qgz, "png": png, "pdf": pdf, "faltantes": faltantes}
     guardar_resultado(proyecto, resultado)
     return {**resultado, "manuales": manuales}
+
+
+def _sin_bloqueo(*archivos: Path) -> None:
+    """ValueError si alguno existe y otro programa no deja escribirlo (p. ej. el PDF abierto en un lector)."""
+    for archivo in archivos:
+        if archivo.exists():
+            try:
+                with open(archivo, "r+b"):  # abrir para escribir sin cambiar nada
+                    pass
+            except PermissionError:
+                raise ValueError(f"{archivo.name} está abierto en otro programa (¿un lector de PDF o de imágenes?) "
+                                 "y no se puede reemplazar: ciérralo y vuelve a correr componer_mapa.") from None
+
+
+def _mismo_src(layout, qp: QgsProject, crs, opciones: dict) -> None:
+    """La composición existente está en el SRC pedido; si no, ValueError antes de tocar nada: actualizarla
+    dejaría la capa Registros y la etiqueta del SRC en el anterior (puntos en otro lugar, sin error)."""
+    item = layout.itemById("mapa")
+    registros = qp.mapLayersByName("Registros")
+    anterior = item.crs() if isinstance(item, QgsLayoutItemMap) else registros[0].crs() if registros else None
+    if anterior is None or anterior == crs:
+        return
+    raise ValueError(
+        f"Cambió el SRC del mapa: la composición 'Mapa' está en {anterior.authid()} y proyecto.yaml pide "
+        f"{crs.authid()}; actualizarla dejaría los puntos y la etiqueta del SRC en el anterior. Para rehacerla en "
+        "el SRC nuevo, borra la composición 'Mapa' en QGIS (Proyecto > Administrador de composiciones), guarda el "
+        "proyecto y vuelve a correr componer_mapa: lo que está en las opciones y los elementos manuales se vuelven "
+        "a poner; otros retoques hechos a mano en la composición se pierden. O deja 'src' en "
+        f"{anterior.authid()} en proyecto.yaml."
+        + (" 'extension' está en unidades del SRC anterior: cámbiala a las del nuevo." if opciones.get("extension")
+           else ""))
 
 
 def _guardar_qgz(qp: QgsProject, qgz: Path) -> None:

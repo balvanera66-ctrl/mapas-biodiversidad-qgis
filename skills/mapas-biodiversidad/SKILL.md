@@ -240,6 +240,12 @@ Si el usuario elige **otro SRC**, todavía no registres la aprobación:
 2. Vuelve a lanzar `capas` (reproyectar y recortar en el nuevo SRC) y, si hubo satélite, la
    reproyección de `percepcion-remota`, para que `03_capas/capas.json` quede en el nuevo SRC.
 3. Muestra otra vez la lista de capas con su SRC y solo con el sí registra la aprobación.
+4. Si `05_mapas/mapa.qgz` ya tiene la composición "Mapa" (p. ej. al volver aquí desde la
+   Aprobación 6), `componer_mapa` se niega a actualizarla en el SRC anterior. Explica al usuario
+   que hay que borrar la composición "Mapa" en QGIS y volver a componer (lo de las opciones y los
+   elementos manuales se vuelve a poner; otros retoques de la composición se pierden) y hazlo solo
+   con su sí. En vivo, si `reproyectar` o `recortar` dicen que la capa está abierta, pide quitar
+   esa capa del grupo "03 Capas" antes de repetir el paso 2.
 
 ## Aprobación 5 — Vista previa en PNG
 

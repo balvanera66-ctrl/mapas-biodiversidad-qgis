@@ -245,14 +245,18 @@ def cambios_en_registros(capa: QgsVectorLayer, esperado):
     puntos nuevos van como "agregar" (conservan su manual-<n>; un id ajeno o repetido se quita)."""
     import pandas as pd
 
-    from mapasbio.correcciones import COLUMNAS, TOLERANCIA
+    from mapasbio.correcciones import COLUMNAS, TOLERANCIA, coordenada_valida
 
     a_grados = QgsCoordinateTransform(capa.crs(), QgsCoordinateReferenceSystem("EPSG:4326"),
                                       capa.transformContext())  # el del proyecto de la capa, no el global
-    antes = {str(e["id_registro"]): e for e in esperado.to_dict("records")}
+    # sin coordenadas válidas no se dibujan: ni se comparan ni cuentan como borradas
+    antes = {str(e["id_registro"]): e for e in esperado.to_dict("records")
+             if coordenada_valida(e.get("lat"), e.get("lon"))}
     i_id, i_esp = capa.fields().indexOf("id_registro"), capa.fields().indexOf("especie")
     filas, nuevos, vistos = [], [], set()
     for f in capa.getFeatures():
+        if not f.hasGeometry():  # mapa de antes de excluirlos: geometría nula
+            continue
         p = a_grados.transform(f.geometry().asPoint())
         clave = _texto(f.attribute(i_id)) if i_id >= 0 else ""
         if clave not in antes or clave in vistos:
@@ -290,7 +294,7 @@ def _registros_pendientes(proyecto: Path, qp: QgsProject, opciones: dict) -> int
     if not capas or not (archivo.exists() or opciones.get("puntos")):
         return None
     if not archivo.exists():  # mapa hecho antes de las correcciones: lo esperado es limpio + aprobadas
-        archivo = correcciones.puntos_corregidos(proyecto, opciones["puntos"])
+        archivo = correcciones.puntos_corregidos(proyecto, opciones["puntos"])[0]
     esperado = pd.read_csv(archivo, dtype=str, keep_default_na=False, encoding="utf-8")
     if "id_registro" not in esperado:  # sin identificadores no se sabe qué registro cambió
         return None

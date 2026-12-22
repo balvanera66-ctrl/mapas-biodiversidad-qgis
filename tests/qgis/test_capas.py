@@ -132,3 +132,33 @@ def test_recortar_repara_geometrias_invalidas(tmp_path):
     salida = capas.recortar(entrada, mascara, tmp_path / "03_capas" / "vector" / "recorte.gpkg")
     capa = QgsVectorLayer(str(salida), "r", "ogr")
     assert capa.isValid() and capa.featureCount() == 1
+
+
+def test_reproyectar_sobrescribe_salida_existente(tmp_path):
+    entrada = _poligono(tmp_path / "area.geojson", -89.5, 20.5, -88.5, 21.3)
+    for ext in (".gpkg", ".shp"):
+        salida = tmp_path / f"area{ext}"
+        capas.reproyectar(entrada, "EPSG:6372", salida)
+        capas.reproyectar(entrada, "EPSG:32616", salida)
+        assert QgsVectorLayer(str(salida), "a", "ogr").crs().authid() == "EPSG:32616"
+    assert [p.name for p in tmp_path.iterdir() if "tmp" in p.name] == []
+
+
+def test_recortar_sobrescribe_salida_existente(tmp_path):
+    entrada = _poligono(tmp_path / "grande.geojson", -90, 20, -88, 22)
+    salida = tmp_path / "recorte.gpkg"
+    capas.recortar(entrada, _poligono(tmp_path / "m1.geojson", -89.5, 20.5, -88.5, 21.3), salida)
+    capas.recortar(entrada, _poligono(tmp_path / "m2.geojson", -89.0, 20.5, -88.5, 21.0), salida)
+    assert QgsVectorLayer(str(salida), "a", "ogr").extent().xMinimum() == pytest.approx(-89.0)
+
+
+def test_reproyectar_sobre_capa_abierta_da_error_claro(tmp_path):
+    entrada = _poligono(tmp_path / "area.geojson", -89.5, 20.5, -88.5, 21.3)
+    salida = capas.reproyectar(entrada, "EPSG:6372", tmp_path / "area.gpkg")
+    abierta = QgsVectorLayer(str(salida), "estados", "ogr")  # como la capa cargada en "03 Capas"
+    assert abierta.featureCount() == 1
+    antes = salida.read_bytes()
+    with pytest.raises(ValueError, match=r"area\.gpkg.*[Cc]ierra.*otra ruta de salida"):
+        capas.reproyectar(entrada, "EPSG:32616", salida)
+    assert salida.read_bytes() == antes
+    assert [p.name for p in tmp_path.iterdir() if "tmp" in p.name] == []

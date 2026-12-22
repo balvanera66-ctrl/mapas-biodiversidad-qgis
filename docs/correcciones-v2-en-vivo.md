@@ -64,3 +64,27 @@ Hallazgos pendientes de revisiones anteriores, cada uno con su prueba:
 - **Capa agregada a mano cuyo estilo no se puede guardar.** Su línea dice `(MANUAL) revisar a mano`.
 - **Referencia de `escala_fija`.** Un cambio solo de `posiciones` (sin `escala_fija` ni "mapa") ya no
   toma la escala actual como la que escribió el código.
+
+## Auditoría 2026-12-22, tanda A
+
+Cuatro hallazgos de la auditoría de estabilidad, cada uno con su prueba:
+
+- **Cambio de SRC con el mapa ya hecho (C1).** Antes se reutilizaba la capa Registros en el SRC
+  viejo con coordenadas del nuevo: los puntos caían lejos (de Yucatán a Venezuela) y la etiqueta
+  seguía diciendo el SRC anterior, sin error. Ahora `componer_mapa` lanza `ValueError` antes de
+  tocar nada: nombra los dos SRC y dice que se borre la composición "Mapa" en QGIS y se vuelva a
+  componer (o que se deje el `src` anterior). Se eligió el error y no la actualización en su lugar
+  porque esta tendría que rehacer capa, mapas, etiqueta, cuadrícula y ubicación, y una `extension`
+  de las opciones quedaría en unidades del SRC anterior sin que nada lo note. Una prueba
+  comprueba que, tras borrar la composición, el punto (-89, 21) queda en su lugar en EPSG:6372.
+- **Registros sin coordenadas (I1).** Las filas con lat/lon vacías, no numéricas o fuera de rango
+  ya no entran a la capa ni a los n de la leyenda; queda una línea en la bitácora con cuántas son
+  (siguen en `limpio.csv`). `cambios_en_registros` las salta, y también los puntos sin geometría
+  de mapas anteriores: un punto agregado a mano ya no tumba la sincronización con `float("")`.
+- **Salida abierta en QGIS (I8).** `reproyectar` y `recortar` escriben a un temporal y luego lo
+  reemplazan. Una salida existente se sobrescribe; si la capa está abierta, sale "Cierra o quita la
+  capa X en QGIS … o usa otra ruta de salida" y la salida anterior queda intacta.
+- **PDF abierto en un lector (M1).** `componer_mapa` revisa antes de escribir nada que `mapa.png`
+  y `mapa.pdf` se puedan reemplazar ("ciérralo y vuelve a correr"). Además exporta a temporales y
+  los reemplaza al final: si la exportación falla, no queda un PNG nuevo junto a un PDF viejo, y
+  `mapa.json` no cambia.

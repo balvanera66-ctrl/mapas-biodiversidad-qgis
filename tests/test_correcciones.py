@@ -107,3 +107,19 @@ def test_agregado_pendiente_conserva_su_id(tmp_path):
     cor.guardar_pendientes(tmp_path, pd.DataFrame([agregado, _fila(accion="agregar", lat=21.3, lon=-89.0)]))
     assert cor.leer(tmp_path, cor.PENDIENTES)["id_registro"].tolist() == ["manual-1", "manual-2"]
     assert cor.aprobar(tmp_path, ["manual-1"], "visto en campo") == 1
+
+
+def test_puntos_corregidos_deja_fuera_las_filas_sin_coordenadas_validas(tmp_path):
+    (tmp_path / "limpio.csv").write_text("id_registro,especie,lat,lon\n1,A,21.0,-89.0\n2,A,,\n3,A,95,-89\n"
+                                         "4,A,NA,-88\n5,A,20.5,-181\n6,A,-90,180\n", encoding="utf-8")
+    destino, fuera = cor.puntos_corregidos(tmp_path, "limpio.csv")
+    assert fuera == 4
+    assert cor._leer_csv(destino)["id_registro"].tolist() == ["1", "6"]
+    assert len(cor._leer_csv(tmp_path / "limpio.csv")) == 6  # no se toca
+
+
+@pytest.mark.parametrize("lat, lon, valida", [
+    ("21", "-89", True), ("-90", "180", True), ("", "", False), ("NA", "-88", False), (None, "1", False),
+    ("90.1", "0", False), ("0", "-180.5", False), ("nan", "0", False), ("21,5", "-89", False)])
+def test_coordenada_valida(lat, lon, valida):
+    assert cor.coordenada_valida(lat, lon) is valida

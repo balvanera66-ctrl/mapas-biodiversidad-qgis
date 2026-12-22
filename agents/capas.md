@@ -110,6 +110,12 @@ script corto `scripts/NN_vivo_capas.py` que solo cargue los resultados finales e
 fase con `cargar_en_grupo`. Tú no tienes el conector: di en el informe qué script debe correr el
 coordinador.
 
+`reproyectar` y `recortar` escriben a un archivo temporal y luego reemplazan la salida. Si la capa
+de esa ruta está cargada en QGIS (p. ej. al rehacer en otro SRC), Windows no deja reemplazarla y
+lanzan `ValueError` ("Cierra o quita la capa X en QGIS … o usa otra ruta de salida"). No escribas
+a otra ruta por tu cuenta: dilo en el informe para que el coordinador pida al usuario quitar la
+capa del grupo "03 Capas" (o la quite con el conector) y luego vuelve a correr el script.
+
 ```python
 from pathlib import Path
 from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis

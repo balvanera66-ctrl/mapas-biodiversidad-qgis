@@ -1,6 +1,8 @@
 """Carga, reproyección, recorte y marcas espaciales con PyQGIS (QGIS 3.28 o más reciente)."""
 from __future__ import annotations
 
+import os
+import uuid
 from pathlib import Path
 
 from qgis.core import (
@@ -77,6 +79,35 @@ def cargar_puntos(csv: Path, crs_destino: str) -> QgsVectorLayer:
     return salida
 
 
+def _con_base(carpeta: Path, base: str) -> list:
+    return [f for f in carpeta.iterdir() if f.name.startswith(base + ".")]  # sin glob: el nombre puede traer [ ]
+
+
+def _a_temporal_y_reemplazar(salida: Path, escribir) -> Path:
+    """escribir(ruta) crea la salida en una ruta temporal de la misma carpeta y luego reemplaza `salida`:
+    Processing no sobrescribe un GeoPackage que existe, y una capa abierta en QGIS no se puede reemplazar."""
+    salida = Path(salida)
+    base = f"{salida.stem}_tmp{uuid.uuid4().hex[:8]}"
+    temporal = salida.with_name(base + salida.suffix)
+    try:
+        escribir(temporal)
+        # el principal primero (.shp, .gpkg, .tif): si está abierto, falla antes de mover los acompañantes
+        hechos = sorted(_con_base(salida.parent, base), key=lambda f: f != temporal)
+        for f in hechos:
+            try:
+                os.replace(f, salida.with_name(salida.stem + f.name[len(base):]))
+            except PermissionError:
+                # shortcut: si fallara un acompañante de un .shp ya movido el principal, quedaría mezclado;
+                # GDAL abre todos juntos, así que en la práctica falla el principal
+                raise ValueError(f"No se pudo reemplazar {salida}: está abierta en QGIS u otro programa. Cierra o "
+                                 f"quita la capa {salida.name} en QGIS (en vivo, del grupo \"03 Capas\") o usa "
+                                 "otra ruta de salida.") from None
+    finally:
+        for f in _con_base(salida.parent, base):
+            f.unlink(missing_ok=True)
+    return salida
+
+
 def reproyectar(capa_ruta: Path, crs: str, salida: Path) -> Path:
     import processing
 
@@ -86,13 +117,15 @@ def reproyectar(capa_ruta: Path, crs: str, salida: Path) -> Path:
     if not destino.isValid():
         raise ValueError(f"SRC no válido: {crs}")
     Path(salida).parent.mkdir(parents=True, exist_ok=True)
-    if tipo == "vector":
-        processing.run("native:reprojectlayer",
-                       {"INPUT": capa, "TARGET_CRS": destino, "OUTPUT": str(salida)})
-    else:
-        processing.run("gdal:warpreproject",
-                       {"INPUT": capa, "TARGET_CRS": destino, "RESAMPLING": 0, "OUTPUT": str(salida)})
-    return Path(salida)
+
+    def escribir(ruta: Path) -> None:
+        if tipo == "vector":
+            processing.run("native:reprojectlayer", {"INPUT": capa, "TARGET_CRS": destino, "OUTPUT": str(ruta)})
+        else:
+            processing.run("gdal:warpreproject",
+                           {"INPUT": capa, "TARGET_CRS": destino, "RESAMPLING": 0, "OUTPUT": str(ruta)})
+
+    return _a_temporal_y_reemplazar(salida, escribir)
 
 
 def recortar(capa_ruta: Path, mascara: Path, salida: Path) -> Path:
@@ -108,12 +141,16 @@ def recortar(capa_ruta: Path, mascara: Path, salida: Path) -> Path:
         # capas oficiales con polígonos inválidos (p. ej. ANP de CONABIO) detenían el recorte
         capa = processing.run("native:fixgeometries", {"INPUT": capa, "OUTPUT": "memory:"})["OUTPUT"]
         masc = processing.run("native:fixgeometries", {"INPUT": masc, "OUTPUT": "memory:"})["OUTPUT"]
-        processing.run("native:clip", {"INPUT": capa, "OVERLAY": masc, "OUTPUT": str(salida)})
-    else:
-        processing.run("gdal:cliprasterbymasklayer", {
-            "INPUT": capa, "MASK": masc, "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True,
-            "OUTPUT": str(salida)})
-    return Path(salida)
+
+    def escribir(ruta: Path) -> None:
+        if tipo == "vector":
+            processing.run("native:clip", {"INPUT": capa, "OVERLAY": masc, "OUTPUT": str(ruta)})
+        else:
+            processing.run("gdal:cliprasterbymasklayer", {
+                "INPUT": capa, "MASK": masc, "CROP_TO_CUTLINE": True, "KEEP_RESOLUTION": True,
+                "OUTPUT": str(ruta)})
+
+    return _a_temporal_y_reemplazar(salida, escribir)
 
 
 def _fuera_de_poligonos(df, poligonos: Path, margen_m: float):

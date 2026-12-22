@@ -101,7 +101,14 @@ finally:
   ponlas en el informe) y actualiza la composición sin rehacerla.
 - Lanza `ValueError` si hay correcciones de registros pendientes (las aprueba o rechaza el usuario
   a través del coordinador) o si `tamano` no coincide con la hoja ya armada. También si una opción
-  de estilo no es válida (tipo o valor), antes de tocar nada.
+  de estilo no es válida (tipo o valor), antes de tocar nada. También si cambió el SRC (`src` de
+  `proyecto.yaml`) y la composición ya existe en el anterior: para rehacerla se borra la
+  composición "Mapa" en QGIS y se vuelve a correr (como al cambiar `tamano`); si las opciones
+  traen `extension`, hay que pasarla a unidades del SRC nuevo. Y si `mapa.png` o `mapa.pdf` están
+  abiertos en otro programa que no deja reemplazarlos: el usuario los cierra y se vuelve a correr.
+- Las filas de `puntos` sin coordenadas válidas (lat/lon vacías, no numéricas o fuera de rango) no
+  se dibujan ni cuentan en los n de la leyenda; queda una línea en la bitácora con cuántas son.
+  Siguen en el CSV: dilo en el informe.
 - No retoques la composición en el script después de `componer_mapa` (letra, marco, escala, norte,
   colores…): usa las opciones de estilo. Al actualizar solo se reaplican las que cambiaron; si una
   pisa algo hecho a mano en QGIS queda `(MANUAL) revisar a mano: …` en `r["manuales"]`.

@@ -427,3 +427,134 @@ def test_rehacer_tras_borrar_aplicado_no_dice_v1(tmp_path):
     linea = next(m for m in res["manuales"] if "rehecha" in m)
     assert "sin estado anterior" in linea and "v1" not in linea.split(";")[0]
     assert "encima de 05_mapas/mapa.qgz" in linea
+
+
+# Auditoría 2026-12-22, tanda A
+
+
+def _src(raiz, codigo: str) -> None:
+    import yaml
+
+    cfg = yaml.safe_load((raiz / "proyecto.yaml").read_text(encoding="utf-8"))
+    cfg["src"] = codigo
+    (raiz / "proyecto.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+
+
+def _en_grados(capa) -> list:
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform
+
+    t = QgsCoordinateTransform(capa.crs(), QgsCoordinateReferenceSystem("EPSG:4326"), capa.transformContext())
+    return [t.transform(f.geometry().asPoint()) for f in capa.getFeatures()]
+
+
+def test_cambio_de_src_con_mapa_hecho_da_error_claro_sin_tocar_nada(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    _src(raiz, "EPSG:32616")
+    mapa.componer_mapa(raiz, dict(OPC))
+    archivos = ("05_mapas/mapa.qgz", estado.APLICADO, "05_mapas/mapa.png", "05_mapas/mapa.pdf",
+                "05_mapas/registros.gpkg", "05_mapas/mapa.json")
+    antes = {a: (raiz / a).read_bytes() for a in archivos}
+    _src(raiz, "EPSG:6372")
+    with pytest.raises(ValueError, match=r"EPSG:32616.*EPSG:6372.*[Bb]orra la composición"):
+        mapa.componer_mapa(raiz)
+    assert {a: (raiz / a).read_bytes() for a in archivos} == antes
+
+
+def test_tras_borrar_la_composicion_el_src_nuevo_deja_los_puntos_en_su_lugar(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    _src(raiz, "EPSG:32616")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    _src(raiz, "EPSG:6372")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = _leer(qgz)
+    p.layoutManager().removeLayout(p.layoutManager().layoutByName("Mapa"))  # lo que pide el error
+    assert p.write(str(qgz))
+    mapa.componer_mapa(raiz, exportar=False)
+    p = _leer(qgz)
+    layout = p.layoutManager().layoutByName("Mapa")
+    assert layout.itemById("mapa").crs().authid() == "EPSG:6372"
+    assert "EPSG:6372" in layout.itemById("src").text()
+    registros = p.mapLayersByName("Registros")
+    assert len(registros) == 1 and registros[0].crs().authid() == "EPSG:6372"
+    assert any(abs(q.x() + 89.0) < 1e-6 and abs(q.y() - 21.0) < 1e-6 for q in _en_grados(registros[0]))
+
+
+def test_registros_sin_coordenadas_quedan_fuera_del_mapa_y_del_n(tmp_path):
+    from qgis.core import QgsFeature, QgsGeometry
+
+    from mapasbio import correcciones
+
+    raiz = _proyecto(tmp_path / "proy")
+    limpio = raiz / "02_depuracion" / "limpio.csv"
+    limpio.write_text("id_registro,especie,lat,lon\n1,Bufo marinus,21.0,-89.0\n2,Ateles geoffroyi,20.8,-88.7\n"
+                      "3,Bufo marinus,,\n4,Bufo marinus,95.0,-89.0\n5,Ateles geoffroyi,NA,-88.0\n", encoding="utf-8")
+    original = limpio.read_bytes()
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = _leer(qgz)
+    capa = p.mapLayersByName("Registros")[0]
+    assert capa.featureCount() == 2
+    assert [c.label() for c in capa.renderer().categories()] == [
+        "<i>Ateles geoffroyi</i> (n = 1)", "<i>Bufo marinus</i> (n = 1)"]
+    assert "3 registros de 02_depuracion/limpio.csv sin coordenadas válidas" in _bitacora(raiz)
+    assert limpio.read_bytes() == original  # siguen en limpio.csv
+    capa.startEditing()  # un punto agregado a mano ya no tumba la sincronización
+    nuevo = QgsFeature(capa.fields())
+    nuevo.setGeometry(QgsGeometry.fromPointXY(capa.extent().center()))
+    capa.addFeature(nuevo)
+    assert capa.commitChanges()
+    assert p.write(str(qgz))
+    estado.sincronizar_cambios(raiz, _leer(qgz))
+    assert correcciones.leer(raiz, correcciones.PENDIENTES)["accion"].tolist() == ["agregar"]
+
+
+def test_cambios_en_registros_salta_filas_y_puntos_sin_coordenadas():
+    import pandas as pd
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY
+
+    capa = QgsVectorLayer("Point?crs=EPSG:4326&field=id_registro:string&field=especie:string", "Registros", "memory")
+    sin_geometria, con_geometria = QgsFeature(capa.fields()), QgsFeature(capa.fields())
+    sin_geometria.setAttributes(["3", "Bufo marinus"])  # mapa de antes de la corrección: geometría nula
+    con_geometria.setAttributes(["1", "Bufo marinus"])
+    con_geometria.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(-89.0, 21.0)))
+    capa.dataProvider().addFeatures([sin_geometria, con_geometria])
+    esperado = pd.DataFrame({"id_registro": ["1", "3", "4"], "especie": ["Bufo marinus"] * 3,
+                             "lat": ["21.0", "", "95"], "lon": ["-89.0", "", "-89"]})
+    assert estado.cambios_en_registros(capa, esperado).empty
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="bloqueo de archivo de Windows")
+def test_pdf_bloqueado_detiene_antes_de_guardar_estado(tmp_path):
+    import ctypes
+
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC))
+    archivos = ("05_mapas/mapa.qgz", estado.APLICADO, "05_mapas/mapa.png", "05_mapas/mapa.json")
+    antes = {a: (raiz / a).read_bytes() for a in archivos}
+    _editar_opciones(raiz, titulo="Otro título")
+    k = ctypes.windll.kernel32
+    k.CreateFileW.restype = ctypes.c_void_p
+    # como un lector de PDF: abierto solo para leer y sin dejar escribir
+    h = k.CreateFileW(str(raiz / "05_mapas" / "mapa.pdf"), 0x80000000, 1, None, 3, 0x80, None)
+    try:
+        with pytest.raises(ValueError, match=r"mapa\.pdf.*ciérralo"):
+            mapa.componer_mapa(raiz)
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+    assert {a: (raiz / a).read_bytes() for a in archivos} == antes
+    mapa.componer_mapa(raiz)  # cerrado: sale
+
+
+def test_exportacion_fallida_no_cambia_png_ni_mapa_json(tmp_path, monkeypatch):
+    from qgis.core import QgsLayoutExporter
+
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC))
+    archivos = ("05_mapas/mapa.png", "05_mapas/mapa.pdf", "05_mapas/mapa.json")
+    antes = {a: (raiz / a).read_bytes() for a in archivos}
+    _editar_opciones(raiz, titulo="Otro título")
+    monkeypatch.setattr(QgsLayoutExporter, "exportToPdf", lambda self, *a: QgsLayoutExporter.FileError)
+    with pytest.raises(RuntimeError, match="PDF"):
+        mapa.componer_mapa(raiz)
+    assert {a: (raiz / a).read_bytes() for a in archivos} == antes
+    assert sorted(x.name for x in (raiz / "05_mapas").glob("*tmp*")) == []

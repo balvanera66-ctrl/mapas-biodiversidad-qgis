@@ -58,13 +58,26 @@ def aplicar_correcciones(limpio: pd.DataFrame, correcciones: pd.DataFrame) -> pd
     return df.reset_index(drop=True)
 
 
-def puntos_corregidos(proyecto: Path, puntos) -> Path:
-    """Escribe en PUNTOS los puntos (normalmente limpio.csv) con las correcciones aprobadas y da su ruta."""
-    limpio = _leer_csv(Path(proyecto) / puntos)
+def coordenada_valida(lat, lon) -> bool:
+    """lat y lon son números en grados dentro de ±90 y ±180 (vacío, "NA" o fuera de rango: no)."""
+    try:
+        return abs(float(lat)) <= 90 and abs(float(lon)) <= 180  # NaN da False
+    except (TypeError, ValueError):
+        return False
+
+
+def puntos_corregidos(proyecto: Path, puntos) -> tuple[Path, int]:
+    """Escribe en PUNTOS los puntos (normalmente limpio.csv) con las correcciones aprobadas; da su ruta y
+    cuántas filas quedaron fuera por no tener coordenadas válidas (no se pueden dibujar; siguen en puntos)."""
+    df = aplicar_correcciones(_leer_csv(Path(proyecto) / puntos), leer(proyecto, MANUALES))
+    if {"lat", "lon"} <= set(df.columns):  # sin esas columnas, cargar_puntos da el error claro
+        validas = pd.Series([coordenada_valida(a, b) for a, b in zip(df["lat"], df["lon"])], index=df.index, dtype=bool)
+    else:
+        validas = pd.Series(True, index=df.index, dtype=bool)
     destino = Path(proyecto) / PUNTOS
     destino.parent.mkdir(parents=True, exist_ok=True)
-    aplicar_correcciones(limpio, leer(proyecto, MANUALES)).to_csv(destino, index=False, encoding="utf-8")
-    return destino
+    df[validas].to_csv(destino, index=False, encoding="utf-8")
+    return destino, int((~validas).sum())
 
 
 def _leer_csv(archivo: Path) -> pd.DataFrame:
