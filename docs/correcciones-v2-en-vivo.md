@@ -1,0 +1,36 @@
+# Correcciones encontradas en la prueba en vivo (2026-12-21)
+
+Proyecto de prueba: copia de *Rhinella* (`mapas/Prueba en vivo Rhinella`), QGIS 3.44.16 LTR con
+el conector QGIS MCP 0.16.2, en Windows 11.
+
+1. **Lienzo en blanco al abrir el proyecto en vivo.** `proyecto_destino` lee `mapa.qgz` en el
+   proyecto abierto, pero un `.qgz` guardado sin ventana no trae la vista del lienzo, así que QGIS
+   sigue mostrando la extensión del proyecto vacío anterior. En la prueba se resolvió con un script
+   que acerca la vista (`29_vivo_vista.py`). Pendiente: que `proyecto_destino` acerque el lienzo a
+   los registros al abrir el proyecto en vivo.
+2. **Elemento manual sin nombre en la bitácora.** El rectángulo dibujado a mano se anota como
+   `(MANUAL) elemento nuevo {2c0942cc-…}` (su uuid). Pendiente: decir el tipo ("rectángulo",
+   "etiqueta", "flecha") y su posición.
+3. **Coordenadas "O" en vivo y "W" sin ventana.** Con QGIS en español la cuadrícula dice 92°O; al
+   regenerar sin ventana dice 92°W. El mapa regenerado no es idéntico. Pendiente: fijar el sufijo
+   de la cuadrícula en `componer_mapa` (con QGIS en español y sin ventana, "O"), o como opción.
+4. **"opciones del mapa cambiadas: posiciones, tamano_punto 1.6→1.0"** nombra también la posición
+   de la leyenda, que ya tenía su línea `(MANUAL)`. Es la línea doble que avisó la revisión final;
+   no confunde, pero sobra.
+5. Sin ventana, GDAL imprime `ERROR 6: The PNG driver does not support update access to existing
+   datasets.` al exportar. El PNG sale bien; es ruido.
+
+## Lo que salió bien
+
+- Fases a la vista en QGIS: "02 Depuración" (2367 registros marcados, color por motivo),
+  "03 Capas" y "05 Mapa"; la leyenda del mapa solo lleva las capas de "05 Mapa".
+- El proyecto de la v1 se rehízo una vez y quedó la copia `05_mapas/estado/mapa_v1.qgz`.
+- Cambios a mano detectados: leyenda movida (pasó a `opciones_mapa.json`), rectángulo (guardado en
+  `elementos_manuales/`), dos puntos movidos (pendientes). Uno aprobado con motivo, otro rechazado
+  y devuelto a su lugar; la sincronización siguiente no dio cambios falsos.
+- "Puntos más chicos" (1.6 → 1.0) conservó la leyenda y el rectángulo.
+- Regenerado sin ventana en otra carpeta solo con opciones, elementos manuales y corrección
+  aprobada: misma composición, mismo n = 1 282, el punto aprobado en su lugar nuevo y el rechazado
+  en el original (salvo el sufijo de las coordenadas, punto 3).
+- El revisor no da problemas ALTA en el original ni en la copia; el párrafo de métodos menciona
+  "1 registro movido" con aprobación y motivo.
