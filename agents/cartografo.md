@@ -63,7 +63,8 @@ try:
         # "contexto": "03_capas/vector/pais.gpkg",          # capa del mapa de ubicación
         # "siluetas": [{"imagen": "05_mapas/siluetas/rhinella.png", "credito": "Rhinella marina: <autor>, PhyloPic, CC BY 3.0"}],
     }
-    r = componer_mapa(RUTA, opciones)
+    ya_hay = (RUTA / "05_mapas" / "opciones_mapa.json").exists()  # manda el archivo
+    r = componer_mapa(RUTA, None if ya_hay else opciones)
     registrar(RUTA, f"mapa exportado: mapa.png, mapa.pdf, mapa.qgz; faltantes: {r['faltantes'] or 'ninguno'}")
     print(r)
 finally:
@@ -76,11 +77,18 @@ finally:
   fuentes (de `03_capas/capas.json`, `fuentes` del proyecto y créditos de siluetas) y autor.
 - Escribe `05_mapas/mapa.qgz`, `mapa.png` (300 ppp), `mapa.pdf`, `registros.gpkg`,
   `mapa.json` (con `faltantes`) y `creditos.csv` (vía `registrar_credito`, uno por silueta).
-- No toca el proyecto que el usuario tenga abierto en QGIS.
+- La primera vez guarda las opciones en `05_mapas/opciones_mapa.json`. Para ajustar el mapa
+  **edita ese archivo**, no el diccionario del script (si el archivo no trae `titulo` y `puntos`,
+  agrégalos ahí).
+- Si `mapa.qgz` ya existe, primero copia lo hecho a mano (las líneas vienen en `r["manuales"]`:
+  ponlas en el informe) y actualiza la composición sin rehacerla.
+- Lanza `ValueError` si hay correcciones de registros pendientes (las aprueba o rechaza el usuario
+  a través del coordinador) o si `tamano` no coincide con la hoja ya armada.
 
 Para agregar una silueta a una composición ya armada existe
 `mapasbio.qgis.mapa.agregar_silueta(layout, imagen, credito)`, pero lo normal es pasarlas en
-`opciones["siluetas"]` y volver a componer.
+`opciones["siluetas"]`. Al actualizar una composición existente no se agregan siluetas nuevas: hay
+que borrar la composición en QGIS para que se arme otra vez (pide permiso al coordinador).
 
 ## Paso 3 — Revisar la vista previa
 
@@ -88,6 +96,12 @@ Abre `05_mapas/mapa.png` con Read y revisa: que no haya elementos encimados, que
 legible, que los puntos se distingan del fondo, que el texto de fuentes no se corte y que
 `faltantes` esté vacío. Anota lo que veas en el informe; **no lo arregles sin que el coordinador
 te lo pida**. Cada ajuste pedido es una corrida nueva con su propio script numerado.
+
+## En vivo
+
+Si el coordinador dice que es modo en vivo, escribe el mismo `scripts/NN_mapa.py` pero **no lo
+corras** (no tienes el conector y el proyecto está abierto en QGIS): el coordinador lo corre ahí,
+donde `componer_mapa` trabaja sobre el proyecto abierto. Después haz el paso 3 con el PNG.
 
 ## Qué escribes
 

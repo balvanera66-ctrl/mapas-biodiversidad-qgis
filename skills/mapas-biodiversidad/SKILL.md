@@ -63,6 +63,69 @@ normales (`C:/Users/...`; conviértela una vez con `cygpath -m "<ruta>"`).
 - Si QGIS aún no está instalado, avanza con las fases que no lo necesitan y avisa qué queda
   pendiente (marca `en_mar`, reproyección y recorte, mapa). QGIS LTR 3.28 o más reciente.
 
+## Modo en vivo
+
+Con QGIS abierto y el conector QGIS MCP, el usuario ve el proyecto armarse y puede editarlo a mano
+(instalación y lo comprobado: `referencias/qgis-en-vivo.md`). Llama a `ping` al empezar: si
+responde, es modo en vivo (anótalo en la bitácora); si la herramienta no existe o no responde,
+todo sigue como se describe en el resto de esta skill (modo v1). La contraseña `QGIS_MCP_TOKEN`
+nunca se pide ni se escribe en el chat, el repositorio ni la bitácora.
+
+**Regla: en QGIS solo corre un script guardado.** Escribe `scripts/NN_*.py`, saca su línea con
+
+```bash
+python -c "from pathlib import Path; from mapasbio.qgis.vivo import linea_correr; print(linea_correr(Path(r'<ruta completa del script>')))"
+```
+
+y pasa a `execute_code` **solo esa línea**. Nunca pegues otro código. Los subagentes no tienen el
+conector: dejan el script y **tú** lo corres. Del conector usa además solo `ping`, `diagnose`,
+`get_project_info`, `get_layers`, `get_layer_tree`, `list_layouts`, `get_layout_info`,
+`save_project`, `get_canvas_screenshot` y `render_map`; las demás cambian el proyecto sin dejar
+script.
+
+- **Scripts cortos.** QGIS se congela mientras corren y el conector no los interrumpe (deja de
+  esperar a los 60 s). Descargas, satélite, depuración y reproyección corren fuera de QGIS, como en
+  el modo v1; en vivo solo se cargan resultados y se compone el mapa.
+- **Un solo proyecto:** `05_mapas/mapa.qgz`. Mientras esté abierto en QGIS, no corras con
+  `correr_en_qgis.py` ningún script que lo escriba. Si `proyecto_destino` falla porque hay otro
+  proyecto abierto, pregunta al usuario antes de cambiarlo; si tiene cambios sin guardar, díselo y
+  no lo cierres.
+- **Copiar lo hecho a mano:** antes de cada cambio tuyo y después de cada aprobación, llama a
+  `save_project` y corre este script:
+
+  ```python
+  from pathlib import Path
+  from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+
+  app = iniciar_qgis()
+  try:
+      from mapasbio.qgis.estado import sincronizar_cambios
+      from mapasbio.qgis.vivo import proyecto_destino
+      RUTA = Path(r"<ruta del proyecto>")
+      qp = proyecto_destino(RUTA / "05_mapas" / "mapa.qgz")
+      print("\n".join(sincronizar_cambios(RUTA, qp)) or "sin cambios a mano")
+  finally:
+      cerrar_qgis(app)
+  ```
+
+  Muestra al usuario las líneas `(MANUAL)`. Las que dicen `revisar a mano` no se pudieron copiar
+  tal cual: enséñaselas y acuerden qué hacer antes de seguir.
+- **Correcciones de registros.** Si el usuario movió, borró o agregó puntos en la capa
+  "Registros", quedan en `02_depuracion/correcciones_pendientes.csv`. Muestra cada una (qué
+  registro, antes y después) y pide aprobación y motivo. Con su respuesta, en un script:
+  `mapasbio.correcciones.aprobar(RUTA, ids, motivo)` (lo anota como `(APROBADO)` en la bitácora y
+  lo guarda en `correcciones_manuales.csv`) o `mapasbio.correcciones.rechazar(RUTA, ids)`; después
+  `mapasbio.qgis.mapa.restaurar_registros(RUTA, qp)`. Mientras haya pendientes, `componer_mapa`
+  se niega a rehacer el mapa.
+- **Capas:** las de los grupos "02 Depuración", "03 Capas" y "04 Satélite" son de trabajo y no
+  pasan al mapa final. Las que el usuario ponga en la raíz o en "05 Mapa" se adoptan.
+- **Opciones del mapa:** viven en `05_mapas/opciones_mapa.json`. Para cambiar el mapa edita ese
+  archivo (no el diccionario de un script) y vuelve a componer.
+- **Antes de las aprobaciones 3, 4 y 5**, enseña el avance con `get_canvas_screenshot` o
+  `render_map`.
+- Los módulos de `mapasbio` quedan cargados en la sesión de QGIS (`sys.modules`): si se actualizó
+  el plugin, pide al usuario reiniciar QGIS.
+
 ## Entrevista inicial
 
 Pregunta en pocas preguntas, una a la vez si el usuario duda, los campos de
@@ -185,5 +248,5 @@ correr el `revisor`.
 ## Al terminar
 
 Resume al usuario dónde quedó cada archivo, el párrafo de métodos y cómo regenerar el mapa con
-los scripts de `scripts/`. Lo que el usuario pida fuera de la versión 1 (QGIS en vivo, mapas web,
+los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (mapas web,
 modelos de distribución, zoonosis) se anota como pendiente para la versión 2.

@@ -209,6 +209,31 @@ registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} re
 Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. Nunca registres
 aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 
+## En vivo
+
+Si el coordinador dice que es modo en vivo, después de marcar deja además un script corto
+`scripts/NN_vivo_depuracion.py` que cargue los marcados (un color por motivo) con
+`cargar_marcados`. Tú no tienes el conector: di en el informe qué script debe correr el
+coordinador. La capa es en memoria: al reabrir QGIS se corre otra vez.
+
+```python
+from pathlib import Path
+from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+
+app = iniciar_qgis()
+try:
+    from mapasbio.qgis.vivo import cargar_marcados, proyecto_destino
+    RUTA = Path(r"<ruta del proyecto>")
+    qgz = RUTA / "05_mapas" / "mapa.qgz"
+    qgz.parent.mkdir(exist_ok=True)
+    qp = proyecto_destino(qgz)
+    cargar_marcados(qp, RUTA / "02_depuracion" / "registros_marcados.csv")
+    if not qp.write(str(qgz)):
+        raise RuntimeError("No se pudo guardar mapa.qgz")
+finally:
+    cerrar_qgis(app)
+```
+
 ## Qué escribes
 
 - `00_originales/<fuente>_<fecha>.csv` (solo archivos nuevos, vía `guardar_crudo`).

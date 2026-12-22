@@ -103,6 +103,31 @@ finally:
 
 Sin QGIS instalado: haz los pasos 1 y 2 y deja el 3 pendiente en el informe.
 
+## En vivo
+
+Si el coordinador dice que es modo en vivo, procesa como siempre (fuera de QGIS) y deja además un
+script corto `scripts/NN_vivo_capas.py` que solo cargue los resultados finales en el grupo de la
+fase con `cargar_en_grupo`. Tú no tienes el conector: di en el informe qué script debe correr el
+coordinador.
+
+```python
+from pathlib import Path
+from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+
+app = iniciar_qgis()
+try:
+    from mapasbio.qgis.vivo import cargar_en_grupo, proyecto_destino
+    RUTA = Path(r"<ruta del proyecto>")
+    qgz = RUTA / "05_mapas" / "mapa.qgz"
+    qgz.parent.mkdir(exist_ok=True)
+    qp = proyecto_destino(qgz)
+    cargar_en_grupo(qp, "capas", [(RUTA / "03_capas" / "vector" / "estados.gpkg", "Estados")])
+    if not qp.write(str(qgz)):
+        raise RuntimeError("No se pudo guardar mapa.qgz")
+finally:
+    cerrar_qgis(app)
+```
+
 ## Qué escribes
 
 `00_originales/capas/` (solo archivos nuevos), `03_capas/vector/`, `03_capas/raster/`,

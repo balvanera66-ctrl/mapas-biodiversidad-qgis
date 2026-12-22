@@ -34,6 +34,9 @@ código: se instala aparte. Probado el 2026-12-21 con **QGIS 3.44.16 LTR en Wind
 - `save_project`: guardar antes de comparar con la foto.
 - `get_canvas_screenshot` y `render_map`: mostrar el avance antes de las aprobaciones.
 
+Los módulos de `mapasbio` quedan cargados en la sesión de QGIS abierta (`sys.modules`): después de
+actualizar el plugin, reinicia QGIS.
+
 ## Lo comprobado (2026-12-21)
 
 - `ping` responde `{"pong": true}`. El servidor escucha solo en `127.0.0.1:9876`.

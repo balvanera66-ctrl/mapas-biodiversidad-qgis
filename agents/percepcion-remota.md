@@ -82,6 +82,31 @@ Dentro del script: `app = iniciar_qgis()` … `cerrar_qgis(app)`. Registra solo 
 (para Landsat: "USGS Landsat Colección 2 vía Microsoft Planetary Computer"). Sin QGIS, deja este
 paso pendiente en el informe.
 
+## En vivo
+
+Si el coordinador dice que es modo en vivo, procesa como siempre (fuera de QGIS) y deja además un
+script corto `scripts/NN_vivo_satelite.py` que solo cargue los resultados finales en el grupo de la
+fase con `cargar_en_grupo`. Tú no tienes el conector: di en el informe qué script debe correr el
+coordinador.
+
+```python
+from pathlib import Path
+from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+
+app = iniciar_qgis()
+try:
+    from mapasbio.qgis.vivo import cargar_en_grupo, proyecto_destino
+    RUTA = Path(r"<ruta del proyecto>")
+    qgz = RUTA / "05_mapas" / "mapa.qgz"
+    qgz.parent.mkdir(exist_ok=True)
+    qp = proyecto_destino(qgz)
+    cargar_en_grupo(qp, "satelite", [(RUTA / "03_capas" / "raster" / "<id>_ndvi.tif", "NDVI")])
+    if not qp.write(str(qgz)):
+        raise RuntimeError("No se pudo guardar mapa.qgz")
+finally:
+    cerrar_qgis(app)
+```
+
 ## Qué escribes
 
 `04_satelite/escenas.json`, `04_satelite/*.tif`, entradas en `03_capas/capas.json`,

@@ -67,6 +67,13 @@ Abre Claude Code y escribe:
 
 Claude te entrevista, crea la carpeta del proyecto y avanza fase por fase pidiéndote aprobación. Aquí verás, por ejemplo, que *Bufo marinus* es sinónimo de *Rhinella marina* y te preguntará si lo cambia. El caso completo está en [`ejemplos/rhinella-marina-yucatan/`](ejemplos/rhinella-marina-yucatan/proyecto.yaml). Para probar el plugin sin instalarlo: `claude --plugin-dir .` desde la carpeta del repositorio.
 
+## QGIS en vivo
+
+Con el conector QGIS MCP (se instala aparte) ves en tu QGIS abierto cómo se arma el proyecto y
+puedes editarlo a mano; tus cambios se copian a las opciones y la bitácora. Instalación y
+requisitos: [`referencias/qgis-en-vivo.md`](skills/mapas-biodiversidad/referencias/qgis-en-vivo.md).
+Sin el conector todo funciona igual, con QGIS sin ventana.
+
 ## Estructura de un proyecto
 
 ```
@@ -101,7 +108,6 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 
 ## Hoja de ruta (versión 2)
 
-- QGIS en vivo con QGIS MCP: ajustes sobre el proyecto abierto ("mueve la leyenda"), anotados en la bitácora y en scripts.
 - Mapas web interactivos a partir del mismo proyecto.
 - Modelos de distribución y análisis estadísticos sobre los datos limpios.
 - Zoonosis: casos por municipio o estado y mapas de coropletas.

@@ -83,6 +83,20 @@ def test_aprobaciones_de_nombres_y_src():
     assert "'<versión de QGIS o None>'" not in revisor
 
 
+def test_skill_modo_en_vivo():
+    skill = SKILL.read_text(encoding="utf-8")
+    assert "\n## Modo en vivo\n" in skill
+    vivo = skill.split("\n## Modo en vivo\n")[1].split("\n## ")[0]
+    for texto in ("linea_correr", "sincronizar_cambios", "correcciones_pendientes",
+                  "QGIS_MCP_TOKEN", "referencias/qgis-en-vivo.md"):
+        assert texto in vivo, f"SKILL.md (Modo en vivo) no menciona {texto}"
+    for agente, funcion in (("depurador", "cargar_marcados"), ("capas", "cargar_en_grupo"),
+                            ("percepcion-remota", "cargar_en_grupo"), ("cartografo", "componer_mapa")):
+        texto = (RAIZ / "agents" / f"{agente}.md").read_text(encoding="utf-8")
+        assert "\n## En vivo\n" in texto, f"{agente}: falta la sección En vivo"
+        assert funcion in texto.split("\n## En vivo\n")[1].split("\n## ")[0], f"{agente}: {funcion}"
+
+
 def test_en_mar_tras_remarcar_y_bbox_siempre():
     depurador = (RAIZ / "agents" / "depurador.md").read_text(encoding="utf-8")
     paso2 = depurador.split("## Paso 2")[1].split("## Paso 3")[0]
