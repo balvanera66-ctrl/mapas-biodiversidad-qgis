@@ -723,3 +723,117 @@ def test_lo_que_anota_la_sincronizacion_no_se_repite(tmp_path):
     bitacora = (raiz / "bitacora.md").read_text(encoding="utf-8")
     linea = [x for x in bitacora.splitlines() if "opciones del mapa cambiadas" in x][0]
     assert "tamano_punto" in linea and "posiciones" not in linea
+
+
+# --- opciones de estilo (v2) ---
+
+def test_titulo_formato(tmp_path):
+    from qgis.PyQt.QtCore import Qt
+
+    _, layout = _componer(_proyecto(tmp_path / "proy"), titulo_formato={
+        "fuente": "Century Gothic", "tamano": 30, "negrita": True, "alineacion": "centro"})
+    t = layout.itemById("titulo")
+    f = t.textFormat()
+    assert (f.font().family(), f.size(), f.font().bold()) == ("Century Gothic", 30, True)
+    assert t.hAlign() == Qt.AlignHCenter
+
+
+def test_marco_mapa_y_escala_fija(tmp_path):
+    _, layout = _componer(_proyecto(tmp_path / "proy"), marco_mapa=False, escala_fija=2000000,
+                          posiciones={"mapa": [14, 22, 200, 150]})
+    m = layout.itemById("mapa")
+    assert not m.frameEnabled()
+    assert abs(m.scale() - 2000000) < 1
+
+
+def test_barra_y_escala_numerica(tmp_path):
+    from qgis.core import QgsScaleBarSettings
+
+    _, layout = _componer(_proyecto(tmp_path / "proy"), escala_fija=2000000, escala_numerica=True,
+                          barra_escala={"km_por_tramo": 20, "tramos": 3, "tramos_izquierda": 0},
+                          posiciones={"escala_numerica": [14, 200, 80, 5]})
+    b = layout.itemById("escala")
+    assert (b.unitsPerSegment(), b.numberOfSegments(), b.numberOfSegmentsLeft()) == (20, 3, 0)
+    assert b.segmentSizeMode() == QgsScaleBarSettings.SegmentSizeFixed
+    e = layout.itemById("escala_numerica")
+    assert e.text() == "Escala 1:2 000 000 · cada tramo = 1 cm = 20 km"
+    assert e.textFormat().size() == layout.itemById("src").textFormat().size()
+    pos = e.positionWithUnits()
+    assert (pos.x(), pos.y()) == (14, 200)
+
+
+def test_norte_imagen_en_negro(tmp_path):
+    _, layout = _componer(_proyecto(tmp_path / "proy"), norte_imagen="arrows/NorthArrow_05.svg")
+    n = layout.itemById("norte")
+    assert n.picturePath().endswith("NorthArrow_05.svg")
+    assert n.svgFillColor().name() == n.svgStrokeColor().name() == "#000000"
+
+
+def test_leyenda_color_textos_y_opacidad(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz, leyenda={"titulo": "", "fondo": False}, color_puntos="#c05cd6",
+                          texto_registros="Registros: GBIF (3).", autor_extra="Escala válida en A4",
+                          capas=[{"ruta": "03_capas/vector/tierra.geojson", "opacidad": 0.99}])
+    ley = layout.itemById("leyenda")
+    assert ley.title() == "" and not ley.hasBackground()
+    puntos = p.mapLayersByName("Registros")[0]
+    assert {c.symbol().color().name() for c in puntos.renderer().categories()} == {"#c05cd6"}
+    lineas = layout.itemById("fuentes").text().splitlines()
+    assert lineas[-1] == "Registros: GBIF (3)." and sum(x.startswith("Registros:") for x in lineas) == 1
+    assert layout.itemById("autor").text() == "Ana Pérez – UNAM, " + str(__import__("datetime").date.today().year) \
+        + " · Escala válida en A4"
+    assert [c.opacity() for c in p.mapLayers().values() if c.name() != "Registros"] == [0.99]
+
+
+def test_opciones_de_estilo_al_actualizar(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p, layout = _componer(raiz, leyenda={"titulo": "", "fondo": False}, autor_extra="Extra",
+                          titulo_formato={"tamano": 24})
+    layout.itemById("leyenda").setTitle("A MANO")
+    fmt = layout.itemById("titulo").textFormat()
+    fmt.setSize(40)
+    layout.itemById("titulo").setTextFormat(fmt)
+    assert p.write(str(qgz))
+    _editar_opciones(raiz, tamano_punto=4.0)  # sin relación: lo hecho a mano no se toca
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert not any("revisar a mano" in m for m in res["manuales"])
+    p, layout = _layout(qgz)
+    assert layout.itemById("leyenda").title() == "A MANO"
+    assert layout.itemById("titulo").textFormat().size() == 40
+    assert layout.itemById("autor").text().endswith(", " + str(__import__("datetime").date.today().year) + " · Extra")
+    # cambiar las opciones las aplica y avisa de lo hecho a mano que pisan
+    _editar_opciones(raiz, leyenda={"titulo": "Simbología", "fondo": False}, titulo_formato={"tamano": 26},
+                     marco_mapa=False, escala_fija=2000000, barra_escala={"km_por_tramo": 20}, escala_numerica=True)
+    res = mapa.componer_mapa(raiz, exportar=False)
+    for que in ("título y fondo de la leyenda", "formato del título"):
+        assert f"(MANUAL) revisar a mano: {que}" in res["manuales"]
+    assert not any(q in m for m in res["manuales"] for q in ("marco del mapa", "barra de escala", "escala numérica"))
+    p, layout = _layout(qgz)
+    assert layout.itemById("leyenda").title() == "Simbología"
+    assert layout.itemById("titulo").textFormat().size() == 26
+    assert not layout.itemById("mapa").frameEnabled()
+    assert abs(layout.itemById("mapa").scale() - 2000000) < 1
+    assert layout.itemById("escala_numerica").text() == "Escala 1:2 000 000 · cada tramo = 1 cm = 20 km"
+    # sin cambios: nada que avisar; quitar escala_numerica quita la etiqueta
+    assert not any("revisar a mano" in m for m in mapa.componer_mapa(raiz, exportar=False)["manuales"])
+    _editar_opciones(raiz, escala_numerica=False, marco_mapa=None)
+    mapa.componer_mapa(raiz, exportar=False)
+    p, layout = _layout(qgz)
+    assert layout.itemById("escala_numerica") is None and layout.itemById("mapa").frameEnabled()
+
+
+@pytest.mark.parametrize("extra", [
+    {"titulo_formato": {"tamano": "30"}}, {"titulo_formato": {"alineacion": "arriba"}},
+    {"titulo_formato": {"color": "red"}}, {"marco_mapa": "no"}, {"escala_fija": -1},
+    {"barra_escala": {"km_por_tramo": 0}}, {"barra_escala": {"km_por_tramo": 10, "tramos": 2.5}},
+    {"escala_numerica": True}, {"norte_imagen": "no/existe.svg"}, {"leyenda": {"titulo": 3}},
+    {"leyenda": {"fondo": "no"}}, {"color_puntos": "morado claro"}, {"texto_registros": 5},
+    {"autor_extra": ["x"]}, {"capas": [{"ruta": "03_capas/vector/tierra.geojson", "opacidad": 2}]},
+])
+def test_opcion_de_estilo_no_valida_rechaza_sin_tocar_nada(tmp_path, extra):
+    raiz = _proyecto(tmp_path / "proy")
+    with pytest.raises(ValueError):
+        mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv", **extra}, exportar=False)
+    assert not (raiz / "05_mapas" / "opciones_mapa.json").exists()
+    assert not (raiz / "05_mapas" / "mapa.qgz").exists()

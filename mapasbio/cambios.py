@@ -4,7 +4,8 @@ from __future__ import annotations
 import copy
 
 TOLERANCIA_MM = 0.1
-IDS_CONOCIDOS = {"titulo", "mapa", "norte", "escala", "mapa_ubicacion", "leyenda", "src", "fuentes", "autor"}
+IDS_CONOCIDOS = {"titulo", "mapa", "norte", "escala", "mapa_ubicacion", "leyenda", "src", "fuentes", "autor",
+                 "escala_numerica"}
 
 
 def _conocido(ident: str) -> bool:

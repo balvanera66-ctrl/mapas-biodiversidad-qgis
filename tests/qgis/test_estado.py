@@ -285,3 +285,9 @@ def test_restaurar_conserva_edicion_sin_sincronizar(tmp_path):
     assert correcciones.leer(raiz, correcciones.PENDIENTES)[["id_registro", "accion"]].values.tolist() == [
         ["1", "mover"]]
     assert estado.sincronizar_cambios(raiz, qp) == []
+
+
+def test_huella_de_estilo_no_depende_del_orden_de_atributos():
+    # Qt escribe los atributos en otro orden en cada proceso: la segunda corrida veía estilos "cambiados"
+    assert estado._sha1_xml('<!DOCTYPE qgis><qgis a="1" b="2"><x c="3" d="4"/></qgis>') \
+        == estado._sha1_xml('<!DOCTYPE qgis><qgis b="2" a="1"><x d="4" c="3"/></qgis>')

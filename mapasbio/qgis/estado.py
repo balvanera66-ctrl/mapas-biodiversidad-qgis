@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from qgis.core import (
@@ -41,6 +42,11 @@ def _sha1(texto: str) -> str:
     return hashlib.sha1(texto.encode("utf-8")).hexdigest()
 
 
+def _sha1_xml(texto: str) -> str:
+    # Qt escribe los atributos en otro orden en cada proceso (semilla de QHash): se ordenan antes del hash
+    return _sha1(ET.canonicalize(texto))
+
+
 def _clave_capa(capa, proyecto: Path) -> str:
     ruta, *partes = capa.source().split("|")
     fuente = Path(ruta)
@@ -57,7 +63,7 @@ def _estilo_hash(capa) -> str:
     # solo lo visual: con todo el .qml, una columna nueva (p. ej. "fuente" de un punto aprobado) parecía estilo
     capa.exportNamedStyle(doc, QgsReadWriteContext(),
                           QgsMapLayer.Symbology | QgsMapLayer.Labeling | QgsMapLayer.Rendering)
-    return _sha1(doc.toString())
+    return _sha1_xml(doc.toString())
 
 
 def _puntos_hash(qp: QgsProject) -> str:
@@ -124,7 +130,7 @@ def _arbol_hash(grupo) -> str:
     # la ruta (barras) y el orden personalizado cambian al guardar y releer el proyecto sin que nadie edite
     texto = re.sub(r"<custom-order.*?(?:/>|</custom-order>)", "",
                    re.sub(r' source="[^"]*"', "", doc.toString()), flags=re.S)
-    return _sha1(texto)
+    return _sha1_xml(texto)
 
 
 def guardar_foto(proyecto: Path, foto: dict) -> Path:

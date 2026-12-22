@@ -63,6 +63,20 @@ try:
         # "hemisferios": "en",  # coordenadas N/S/E/W (por omisión); "es" para N/S/E/O
         # "contexto": "03_capas/vector/pais.gpkg",          # capa del mapa de ubicación
         # "siluetas": [{"imagen": "05_mapas/siluetas/rhinella.png", "credito": "Rhinella marina: <autor>, PhyloPic, CC BY 3.0"}],
+        # "extension": [xmin, ymin, xmax, ymax],  # en el SRC del mapa; por omisión, los puntos con margen
+        # "posiciones": {"leyenda": [30, 132, None, None], "escala_numerica": [14, 200, 80, 5]},  # mm; None conserva el tamaño
+        # Estilo (todas opcionales; sin ellas el mapa sale como siempre):
+        # "titulo_formato": {"fuente": "Century Gothic", "tamano": 30, "negrita": True, "alineacion": "centro"},  # o "izquierda", "derecha"
+        # "marco_mapa": False,           # sin marco en el mapa principal
+        # "escala_fija": 14000000,       # 1:14 000 000, fijada después de la extensión
+        # "barra_escala": {"km_por_tramo": 140, "tramos": 4, "tramos_izquierda": 0},  # tramos de tamaño fijo
+        # "escala_numerica": True,       # etiqueta "Escala 1:14 000 000 · cada tramo = 1 cm = 140 km" (pide escala_fija y barra_escala)
+        # "norte_imagen": "arrows/NorthArrow_05.svg",  # SVG de QGIS o ruta del proyecto; en negro
+        # "leyenda": {"titulo": "", "fondo": False},   # título y recuadro blanco de la leyenda
+        # "color_puntos": "#c05cd6",     # un solo color para todas las categorías de Registros
+        # "texto_registros": "Registros: iNaturalist (5 203), GBIF (3).",  # reemplaza la línea "Registros: …" de fuentes
+        # "autor_extra": "Escala válida al imprimir en A4 al 100 %",       # va tras " · " en el texto del autor
+        # en cada capa: "opacidad": 0.99  (con < 1 QGIS la pone como imagen en el PDF; útil con miles de polígonos)
     }
     from mapasbio.mapa_opciones import leer_opciones
     ya_hay = bool(leer_opciones(RUTA).get("titulo"))  # con el mapa ya armado manda el archivo
@@ -86,7 +100,11 @@ finally:
 - Si `mapa.qgz` ya existe, primero copia lo hecho a mano (las líneas vienen en `r["manuales"]`:
   ponlas en el informe) y actualiza la composición sin rehacerla.
 - Lanza `ValueError` si hay correcciones de registros pendientes (las aprueba o rechaza el usuario
-  a través del coordinador) o si `tamano` no coincide con la hoja ya armada.
+  a través del coordinador) o si `tamano` no coincide con la hoja ya armada. También si una opción
+  de estilo no es válida (tipo o valor), antes de tocar nada.
+- No retoques la composición en el script después de `componer_mapa` (letra, marco, escala, norte,
+  colores…): usa las opciones de estilo. Al actualizar solo se reaplican las que cambiaron; si una
+  pisa algo hecho a mano en QGIS queda `(MANUAL) revisar a mano: …` en `r["manuales"]`.
 
 Para agregar una silueta a una composición ya armada existe
 `mapasbio.qgis.mapa.agregar_silueta(layout, imagen, credito)`, pero lo normal es pasarlas en

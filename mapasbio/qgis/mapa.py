@@ -32,11 +32,13 @@ from qgis.core import (
     QgsProject,
     QgsRectangle,
     QgsRendererCategory,
+    QgsScaleBarSettings,
     QgsTextFormat,
     QgsUnitTypes,
     QgsVectorFileWriter,
     QgsVectorLayer,
 )
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QFont
 
 from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se reexporta)
@@ -83,6 +85,11 @@ FUENTE = "Arial" if sys.platform == "win32" else "DejaVu Sans"
 _PAGINAS = {"A4": "A4", "carta": "Letter"}
 _MM = QgsUnitTypes.LayoutMillimeters
 _PROPIEDAD = "mapasbio/proyecto"
+_ALINEACIONES = {"izquierda": Qt.AlignLeft, "centro": Qt.AlignHCenter, "derecha": Qt.AlignRight}
+# opciones de estilo que se aplican a un elemento de la composición: qué se avisa si pisan algo hecho a mano
+_ESTILO = {"titulo_formato": "formato del título", "marco_mapa": "marco del mapa", "barra_escala": "barra de escala",
+           "escala_numerica": "escala numérica", "norte_imagen": "imagen del norte",
+           "leyenda": "título y fondo de la leyenda", "autor_extra": "texto del autor"}
 
 
 def _qfont(tam: float, negrita: bool = False) -> QFont:
@@ -150,12 +157,83 @@ def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: 
     capa.setRenderer(QgsCategorizedSymbolRenderer(campo, categorias))
 
 
-def _flecha_norte() -> str | None:
+def _flecha_norte(relativa: str = "arrows/NorthArrow_02.svg") -> str | None:
     for base in QgsApplication.svgPaths():
-        ruta = os.path.join(base, "arrows", "NorthArrow_02.svg")
+        ruta = os.path.join(base, relativa)
         if os.path.exists(ruta):
             return ruta
     return None
+
+
+def _imagen_norte(proyecto: Path, imagen: str) -> str | None:
+    """Ruta del proyecto o ruta dentro de las SVG de QGIS (p. ej. "arrows/NorthArrow_05.svg")."""
+    propia = _ruta(proyecto, imagen)
+    return str(propia) if propia.is_file() else _flecha_norte(imagen)
+
+
+def _texto_escala(escala: float, barra: dict) -> str:
+    """"Escala 1:14 000 000 · cada tramo = 1 cm = 140 km"."""
+    km = barra["km_por_tramo"]
+    return f"Escala 1:{escala:,.0f} · cada tramo = {km * 100000 / escala:g} cm = {km:g} km".replace(",", " ")
+
+
+def _con_texto_registros(fuentes: str, linea: str | None) -> str:
+    """Quita la línea "Registros: …" de las fuentes y pone la dada al final."""
+    if not linea:
+        return fuentes
+    return "\n".join([x for x in fuentes.splitlines() if not x.startswith("Registros:")] + [linea])
+
+
+def _validar_estilo(opciones: dict, proyecto: Path) -> None:
+    """Tipos y valores de las opciones de estilo, antes de tocar el proyecto."""
+    def num(v, minimo=0.0, entero=False) -> bool:
+        return isinstance(v, int if entero else (int, float)) and not isinstance(v, bool) and v >= minimo
+
+    def mal(clave, esperado):
+        raise ValueError(f"Opción '{clave}' no válida: {opciones.get(clave)!r} ({esperado}).")
+
+    def dic(clave, claves) -> dict:
+        v = opciones.get(clave)
+        if not isinstance(v, dict) or set(v) - set(claves):
+            mal(clave, "objeto con " + ", ".join(claves))
+        return v
+
+    if opciones.get("titulo_formato") is not None:
+        v = dic("titulo_formato", ("fuente", "tamano", "negrita", "alineacion"))
+        if not (isinstance(v.get("fuente", "x"), str) and v.get("fuente", "x").strip()
+                and num(v.get("tamano", 1)) and v.get("tamano", 1) > 0 and isinstance(v.get("negrita", True), bool)
+                and str(v.get("alineacion", "izquierda")) in _ALINEACIONES):
+            mal("titulo_formato", "fuente: texto, tamano: número > 0, negrita: true/false, "
+                                  "alineacion: izquierda, centro o derecha")
+    for clave in ("marco_mapa", "escala_numerica"):
+        if opciones.get(clave) is not None and not isinstance(opciones[clave], bool):
+            mal(clave, "true o false")
+    if opciones.get("escala_fija") is not None and not (num(opciones["escala_fija"]) and opciones["escala_fija"] > 0):
+        mal("escala_fija", "número > 0, p. ej. 14000000 para 1:14 000 000")
+    if opciones.get("barra_escala") is not None:
+        v = dic("barra_escala", ("km_por_tramo", "tramos", "tramos_izquierda"))
+        if not (num(v.get("km_por_tramo")) and v["km_por_tramo"] > 0 and num(v.get("tramos", 4), 1, True)
+                and num(v.get("tramos_izquierda", 0), 0, True)):
+            mal("barra_escala", "km_por_tramo: número > 0, tramos: entero ≥ 1, tramos_izquierda: entero ≥ 0")
+    if opciones.get("escala_numerica") and not (opciones.get("escala_fija") and opciones.get("barra_escala")):
+        mal("escala_numerica", "necesita 'escala_fija' y 'barra_escala'")
+    if opciones.get("norte_imagen") is not None and not (
+            isinstance(opciones["norte_imagen"], str) and _imagen_norte(proyecto, opciones["norte_imagen"])):
+        mal("norte_imagen", "ruta de una imagen del proyecto o de las SVG de QGIS, p. ej. arrows/NorthArrow_05.svg")
+    if opciones.get("leyenda") is not None:
+        v = dic("leyenda", ("titulo", "fondo"))
+        if not (isinstance(v.get("titulo", ""), str) and isinstance(v.get("fondo", True), bool)):
+            mal("leyenda", "titulo: texto, fondo: true/false")
+    if opciones.get("color_puntos") is not None and not (
+            isinstance(opciones["color_puntos"], str) and QColor(opciones["color_puntos"]).isValid()):
+        mal("color_puntos", "color como \"#c05cd6\"")
+    for clave in ("texto_registros", "autor_extra"):
+        if opciones.get(clave) is not None and not isinstance(opciones[clave], str):
+            mal(clave, "texto")
+    for c in opciones.get("capas") or []:
+        o = c.get("opacidad") if isinstance(c, dict) else None
+        if o is not None and not (num(o) and 0 <= o <= 1):
+            raise ValueError(f"Opacidad no válida en la capa {c.get('ruta')}: {o!r} (número de 0 a 1).")
 
 
 def _expresion(paso: float, hemisferios: str) -> str:
@@ -209,6 +287,80 @@ def _estilo_leyenda(leyenda: QgsLayoutItemLegend) -> None:
             estilo.setTextFormat(_formato(tam, negrita))
         else:  # QGIS 3.28
             estilo.setFont(_qfont(tam, negrita))
+
+
+def _huellas_estilo(layout) -> dict:
+    """Lo que escriben las opciones de _ESTILO, para saber después si se editó a mano ("opc_<opción>")."""
+    t, b, n, ley, a, e = (layout.itemById(i) for i in ("titulo", "escala", "norte", "leyenda", "autor",
+                                                         "escala_numerica"))
+    m = layout.itemById("mapa")
+    h = {"opc_escala_numerica": e.text() if isinstance(e, QgsLayoutItemLabel) else None}
+    if isinstance(t, QgsLayoutItemLabel):
+        f = t.textFormat()
+        h["opc_titulo_formato"] = [f.font().family(), f.size(), f.font().bold(), int(t.hAlign())]
+    if isinstance(m, QgsLayoutItemMap):
+        h["opc_marco_mapa"] = m.frameEnabled()
+    if isinstance(b, QgsLayoutItemScaleBar):
+        h["opc_barra_escala"] = [b.unitsPerSegment(), b.numberOfSegments(), b.numberOfSegmentsLeft(),
+                                 int(b.segmentSizeMode())]
+    if isinstance(n, QgsLayoutItemPicture):
+        h["opc_norte_imagen"] = [os.path.normcase(os.path.normpath(n.picturePath())), n.svgFillColor().name(),
+                                 n.svgStrokeColor().name()]
+    if isinstance(ley, QgsLayoutItemLegend):
+        h["opc_leyenda"] = [ley.title(), ley.hasBackground()]
+    if isinstance(a, QgsLayoutItemLabel):
+        h["opc_autor_extra"] = a.text()
+    return h
+
+
+def _poner_estilo(layout, proyecto: Path, opciones: dict, clave: str, autor: str) -> None:
+    """Aplica una opción de _ESTILO; sin la opción, el elemento vuelve a como lo arma componer_mapa."""
+    v = opciones.get(clave)
+    item = layout.itemById({"titulo_formato": "titulo", "marco_mapa": "mapa", "barra_escala": "escala",
+                            "escala_numerica": "escala_numerica", "norte_imagen": "norte", "leyenda": "leyenda",
+                            "autor_extra": "autor"}[clave])
+    if clave == "titulo_formato" and isinstance(item, QgsLayoutItemLabel):
+        v = v or {}
+        fmt = _formato(v.get("tamano", 18), v.get("negrita", True))
+        if v.get("fuente"):
+            f = fmt.font()
+            f.setFamily(v["fuente"])
+            fmt.setFont(f)
+        item.setTextFormat(fmt)
+        item.setHAlign(_ALINEACIONES[v.get("alineacion", "izquierda")])
+    elif clave == "marco_mapa" and isinstance(item, QgsLayoutItemMap):
+        item.setFrameEnabled(True if v is None else v)
+    elif clave == "barra_escala" and isinstance(item, QgsLayoutItemScaleBar):
+        if v is None:
+            item.applyDefaultSize(QgsUnitTypes.DistanceKilometers)
+        else:
+            item.setUnitsPerSegment(v["km_por_tramo"])
+            item.setNumberOfSegments(v.get("tramos", 4))
+            item.setNumberOfSegmentsLeft(v.get("tramos_izquierda", 0))
+            item.setSegmentSizeMode(QgsScaleBarSettings.SegmentSizeFixed)
+        item.update()
+    elif clave == "escala_numerica":
+        if not v:
+            if item is not None:
+                layout.removeLayoutItem(item)
+            return
+        if not isinstance(item, QgsLayoutItemLabel):  # bajo la barra de escala; su lugar va en "posiciones"
+            alto = layout.pageCollection().page(0).pageSize().height()
+            item = _etiqueta(layout, "escala_numerica", "", 20, alto - 20, 75, 5, 7)  # formato del pie (src)
+        item.setText(_texto_escala(opciones["escala_fija"], opciones["barra_escala"]))
+    elif clave == "norte_imagen" and isinstance(item, QgsLayoutItemPicture):
+        ruta = _imagen_norte(proyecto, v) if v else _flecha_norte()
+        if ruta:
+            item.setPicturePath(ruta)
+        negro, por_omision = QColor(0, 0, 0), QgsLayoutItemPicture(layout)
+        item.setSvgFillColor(negro if v else por_omision.svgFillColor())
+        item.setSvgStrokeColor(negro if v else por_omision.svgStrokeColor())
+    elif clave == "leyenda" and isinstance(item, QgsLayoutItemLegend):
+        v = v or {}
+        item.setTitle(v.get("titulo", "Leyenda"))
+        item.setBackgroundEnabled(v.get("fondo", True))
+    elif clave == "autor_extra" and isinstance(item, QgsLayoutItemLabel):
+        item.setText(f"{autor} · {v}" if v else autor)
 
 
 def _aplicar_posiciones(layout, posiciones: dict) -> None:
@@ -433,6 +585,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     hemisferios = opciones.get("hemisferios", "en")
     if hemisferios not in ("en", "es"):
         raise ValueError(f"Opción 'hemisferios' no válida: {hemisferios} (usa 'en' para N/S/E/W o 'es' para N/S/E/O).")
+    _validar_estilo(opciones, proyecto)
     dpi = int(opciones.get("dpi", 300))
     titulo = opciones["titulo"]
 
@@ -470,6 +623,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     capas_mapa = [c for c in capas_json if _ruta(proyecto, c["ruta"]).resolve() in usadas]
     siluetas = opciones.get("siluetas") or []
     fuentes = texto_fuentes(capas_mapa, cfg.get("fuentes") or [], [s["credito"] for s in siluetas])
+    fuentes = _con_texto_registros(fuentes, opciones.get("texto_registros"))
+    autor = texto_autor(cfg.get("autor", ""), cfg.get("institucion", ""), date.today().year)
 
     # Al actualizar solo se vuelve a poner lo que cambió desde la última composición: lo demás queda
     # como el usuario lo dejó (leyenda, cuadrícula, mapa de ubicación, capas de cada mapa...).
@@ -490,6 +645,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     escrito = (aplicado or {}).get("escrito") or {}
     actual = foto(qp, proyecto)
     hechas_a_mano = {k for k in escrito if k in HUELLAS and not iguales(actual.get(k), escrito[k])}
+    estilo_actual = _huellas_estilo(layout) if layout is not None else {}
     reescritos = set()
 
     def anotar(grid, paso: float) -> None:
@@ -518,6 +674,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                     raise ValueError(f"No se pudo cargar el estilo .qml de la capa {c['ruta']}: {qml}")
             if c.get("filtro"):
                 capa.setSubsetString(c["filtro"])
+            if c.get("opacidad") is not None:
+                capa.setOpacity(float(c["opacidad"]))
             extras.append(capa)
             if c.get("leyenda", True) is False:
                 ocultas.append(capa)
@@ -532,6 +690,12 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     campo = opciones.get("campo_categoria", "especie")
     _simbologia(temporal, campo, float(opciones.get("tamano_punto", 2.4)),
                 bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)))
+    if opciones.get("color_puntos"):  # un solo color para todas las categorías
+        rend = temporal.renderer()
+        for i, cat in enumerate(rend.categories()):
+            simbolo = cat.symbol().clone()
+            simbolo.setColor(QColor(opciones["color_puntos"]))
+            rend.updateCategorySymbol(i, simbolo)
 
     # Opciones, capas y estilos ya se abrieron sin error. La capa Registros de la corrida anterior se
     # conserva (la leyenda y los mapas la siguen) y se recarga tras reescribir registros.gpkg; sin
@@ -566,7 +730,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         etiquetas = [c.label() for c in temporal.renderer().categories()]
         actuales = [c.label() for c in puntos.renderer().categories()] if hasattr(puntos.renderer(), "categories") \
             else etiquetas
-        if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n") \
+        if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n", "color_puntos") \
                 or actuales != etiquetas:
             avisar(not nueva_capa and "registros" in escrito and _estilo_hash(puntos) != escrito["registros"],
                    "simbología de Registros rehecha desde las opciones")
@@ -658,10 +822,26 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                 _zoom_ubicacion(layout, qp, crs, contexto, extension)
                 reescritos.add("ubicacion")
 
+        for clave, que in _ESTILO.items():
+            if nuevo and opciones.get(clave) is None:
+                continue  # sin la opción queda como lo arma _armar_layout
+            if nuevo or cambio(*((clave, "escala_fija", "barra_escala") if clave == "escala_numerica" else (clave,))):
+                h = f"opc_{clave}"
+                avisar(h in escrito and h in estilo_actual and not iguales(estilo_actual[h], escrito[h]), que)
+                _poner_estilo(layout, proyecto, opciones, clave, autor)
+                reescritos.add(h)
+
         posiciones = opciones.get("posiciones") or {}
         _aplicar_posiciones(layout, posiciones)
-        if "mapa" in posiciones and layout.itemById("mapa") is not None and (nuevo or ext_cambia or cambio("posiciones")):
-            layout.itemById("mapa").zoomToExtent(extension)  # al cambiar el tamaño del mapa, vuelve a la extensión
+        mapa = layout.itemById("mapa")
+        if "mapa" in posiciones and mapa is not None and (nuevo or ext_cambia or cambio("posiciones")):
+            mapa.zoomToExtent(extension)  # al cambiar el tamaño del mapa, vuelve a la extensión
+        if isinstance(mapa, QgsLayoutItemMap) and (nuevo or ext_cambia or cambio("escala_fija", "posiciones")):
+            if opciones.get("escala_fija"):
+                mapa.setScale(float(opciones["escala_fija"]))  # después de la extensión: escala redonda
+            elif cambio("escala_fija") and not nuevo:
+                mapa.zoomToExtent(extension)
+            mapa.updateBoundingRect()
         for ident in opciones.get("quitados") or []:
             item = layout.itemById(ident)
             if item is not None:
@@ -688,7 +868,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         registrar(proyecto, f"opciones del mapa cambiadas: {_opciones_cambiadas(aplicado['opciones'], editadas)}")
     final = foto(qp, proyecto)
     guardar_foto(proyecto, final)  # lo que sigue se compara contra este estado
-    hechas = {**{k: final.get(k) for k in HUELLAS}, "registros": _estilo_hash(puntos)}
+    hechas = {**{k: final.get(k) for k in HUELLAS}, "registros": _estilo_hash(puntos), **_huellas_estilo(layout)}
     if not (nuevo or aplicado is None):  # lo que esta corrida no reescribió conserva su referencia anterior
         hechas.update({k: escrito[k] for k in escrito if k not in reescritos})
     guardar_aplicado(proyecto, {
