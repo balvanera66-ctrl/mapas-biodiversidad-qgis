@@ -82,12 +82,13 @@ ORIG = RUTA / "00_originales"
 cfg = cargar_config(RUTA)
 CRUDOS = ["GBIF_AAAA-MM-DD.csv", "iNaturalist_AAAA-MM-DD.csv"]   # de guardar_crudo
 MANUALES = {"campo.csv": "campo"}          # CSV del usuario, SNIB, UNAM...: {archivo: fuente}; {} si no hay
-partes = [pd.read_csv(ORIG / c, encoding="utf-8", dtype={"fecha": str}) for c in CRUDOS]
-for archivo, fuente in MANUALES.items():
+partes = []
+for archivo, fuente in MANUALES.items():   # primero: entre duplicados se conserva el primero
     if (ORIG / archivo).exists():
         d = leer_csv_campo(ORIG / archivo)   # coma decimal y latitud/longitud OK; GMS se rechaza
         d["fuente"] = fuente
         partes.append(d)
+partes += [pd.read_csv(ORIG / c, encoding="utf-8", dtype={"fecha": str}) for c in CRUDOS]
 todos = pd.concat(partes, ignore_index=True)
 todos["fecha"] = todos["fecha"].fillna("").astype(str).str[:10]  # misma forma de fecha entre fuentes
 # nombre publicado -> nombre aceptado aprobado (Aprobación 2), en TODAS las fuentes y antes de marcar
@@ -113,7 +114,30 @@ aprobados en la Aprobación 2 (`ACEPTADO`, o `SINONIMO` con su línea `nombre: �
 sin autor, y deja el nombre publicado en `especie_publicada`. Un nombre de más de dos palabras
 (subespecie, variedad) se lleva a la especie solo si esa especie está aprobada. Lo demás **no se
 toca**: pon `sin_aprobar` en el informe ("Nombres sin aprobación en los registros") y pregunta al
-coordinador; el revisor los marca ALTA si llegan a `limpio.csv`. Pon `cambios` en el informe.
+coordinador; el revisor los marca ALTA si llegan a `limpio.csv`. Pon `cambios` en el informe y
+separa los "llevado a rango de especie".
+
+Solo se lleva a la especie un trinomio simple ("Género especie subespecie", tercer epíteto en
+minúsculas) de **iNaturalist**, cuya descarga trae los descendientes del taxón consultado. De
+cualquier otra fuente, y los híbridos (×, x), "?", cf., aff., sensu lato o con autor sin
+paréntesis, quedan en `sin_aprobar`.
+
+**Cómo se resuelve un nombre de `sin_aprobar`** (nada se renombra ni se excluye sin el usuario):
+- Si el usuario quiere esos registros con un nombre: agrega el nombre a `especies` de
+  `proyecto.yaml`, vuelve a correr la taxonomía (`taxonomo`) y apruébalo en la Aprobación 2;
+  luego se rehace el marcado.
+- Si rechazó el sinónimo pero quiere conservar el nombre publicado tal cual: registra
+  `nombre: <original> → <original> (decisión de los autores)` como aprobado y pide al `taxonomo`
+  que lo aplique (la fila pasa a `ACEPTADO` con ese mismo nombre); luego se rehace el marcado.
+- Si no quiere esos registros: se quitan con una corrección a mano aprobada y con motivo
+  (borrarlos en la capa "Registros" y `correcciones.aprobar`, ver «Modo en vivo»).
+
+
+**Orden:** entre duplicados (misma especie y fecha a pocos metros) `marcar_registros` conserva el
+primero y marca `duplicado` los demás. Por eso van primero los CSV del usuario (`MANUALES`, sus
+propios datos de campo, empezando por el suyo): se conserva su registro y la copia de GBIF queda
+marcada. Si hay SNIB y iNaturalist, pon iNaturalist antes que SNIB (la observación original antes
+de su copia).
 
 Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéricos, sin columna de
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.
@@ -179,10 +203,24 @@ primera corrida, 62 de 66 registros "en el mar" estaban a menos de 2 km de la co
 SNIB integra observaciones de NaturaLista con su enlace (`url_origen`) y conserva la identificación
 de cuando las copió. Después del marcado, con el Python normal:
 
+Script aparte `scripts/NN_no_vigentes.py`:
+
 ```python
+import pandas as pd
+from pathlib import Path
 from mapasbio.descarga import marcar_copias_no_vigentes
-# consulta iNaturalist solo las que no están en la descarga; `aprobados` como en NN_marcado
+from mapasbio.proyecto import aprobaciones, registrar
+from mapasbio.taxonomia import nombres_aprobados
+
+RUTA = Path(r"<ruta del proyecto>")
+archivo = RUTA / "02_depuracion" / "registros_marcados.csv"
+nombres = pd.read_csv(RUTA / "01_taxonomia" / "nombres.csv", encoding="utf-8", dtype=str).fillna("")
+aprobados = nombres_aprobados(nombres.to_dict("records"), aprobaciones(RUTA))
+marcado = pd.read_csv(archivo, encoding="utf-8", dtype={"fecha": str, "id_registro": str})
+# consulta iNaturalist solo las que no están en la descarga
 marcado = marcar_copias_no_vigentes(marcado, aprobados=aprobados)
+marcado.to_csv(archivo, index=False, encoding="utf-8")
+registrar(RUTA, f"depuración: {int(marcado.marca_observacion_no_vigente.sum())} copias marcadas observacion_no_vigente")
 ```
 
 Marca las que ya no existen, ya no son de grado de investigación o ya no son la especie (en la

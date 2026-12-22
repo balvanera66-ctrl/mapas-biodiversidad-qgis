@@ -381,7 +381,7 @@ def test_metodos_reporta_umbrales_de_cada_criterio(tmp_path):
             "en especies con al menos 10 registros; 1 registro)") in m
     assert "en_mar (a más de 2 km de tierra; 1 registro)" in m
     assert "fuera_del_area (fuera del polígono del área de estudio; 1 registro)" in m
-    assert "fuera_de_fechas (fuera de 2000-01-01 a 2020-12-31; 1 registro)" in m
+    assert "fuera_de_fechas (fuera del periodo del 2000-01-01 al 2020-12-31; 1 registro)" in m
     assert "coord_cero (1 registro)" in m
 
 
@@ -392,3 +392,13 @@ def test_metodos_sin_parametros_omite_umbrales(tmp_path):
           {"motivos": ["incertidumbre_alta"], "conteos": {"incertidumbre_alta": 4}, "parametros": "x"})
     m = redactar_metodos(p)
     assert "incertidumbre_alta (4 registros)" in m and IA in m
+
+
+def test_revision_avisa_cadena_de_nombres_aprobados(tmp_path):
+    p = _limpio(tmp_path)
+    pd.DataFrame([{"nombre_original": "Bufo marinus", "nombre_aceptado": "Rhinella marina", "estado": "SINONIMO"},
+                  {"nombre_original": "Rhinella marina", "nombre_aceptado": "Rhinella horribilis",
+                   "estado": "SINONIMO"}]).to_csv(p / "01_taxonomia" / "nombres.csv", index=False)
+    registrar(p, "nombre: Rhinella marina → Rhinella horribilis (ASW)", aprobado=True)
+    r = [x for x in revisar_proyecto(p) if x["gravedad"] == "MEDIA"]
+    assert len(r) == 1 and "Bufo marinus → Rhinella marina" in r[0]["detalle"]

@@ -121,3 +121,9 @@ Tres hallazgos de corrección científica, cada uno con su prueba:
   `redactar_metodos` los pone junto a cada criterio ("incertidumbre_alta (incertidumbre
   declarada de 10 km o más; 521 registros)"). Los `exclusiones.json` anteriores, sin
   `parametros`, dan el párrafo de antes sin error.
+- **Revisión de la tanda B1.** Un nombre de varias palabras ya no se lleva solo a la especie
+  aprobada: únicamente un trinomio simple de iNaturalist ("Género especie subespecie"); híbridos,
+  "?", cf., sensu lato y trinomios de otras fuentes quedan en `sin_aprobar`. La Aprobación 3
+  muestra los nombres armonizados y los sin aprobar, con cómo resolverlos. En el marcado, los CSV
+  del usuario van primero (entre duplicados se conserva su registro). `parametros` valida tipos.
+  El revisor avisa (MEDIA) de cadenas de nombres aprobados (A → B y B → C).

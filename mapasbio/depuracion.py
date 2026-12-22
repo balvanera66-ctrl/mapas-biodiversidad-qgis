@@ -81,19 +81,33 @@ def _claves_aprobadas(aprobados: dict[str, str]) -> dict[str, str]:
     return claves
 
 
-def nombre_aprobado(nombre, claves: dict[str, str]) -> tuple[str | None, bool]:
+_EPITETO = re.compile(r"^[a-z][a-z-]+$")
+
+
+def binomio_de_trinomio(nombre) -> str | None:
+    """"Género especie subespecie" -> "Género especie"; None para cualquier otra forma.
+
+    Solo un tercer epíteto en minúsculas (no "x" de híbrido): "×", "?", cf., aff., sensu lato,
+    autores o más de tres palabras no se adivinan.
+    """
+    palabras = _limpiar(nombre if isinstance(nombre, str) else "").split()
+    if len(palabras) == 3 and _EPITETO.match(palabras[2]) and palabras[2] != "x":
+        return " ".join(palabras[:2])
+    return None
+
+
+def nombre_aprobado(nombre, claves: dict[str, str], subir_a_especie: bool = False) -> tuple[str | None, bool]:
     """(nombre aceptado, llevado a especie) según las claves de _claves_aprobadas; (None, False) si no hay.
 
-    Un nombre de más de dos palabras (subespecie, variedad o autor sin paréntesis) cuyo binomio está
-    aprobado se lleva al nombre aceptado de esa especie; si el binomio no está aprobado no se toca.
+    Con `subir_a_especie` (solo nombres de iNaturalist: descendientes del taxón consultado), un
+    trinomio cuyo binomio está aprobado se lleva al nombre aceptado de esa especie.
     """
     k = _clave(nombre)
     if k in claves:
         return claves[k], False
-    palabras = k.split()
-    binomio = " ".join(palabras[:2])
-    if len(palabras) > 2 and binomio in claves:
-        return claves[binomio], True
+    binomio = binomio_de_trinomio(nombre) if subir_a_especie else None
+    if binomio and _clave(binomio) in claves:
+        return claves[_clave(binomio)], True
     return None, False
 
 
@@ -102,7 +116,8 @@ def armonizar_especies(df: pd.DataFrame, aprobados: dict[str, str]) -> tuple[pd.
 
     `aprobados`: original -> aceptado de mapasbio.taxonomia.nombres_aprobados. Se aplica a todas las
     fuentes antes de marcar, para que duplicados y atípicos se calculen por especie y la leyenda no
-    muestre sinónimos como especies aparte. Los nombres sin aprobación se dejan tal cual.
+    muestre sinónimos como especies aparte. Los nombres sin aprobación se dejan tal cual; un
+    trinomio solo se lleva a la especie aprobada si viene de iNaturalist (ver nombre_aprobado).
     Si `especie_publicada` ya existe (otra corrida), se parte de ella: nunca se pierde el nombre publicado.
     Devuelve (tabla, cambios, sin_aprobar): textos para la bitácora y el informe, con conteos.
     """
@@ -112,7 +127,9 @@ def armonizar_especies(df: pd.DataFrame, aprobados: dict[str, str]) -> tuple[pd.
         previa = out["especie_publicada"].fillna("").astype(str)
         especie = previa.where(previa != "", especie)
     claves = _claves_aprobadas(aprobados)
-    resultado = [nombre_aprobado(e, claves) for e in especie]
+    inat = out["fuente"].fillna("").astype(str).str.lower().eq("inaturalist") if "fuente" in out \
+        else pd.Series(False, index=out.index)
+    resultado = [nombre_aprobado(e, claves, i) for e, i in zip(especie, inat)]
     out["especie_publicada"] = especie
     out["especie"] = [a if a else e for (a, _), e in zip(resultado, especie)]
     cambios, sin_aprobar = {}, {}
@@ -272,6 +289,13 @@ def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
     desconocidos = sorted(set(parametros or {}) - set(PARAMETROS))
     if desconocidos:
         raise ValueError(f"Parámetros desconocidos: {desconocidos}; los válidos son {list(PARAMETROS)}")
+    for k, v in (parametros or {}).items():
+        if k == "fechas":
+            if v is not None and not (isinstance(v, (list, tuple)) and len(v) == 2 and all(
+                    isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x) for x in v)):
+                raise ValueError(f"Parámetro fechas: {v!r}; usa [inicio, fin] en AAAA-MM-DD o None.")
+        elif isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+            raise ValueError(f"Parámetro {k}: {v!r}; debe ser un número (no texto).")
     carpeta = Path(ruta_proyecto) / "02_depuracion"
     carpeta.mkdir(parents=True, exist_ok=True)
     marcado.to_csv(carpeta / "registros_marcados.csv", index=False, encoding="utf-8")
@@ -281,7 +305,8 @@ def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
              "conteos": {k: int(_marca(marcado, k).sum()) for k in motivos_aprobados},  # se traslapan
              "total": len(marcado), "conservados": len(limpio)}
     if parametros:
-        datos["parametros"] = {k: list(v) if k == "fechas" else v for k, v in parametros.items()}
+        datos["parametros"] = {k: list(v) if k == "fechas" and v is not None else v
+                               for k, v in parametros.items()}
     (carpeta / "exclusiones.json").write_text(
         json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     return destino

@@ -39,7 +39,9 @@ def reaplicar(filas):
             continue
         original, aceptado, fuente = m.groups()
         for f in filas:
-            if f["nombre_original"] == original and f["estado"] in ("REVISAR", "NO_ENCONTRADO"):
+            # un SINONIMO solo si los autores decidieron conservar el nombre publicado (original → original)
+            if f["nombre_original"] == original and (f["estado"] in ("REVISAR", "NO_ENCONTRADO")
+                                                     or aceptado == original):
                 f.update(nombre_aceptado=aceptado, fuente=fuente, fecha_consulta=date.today().isoformat(),
                          estado="ACEPTADO" if aceptado == original else "SINONIMO")
                 hechas.append(linea)
@@ -101,7 +103,8 @@ El coordinador te pasa las decisiones que **ya** registró en la bitácora como
 `(APROBADO) nombre: <original> → <aceptado> (<fuente>)`. Compruébalo con
 `mapasbio.proyecto.aprobaciones(RUTA)`; si una decisión no está, no la apliques y avisa.
 En un script nuevo numerado, lee `01_taxonomia/nombres.csv` (con `csv.DictReader`, UTF-8),
-aplica la misma función `reaplicar` del paso 1 (solo toca filas `REVISAR` o `NO_ENCONTRADO` con
+aplica la misma función `reaplicar` del paso 1 (solo toca filas `REVISAR` o `NO_ENCONTRADO`, o un
+`SINONIMO` cuya decisión aprobada es conservar el nombre publicado `<original> → <original>`, con
 decisión aprobada: `nombre_aceptado`, `estado` → `ACEPTADO` o `SINONIMO`, `fuente` → catálogo
 consultado, `fecha_consulta` → hoy), guárdalo con `guardar_tabla` y registra:
 `registrar(RUTA, "taxonomía: aplicadas N decisiones aprobadas en nombres.csv")`.

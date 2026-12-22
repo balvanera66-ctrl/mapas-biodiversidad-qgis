@@ -135,9 +135,14 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         if nombres.empty or faltan:
             add("ALTA", "Taxonomía incompleta",
                 "Especies sin resultado en nombres.csv: " + (", ".join(map(str, faltan)) or "(archivo vacío)") + ".")
+        aprob = nombres_aprobados(nombres.to_dict("records"), aprobadas)
+        for o, a in aprob.items():  # cadena A -> B y B -> C: B no es el nombre final
+            if a != o and aprob.get(a, a) != a:
+                add("MEDIA", "Taxonomía", f"Cadena de nombres: {o} → {a}, pero {a} → {aprob[a]} también está "
+                    f"aprobado; revisa cuál es el nombre aceptado (los registros de {o} quedan como {a}).")
         limpio_n, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["especie"])
         if limpio_n is not None:  # sin columna especie (u otro error de lectura): lo revisan otras líneas
-            validos = set(nombres_aprobados(nombres.to_dict("records"), aprobadas).values())
+            validos = set(aprob.values())
             c = limpio_n.loc[~limpio_n["especie"].isin(validos), "especie"].value_counts()
             if len(c):
                 add("ALTA", "Taxonomía", "limpio.csv tiene registros con nombres que no son un nombre aceptado "
@@ -352,7 +357,7 @@ def _umbrales(p) -> dict:
         out["fuera_del_area"] = f"a más de {km(m)} del área de estudio" if m else "fuera del polígono del área de estudio"
     f = p.get("fechas")
     if isinstance(f, list) and len(f) == 2 and all(isinstance(x, str) for x in f):
-        out["fuera_de_fechas"] = f"fuera de {f[0]} a {f[1]}"
+        out["fuera_de_fechas"] = f"fuera del periodo del {f[0]} al {f[1]}"
     return {k: v + "; " for k, v in out.items()}
 
 

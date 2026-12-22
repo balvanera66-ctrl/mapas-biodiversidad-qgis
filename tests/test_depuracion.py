@@ -291,18 +291,18 @@ def test_armonizar_sinonimo_de_campo_une_especie_y_detecta_duplicado_entre_fuent
                  "Bufo marinus,20.5,-89.1,2021-03-05\n", encoding="utf-8")
     gbif = _df([{"especie": "Rhinella horribilis", "lat": 20.1234, "lon": -89.5678, "fecha": "2021-03-04",
                  "fuente": "GBIF"}])
-    todos = pd.concat([gbif, leer_csv_campo(p)], ignore_index=True)
+    todos = pd.concat([leer_csv_campo(p), gbif], ignore_index=True)  # campo primero, como en NN_marcado
     sin = marcar_registros(todos)
     assert sin["marca_duplicado"].sum() == 0 and sin["especie"].nunique() == 3  # el fallo de antes
     armonizado, cambios, sin_aprobar = armonizar_especies(todos, APROBADOS)
     assert list(armonizado["especie"]) == ["Rhinella horribilis"] * 3
-    assert list(armonizado["especie_publicada"]) == ["Rhinella horribilis", "Bufo marinus (Linnaeus, 1758)",
-                                                     "Bufo marinus"]
+    assert list(armonizado["especie_publicada"]) == ["Bufo marinus (Linnaeus, 1758)", "Bufo marinus",
+                                                     "Rhinella horribilis"]
     assert cambios == ["Bufo marinus (Linnaeus, 1758) -> Rhinella horribilis (1 registro)",
                        "Bufo marinus -> Rhinella horribilis (1 registro)"]
     assert sin_aprobar == []
     marcado = marcar_registros(armonizado)
-    assert list(marcado["marca_duplicado"]) == [False, True, False]
+    assert list(marcado["marca_duplicado"]) == [False, False, True]  # se conserva el de campo, no la copia
     assert marcado["especie"].unique().tolist() == ["Rhinella horribilis"]  # una sola categoría en la leyenda
 
 
@@ -345,3 +345,28 @@ def test_guardar_depuracion_guarda_parametros(tmp_path):
     assert j["parametros"] == p
     with pytest.raises(ValueError, match="umbral_km"):
         guardar_depuracion(marcado, limpio, ["coord_cero"], tmp_path, parametros={"umbral_km": 5})
+
+
+def test_armonizar_no_adivina_hibridos_dudas_ni_trinomios_fuera_de_inaturalist():
+    # revisión de la tanda B1: con "Rhinella marina" aprobado, todo esto se volvía "Rhinella marina"
+    from mapasbio.depuracion import armonizar_especies
+    raros = ["Rhinella marina × Rhinella horribilis", "Rhinella marina x horribilis", "Rhinella marina ?",
+             "Rhinella marina sensu lato", "Rhinella cf. marina", "Rhinella marina Linnaeus"]
+    filas = [{"especie": n, "lat": 20.1, "lon": -89.1, "fuente": "iNaturalist"} for n in raros]
+    filas += [{"especie": "Rhinella marina horribilis", "lat": 20.2, "lon": -89.2, "fuente": "campo"},
+              {"especie": "Rhinella marina horribilis", "lat": 20.3, "lon": -89.3, "fuente": "SNIB-CONABIO"},
+              {"especie": "Rhinella marina horribilis", "lat": 20.4, "lon": -89.4, "fuente": "iNaturalist"}]
+    out, cambios, sin_aprobar = armonizar_especies(_df(filas), {"Rhinella marina": "Rhinella marina"})
+    assert list(out["especie"]) == raros + ["Rhinella marina horribilis"] * 2 + ["Rhinella marina"]
+    assert cambios == ["Rhinella marina horribilis -> Rhinella marina (1 registro; llevado a rango de especie)"]
+    assert sin_aprobar == [f"{n} (1 registro)" for n in raros] + ["Rhinella marina horribilis (2 registros)"]
+
+
+def test_guardar_depuracion_valida_tipos_de_parametros(tmp_path):
+    crear_proyecto(tmp_path, {})
+    marcado = marcar_registros(_df([{"lat": 1.2345, "lon": 1.2345}]))
+    for malo in ({"decimales_duplicado": "4"}, {"umbral_atipico_km": True}, {"fechas": "2000-01-01"},
+                 {"fechas": ["2000", "2020"]}):
+        with pytest.raises(ValueError):
+            guardar_depuracion(marcado, marcado, [], tmp_path, parametros=malo)
+    guardar_depuracion(marcado, marcado, [], tmp_path, parametros={"fechas": None, "margen_en_mar_m": 0})

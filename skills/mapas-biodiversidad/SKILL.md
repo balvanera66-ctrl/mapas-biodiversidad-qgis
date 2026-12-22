@@ -232,6 +232,21 @@ excluyen. Por cada motivo aprobado, una llamada con este texto exacto y nada má
 `registrar(ruta, "exclusión: <motivo>", aprobado=True)` (p. ej. `"exclusión: duplicado"`).
 Luego pide al `depurador` que genere el CSV limpio con esos motivos.
 
+Muestra también los **nombres armonizados** del informe (`cambios`: publicado → aceptado
+aprobado, con conteos), resaltando los "llevado a rango de especie" (subespecies de iNaturalist
+contadas como la especie), y los **nombres sin aprobación** (`sin_aprobar`), que quedaron tal
+cual y saldrían como especies aparte. Pregunta qué hacer con cada uno de estos últimos.
+
+**Cómo se resuelve un nombre de `sin_aprobar`** (nada se renombra ni se excluye sin el usuario):
+- Si el usuario quiere esos registros con un nombre: agrega el nombre a `especies` de
+  `proyecto.yaml`, vuelve a correr la taxonomía (`taxonomo`) y apruébalo en la Aprobación 2;
+  luego se rehace el marcado.
+- Si rechazó el sinónimo pero quiere conservar el nombre publicado tal cual: registra
+  `nombre: <original> → <original> (decisión de los autores)` como aprobado y pide al `taxonomo`
+  que lo aplique (la fila pasa a `ACEPTADO` con ese mismo nombre); luego se rehace el marcado.
+- Si no quiere esos registros: se quitan con una corrección a mano aprobada y con motivo
+  (borrarlos en la capa "Registros" y `correcciones.aprobar`, ver «Modo en vivo»).
+
 ## Aprobación 4 — Capas y SRC
 
 Muestra el SRC propuesto con su razón (`elegir_src`), la lista de capas (ruta, fuente, licencia,

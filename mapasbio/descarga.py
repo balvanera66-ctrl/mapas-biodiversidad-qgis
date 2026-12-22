@@ -101,13 +101,14 @@ def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
     con `aprobados` (mapasbio.taxonomia.nombres_aprobados), por su nombre aceptado aprobado (un
     sinónimo aprobado también). Agrega el motivo a `motivos`.
     """
-    from mapasbio.depuracion import _claves_aprobadas, _clave, agregar_motivo, nombre_aprobado  # circular
+    from mapasbio.depuracion import (  # circular
+        _claves_aprobadas, _clave, agregar_motivo, binomio_de_trinomio, nombre_aprobado)
 
     claves = _claves_aprobadas(aprobados or {})
 
-    def especie(nombre):
-        aceptado, _ = nombre_aprobado(nombre, claves)
-        return _clave(aceptado) if aceptado else " ".join(_clave(nombre).split()[:2])
+    def especie(nombre):  # a rango de especie solo un trinomio simple; híbridos, cf., etc. quedan tal cual
+        aceptado, _ = nombre_aprobado(nombre, claves, subir_a_especie=True)
+        return _clave(aceptado or binomio_de_trinomio(nombre) or nombre)
 
     out = df.copy()
     marca = pd.Series(False, index=out.index)
