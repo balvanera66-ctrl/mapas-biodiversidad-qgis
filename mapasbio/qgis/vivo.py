@@ -40,6 +40,10 @@ def correr_script(script: Path) -> None:
         raise ValueError(
             f"{script} no está en la carpeta scripts/ de un proyecto (con proyecto.yaml)"
         )
+    if en_vivo():  # lo que el script cambie en el proyecto abierto queda trazado a él
+        from mapasbio.proyecto import registrar
+
+        registrar(script.parent.parent, f"script corrido en vivo: {script.name}")
     runpy.run_path(str(script), run_name="__main__")
 
 

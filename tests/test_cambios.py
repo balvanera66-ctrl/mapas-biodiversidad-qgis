@@ -161,3 +161,12 @@ def test_foto_vieja_sin_huellas_no_da_cambios():
     b = _foto()
     b.update(leyenda="h", ubicacion=[0.0, 0.0, 1.0, 1.0], cuadricula=0.5)
     assert cambios.diferencias(_foto(), b) == []
+
+
+def test_capa_nueva_ya_listada_no_se_duplica():
+    a, b = _foto(), _foto()
+    b["capas"]["03_capas/vector/rios.geojson"] = {
+        "nombre": "rios", "visible": True, "filtro": "", "estilo_hash": "b"}
+    opciones = {"capas": ["03_capas/vector/tierra.geojson", {"ruta": "03_capas/vector/rios.geojson"}]}
+    nuevas, pendientes = cambios.aplicar_diferencias(opciones, cambios.diferencias(a, b))
+    assert nuevas == opciones and pendientes == []

@@ -99,7 +99,9 @@ def aplicar_diferencias(opciones: dict, difs: list[dict]) -> tuple[dict, list[di
         elif tipo == "extension" and d["ahora"] and len(d["ahora"]) == 4:
             nuevas["extension"] = list(d["ahora"])
         elif tipo == "capa_nueva":
-            nuevas.setdefault("capas", []).append({"ruta": d["clave"]})
+            capas = nuevas.setdefault("capas", [])
+            if _indice_capa(capas, d["clave"]) is None:  # ya listada (p. ej. de capas.json): no se duplica
+                capas.append({"ruta": d["clave"]})
         elif tipo in ("filtro", "nombre_capa", "capa_quitada"):
             capas = nuevas.setdefault("capas", [])
             i = _indice_capa(capas, d["clave"])

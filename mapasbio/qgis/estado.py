@@ -14,6 +14,7 @@ from qgis.core import (
     QgsLayoutItemLegend,
     QgsLayoutItemMap,
     QgsLayoutItemPage,
+    QgsMapLayer,
     QgsPrintLayout,
     QgsProject,
     QgsReadWriteContext,
@@ -50,7 +51,9 @@ def _clave_capa(capa, proyecto: Path) -> str:
 
 def _estilo_hash(capa) -> str:
     doc = QDomDocument()
-    capa.exportNamedStyle(doc)
+    # solo lo visual: con todo el .qml, una columna nueva (p. ej. "fuente" de un punto aprobado) parecía estilo
+    capa.exportNamedStyle(doc, QgsReadWriteContext(),
+                          QgsMapLayer.Symbology | QgsMapLayer.Labeling | QgsMapLayer.Rendering)
     return _sha1(doc.toString())
 
 
