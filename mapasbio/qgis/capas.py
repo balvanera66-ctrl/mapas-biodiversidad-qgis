@@ -104,7 +104,10 @@ def _a_temporal_y_reemplazar(salida: Path, escribir) -> Path:
                                  "otra ruta de salida.") from None
     finally:
         for f in _con_base(salida.parent, base):
-            f.unlink(missing_ok=True)
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:  # un temporal que no se deja borrar no tapa el error de verdad
+                pass
     return salida
 
 

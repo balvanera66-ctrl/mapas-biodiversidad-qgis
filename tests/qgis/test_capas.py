@@ -162,3 +162,18 @@ def test_reproyectar_sobre_capa_abierta_da_error_claro(tmp_path):
         capas.reproyectar(entrada, "EPSG:32616", salida)
     assert salida.read_bytes() == antes
     assert [p.name for p in tmp_path.iterdir() if "tmp" in p.name] == []
+
+
+def test_temporal_que_no_se_borra_no_tapa_el_error(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    def falla(ruta):
+        Path(ruta).write_text("a medias", encoding="utf-8")
+        raise RuntimeError("falló Processing")
+
+    def no_borra(self, missing_ok=False):
+        raise PermissionError("bloqueado")
+
+    monkeypatch.setattr(Path, "unlink", no_borra)
+    with pytest.raises(RuntimeError, match="falló Processing"):
+        capas._a_temporal_y_reemplazar(tmp_path / "salida.gpkg", falla)

@@ -77,9 +77,12 @@ Cuatro hallazgos de la auditoría de estabilidad, cada uno con su prueba:
   porque esta tendría que rehacer capa, mapas, etiqueta, cuadrícula y ubicación, y una `extension`
   de las opciones quedaría en unidades del SRC anterior sin que nada lo note. Una prueba
   comprueba que, tras borrar la composición, el punto (-89, 21) queda en su lugar en EPSG:6372.
+  La comprobación mira los dos mapas de la composición y la capa Registros que se reutilizaría
+  (por id, aunque esté renombrada): un ítem cambiado a mano al SRC nuevo no la salta.
 - **Registros sin coordenadas (I1).** Las filas con lat/lon vacías, no numéricas o fuera de rango
   ya no entran a la capa ni a los n de la leyenda; queda una línea en la bitácora con cuántas son
-  (siguen en `limpio.csv`). `cambios_en_registros` las salta, y también los puntos sin geometría
+  (siguen en `limpio.csv`; la línea solo se repite si el número cambia). El párrafo de métodos
+  no los cuenta en el mapa final y dice cuántos no se dibujaron. `cambios_en_registros` las salta, y también los puntos sin geometría
   de mapas anteriores: un punto agregado a mano ya no tumba la sincronización con `float("")`.
 - **Salida abierta en QGIS (I8).** `reproyectar` y `recortar` escriben a un temporal y luego lo
   reemplazan. Una salida existente se sobrescribe; si la capa está abierta, sale "Cierra o quita la

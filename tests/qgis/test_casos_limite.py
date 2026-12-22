@@ -455,7 +455,7 @@ def test_cambio_de_src_con_mapa_hecho_da_error_claro_sin_tocar_nada(tmp_path):
                 "05_mapas/registros.gpkg", "05_mapas/mapa.json")
     antes = {a: (raiz / a).read_bytes() for a in archivos}
     _src(raiz, "EPSG:6372")
-    with pytest.raises(ValueError, match=r"EPSG:32616.*EPSG:6372.*[Bb]orra la composición"):
+    with pytest.raises(ValueError, match=r"pide EPSG:6372.*EPSG:32616.*[Bb]orra la composición"):
         mapa.componer_mapa(raiz)
     assert {a: (raiz / a).read_bytes() for a in archivos} == antes
 
@@ -558,3 +558,69 @@ def test_exportacion_fallida_no_cambia_png_ni_mapa_json(tmp_path, monkeypatch):
         mapa.componer_mapa(raiz)
     assert {a: (raiz / a).read_bytes() for a in archivos} == antes
     assert sorted(x.name for x in (raiz / "05_mapas").glob("*tmp*")) == []
+
+
+# Revisión de la tanda A
+
+
+def test_item_del_mapa_cambiado_a_mano_no_salta_el_error_de_src(tmp_path):
+    from qgis.core import QgsCoordinateReferenceSystem
+
+    raiz = _proyecto(tmp_path / "proy")
+    _src(raiz, "EPSG:32616")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = _leer(qgz)
+    p.layoutManager().layoutByName("Mapa").itemById("mapa").setCrs(QgsCoordinateReferenceSystem("EPSG:6372"))
+    p.mapLayersByName("Registros")[0].setName("Mis registros")  # renombrada: se busca por id
+    assert p.write(str(qgz))
+    _src(raiz, "EPSG:6372")
+    antes = qgz.read_bytes()
+    with pytest.raises(ValueError, match="la capa Registros está en EPSG:32616") as e:
+        mapa.componer_mapa(raiz, exportar=False)
+    assert "el mapa principal" not in str(e.value) and "O deja 'src'" not in str(e.value)  # mezcla: sin atajo
+    assert qgz.read_bytes() == antes
+    p = _leer(qgz)  # lo que pide el error: borrar la composición y volver a componer
+    p.layoutManager().removeLayout(p.layoutManager().layoutByName("Mapa"))
+    assert p.write(str(qgz))
+    mapa.componer_mapa(raiz, exportar=False)
+    p = _leer(qgz)
+    puntos = [c for c in p.mapLayers().values() if c.type() == c.VectorLayer and "registros.gpkg" in c.source()]
+    assert len(puntos) == 1 and puntos[0].crs().authid() == "EPSG:6372"  # la renombrada no se queda
+    assert any(abs(q.x() + 89.0) < 1e-6 and abs(q.y() - 21.0) < 1e-6 for q in _en_grados(puntos[0]))
+
+
+def test_linea_de_sin_coordenadas_solo_cuando_cambia(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    limpio = raiz / "02_depuracion" / "limpio.csv"
+    limpio.write_text("especie,lat,lon\nBufo marinus,21.0,-89.0\nBufo marinus,,\n", encoding="utf-8")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    _editar_opciones(raiz, tamano_punto=3.0)
+    mapa.componer_mapa(raiz, exportar=False)
+    assert _bitacora(raiz).count("sin coordenadas válidas") == 1
+    limpio.write_text(limpio.read_text(encoding="utf-8") + "Bufo marinus,NA,-89\n", encoding="utf-8")
+    mapa.componer_mapa(raiz, exportar=False)
+    assert "2 registros de 02_depuracion/limpio.csv sin coordenadas válidas" in _bitacora(raiz)
+
+
+def test_todas_las_filas_sin_coordenadas_lo_dice(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    (raiz / "02_depuracion" / "limpio.csv").write_text("especie,lat,lon\nBufo marinus,,\nBufo marinus,95,0\n",
+                                                       encoding="utf-8")
+    with pytest.raises(ValueError, match="las 2 filas .* no tienen coordenadas válidas"):
+        mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+
+
+def test_png_de_solo_lectura_lo_dice(tmp_path):
+    import os
+    import stat
+
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC))
+    png = raiz / "05_mapas" / "mapa.png"
+    os.chmod(png, stat.S_IREAD)
+    try:
+        with pytest.raises(ValueError, match="solo lectura"):
+            mapa.componer_mapa(raiz)
+    finally:
+        os.chmod(png, stat.S_IREAD | stat.S_IWRITE)

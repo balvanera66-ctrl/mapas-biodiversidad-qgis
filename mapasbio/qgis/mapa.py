@@ -455,8 +455,9 @@ def _quitar_capas(qp: QgsProject, capas) -> None:
 
 
 def _capas_previas(qp: QgsProject, layout) -> list:
-    """Capas que puso la corrida anterior: Registros y las de los mapas de la composición."""
-    capas = list(qp.mapLayersByName("Registros"))
+    """Capas que puso la corrida anterior: Registros (también renombrada) y las de los mapas de la composición."""
+    capas = [c for c in qp.mapLayers().values() if c.name() == "Registros"
+             or [p.lower() for p in Path(c.source().split("|")[0]).parts[-2:]] == ["05_mapas", "registros.gpkg"]]
     for ident in ("mapa", "mapa_ubicacion"):
         item = layout.itemById(ident) if layout is not None else None
         if isinstance(item, QgsLayoutItemMap):
@@ -636,7 +637,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     if not crs.isValid():
         raise ValueError(f"SRC no válido en proyecto.yaml: {crs_id}")
     if layout is not None and not v1:
-        _mismo_src(layout, qp, crs, opciones)
+        _mismo_src(layout, qp, crs, opciones, leer_aplicado(proyecto))
 
     qp.setCrs(crs, True)  # True: fija el elipsoide del SRC; sin él la barra de escala falla en SRC geográficos
     md = qp.metadata()
@@ -723,6 +724,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
 
     temporal, sin_coordenadas = _puntos_temporales(proyecto, opciones["puntos"], crs_id)
     if temporal.featureCount() == 0:
+        if sin_coordenadas:
+            raise ValueError(f"No hay puntos que mapear: las {sin_coordenadas} filas de {opciones['puntos']} no tienen "
+                             "coordenadas válidas (lat/lon vacías, no numéricas o fuera de rango).")
         raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
     campo = opciones.get("campo_categoria", "especie")
     _simbologia(temporal, campo, float(opciones.get("tamano_punto", 2.4)),
@@ -910,7 +914,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                  + "".join(f"; reescribe {s} antes de volver a correrlo" for s in retocan))
         registrar(proyecto, linea)
         manuales.append(linea)
-    if sin_coordenadas:
+    if sin_coordenadas and sin_coordenadas != (aplicado or {}).get("sin_coordenadas"):  # solo si cambia
         registrar(proyecto, f"{sin_coordenadas} {'registro' if sin_coordenadas == 1 else 'registros'} de "
                             f"{opciones['puntos']} sin coordenadas válidas (lat/lon vacías, no numéricas o fuera de "
                             f"rango) {'queda' if sin_coordenadas == 1 else 'quedan'} fuera del mapa y de los n de "
@@ -924,6 +928,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         hechas.update({k: escrito[k] for k in escrito if k not in reescritos})
     guardar_aplicado(proyecto, {
         "opciones": opc_json, "capas": def_capas, "extension": ext_lista, "fuentes": fuentes, "escrito": hechas,
+        "sin_coordenadas": sin_coordenadas,
         "ids": {"registros": [puntos.id()], "extras": [c.id() for c in extras],
                 "contexto": [c.id() for c in contexto]}})
     if not exportar:
@@ -944,12 +949,19 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         os.replace(pdf_tmp, pdf)
         os.replace(png_tmp, png)
     finally:
-        png_tmp.unlink(missing_ok=True)
-        pdf_tmp.unlink(missing_ok=True)
+        _borrar_temporales([png_tmp, pdf_tmp])
 
     resultado = {"qgz": qgz, "png": png, "pdf": pdf, "faltantes": faltantes}
     guardar_resultado(proyecto, resultado)
     return {**resultado, "manuales": manuales}
+
+
+def _borrar_temporales(archivos) -> None:
+    for f in archivos:
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:  # un temporal que no se deja borrar no tapa el error de verdad
+            pass
 
 
 def _sin_bloqueo(*archivos: Path) -> None:
@@ -960,25 +972,38 @@ def _sin_bloqueo(*archivos: Path) -> None:
                 with open(archivo, "r+b"):  # abrir para escribir sin cambiar nada
                     pass
             except PermissionError:
+                if not os.access(archivo, os.W_OK):
+                    raise ValueError(f"{archivo} es de solo lectura y no se puede reemplazar: quítale el atributo "
+                                     "de solo lectura y vuelve a correr componer_mapa.") from None
                 raise ValueError(f"{archivo.name} está abierto en otro programa (¿un lector de PDF o de imágenes?) "
                                  "y no se puede reemplazar: ciérralo y vuelve a correr componer_mapa.") from None
 
 
-def _mismo_src(layout, qp: QgsProject, crs, opciones: dict) -> None:
-    """La composición existente está en el SRC pedido; si no, ValueError antes de tocar nada: actualizarla
-    dejaría la capa Registros y la etiqueta del SRC en el anterior (puntos en otro lugar, sin error)."""
-    item = layout.itemById("mapa")
-    registros = qp.mapLayersByName("Registros")
-    anterior = item.crs() if isinstance(item, QgsLayoutItemMap) else registros[0].crs() if registros else None
-    if anterior is None or anterior == crs:
+def _mismo_src(layout, qp: QgsProject, crs, opciones: dict, aplicado: dict | None) -> None:
+    """Los mapas de la composición y la capa Registros que se reutilizaría (por id, aunque se haya renombrado)
+    están en el SRC pedido; si no, ValueError antes de tocar nada: actualizarla dejaría puntos y etiqueta del
+    SRC en el anterior (puntos en otro lugar, sin error)."""
+    objetos = []
+    for ident, que in (("mapa", "el mapa principal"), ("mapa_ubicacion", "el mapa de ubicación")):
+        item = layout.itemById(ident)
+        if isinstance(item, QgsLayoutItemMap):
+            objetos.append((que, item.crs()))
+    ids = ((aplicado or {}).get("ids") or {}).get("registros") or []
+    capa = qp.mapLayer(ids[0]) if ids else None
+    if capa is not None:
+        objetos.append(("la capa Registros", capa.crs()))
+    distintos = [(que, c) for que, c in objetos if c != crs]
+    if not distintos:
         return
+    unico = {c.authid() for _, c in objetos}
     raise ValueError(
-        f"Cambió el SRC del mapa: la composición 'Mapa' está en {anterior.authid()} y proyecto.yaml pide "
-        f"{crs.authid()}; actualizarla dejaría los puntos y la etiqueta del SRC en el anterior. Para rehacerla en "
-        "el SRC nuevo, borra la composición 'Mapa' en QGIS (Proyecto > Administrador de composiciones), guarda el "
+        f"Cambió el SRC del mapa: proyecto.yaml pide {crs.authid()} pero "
+        + ", ".join(f"{que} está en {c.authid()}" for que, c in distintos)
+        + ". Actualizar la composición dejaría los puntos o la etiqueta del SRC en otro SRC. Para rehacerla en el "
+        "SRC nuevo, borra la composición 'Mapa' en QGIS (Proyecto > Administrador de composiciones), guarda el "
         "proyecto y vuelve a correr componer_mapa: lo que está en las opciones y los elementos manuales se vuelven "
-        "a poner; otros retoques hechos a mano en la composición se pierden. O deja 'src' en "
-        f"{anterior.authid()} en proyecto.yaml."
+        "a poner; otros retoques hechos a mano en la composición se pierden."
+        + (f" O deja 'src' en {next(iter(unico))} en proyecto.yaml." if len(unico) == 1 else "")
         + (" 'extension' está en unidades del SRC anterior: cámbiala a las del nuevo." if opciones.get("extension")
            else ""))
 

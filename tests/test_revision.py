@@ -328,3 +328,23 @@ def test_metodos_con_correcciones_da_el_total_del_mapa_final(tmp_path):
 
 def test_metodos_sin_correcciones_no_da_el_total(tmp_path):
     assert "mapa final" not in redactar_metodos(_limpio(tmp_path))
+
+
+def test_metodos_no_cuenta_en_el_mapa_final_los_registros_sin_coordenadas(tmp_path):
+    raiz = _limpio(tmp_path)
+    (raiz / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,especie,lat,lon\n1,A,20.6,-89\n2,A,20.7,-89\n3,A,,\n4,A,95,-89\n", encoding="utf-8")
+    (raiz / "02_depuracion" / "correcciones_manuales.csv").write_text(
+        "id_registro,accion,lat_antes,lon_antes,lat,lon,especie,motivo,fecha\n"
+        "2,borrar,20.7,-89,,,A,duplicado,2026-12-21\n", encoding="utf-8")
+    assert ("Quedó 1 registro en el mapa final (2 registros de limpio.csv sin coordenadas válidas no se "
+            "dibujaron).") in redactar_metodos(raiz)
+
+
+def test_metodos_sin_correcciones_dice_cuantos_no_se_dibujaron(tmp_path):
+    raiz = _limpio(tmp_path)
+    (raiz / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,especie,lat,lon\n1,A,20.6,-89\n2,A,NA,-89\n", encoding="utf-8")
+    texto = redactar_metodos(raiz)
+    assert "1 registro de limpio.csv sin coordenadas válidas no se dibujó en el mapa." in texto
+    assert "mapa final" not in texto

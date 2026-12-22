@@ -14,7 +14,7 @@ except ImportError:  # pragma: no cover
 import pandas as pd
 import yaml
 
-from mapasbio.correcciones import aplicar_correcciones
+from mapasbio.correcciones import aplicar_correcciones, coordenada_valida
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.proyecto import aprobaciones, cargar_config
 from mapasbio.src import elegir_src
@@ -298,11 +298,16 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         frases.append("Después de la depuración se corrigieron a mano, con aprobación y motivo de los autores: "
                       + ", ".join(partes) + " (detalle en 02_depuracion/correcciones_manuales.csv).")
         try:  # limpio.csv + aprobadas, como los arma el mapa; si no cuadran (registro inexistente), no se afirma
-            final = len(aplicar_correcciones(limpio, man)) if limpio is not None else None
+            final = aplicar_correcciones(limpio, man) if limpio is not None else None
         except (ValueError, KeyError):
             final = None
         if final is not None:
-            frases.append(f"Quedaron {_n(final, 'registro', 'registros')} en el mapa final.")
+            fuera = _sin_coordenadas(final)
+            quedan = len(final) - fuera
+            frases.append(f"{'Quedó' if quedan == 1 else 'Quedaron'} {_n(quedan, 'registro', 'registros')} en el "
+                          "mapa final" + (f" ({_no_dibujados(fuera)})" if fuera else "") + ".")
+    elif limpio is not None and _sin_coordenadas(limpio):
+        frases.append(_no_dibujados(_sin_coordenadas(limpio)).capitalize() + " en el mapa.")
 
     src = _src_proyecto(config)
     if src:
@@ -311,6 +316,16 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     frases.append(f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}.")
     frases.append(FRASE_ALTERNA if pendientes else FRASE_IA)
     return " ".join(frases)
+
+
+def _sin_coordenadas(df: pd.DataFrame) -> int:
+    """Filas que el mapa no dibuja (lat/lon vacías, no numéricas o fuera de rango), como componer_mapa."""
+    return sum(not coordenada_valida(a, b) for a, b in zip(df["lat"], df["lon"]))
+
+
+def _no_dibujados(n: int) -> str:
+    return (f"{_n(n, 'registro', 'registros')} de limpio.csv sin coordenadas válidas no se "
+            f"{'dibujó' if n == 1 else 'dibujaron'}")
 
 
 def escribir_informe(ruta: Path, problemas: List[Problema], metodos: str) -> Path:
