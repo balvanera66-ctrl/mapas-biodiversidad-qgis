@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 
 from qgis.core import (
+    NULL,
+    QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
     QgsLayoutItemLabel,
     QgsLayoutItemLegend,
     QgsLayoutItemMap,
@@ -162,11 +165,63 @@ def _guardar_estilo(qp: QgsProject, proyecto: Path, opciones: dict, dif: dict) -
     return True
 
 
+def _texto(valor) -> str:
+    return "" if valor is None or valor == NULL else str(valor)
+
+
+def cambios_en_registros(capa: QgsVectorLayer, esperado):
+    """Diferencias de la capa con los puntos esperados (DataFrame con id_registro, lat, lon, especie) por
+    id_registro, en grados (EPSG:4326) con tolerancia de TOLERANCIA. Filas con COLUMNAS sin motivo ni fecha;
+    los puntos nuevos (o con un id ajeno o repetido) van como "agregar" sin id."""
+    import pandas as pd
+
+    from mapasbio.correcciones import COLUMNAS, TOLERANCIA
+
+    a_grados = QgsCoordinateTransform(capa.crs(), QgsCoordinateReferenceSystem("EPSG:4326"),
+                                      QgsProject.instance().transformContext())
+    antes = {str(e["id_registro"]): e for e in esperado.to_dict("records")}
+    i_id, i_esp = capa.fields().indexOf("id_registro"), capa.fields().indexOf("especie")
+    filas, vistos = [], set()
+    for f in capa.getFeatures():
+        p = a_grados.transform(f.geometry().asPoint())
+        clave = _texto(f.attribute(i_id)) if i_id >= 0 else ""
+        if clave not in antes or clave in vistos:
+            filas.append({"id_registro": "", "accion": "agregar", "lat": p.y(), "lon": p.x(),
+                          "especie": _texto(f.attribute(i_esp)) if i_esp >= 0 else ""})
+            continue
+        vistos.add(clave)
+        e = antes[clave]
+        if abs(float(e["lat"]) - p.y()) > TOLERANCIA or abs(float(e["lon"]) - p.x()) > TOLERANCIA:
+            filas.append({"id_registro": clave, "accion": "mover", "lat_antes": e["lat"], "lon_antes": e["lon"],
+                          "lat": p.y(), "lon": p.x(), "especie": e.get("especie", "")})
+    filas += [{"id_registro": k, "accion": "borrar", "lat_antes": e["lat"], "lon_antes": e["lon"],
+               "especie": e.get("especie", "")} for k, e in antes.items() if k not in vistos]
+    return pd.DataFrame(filas, columns=[c for c in COLUMNAS if c not in ("motivo", "fecha")])
+
+
+def _registros_pendientes(proyecto: Path, qp: QgsProject, opciones: dict) -> int | None:
+    """Guarda como pendientes los cambios en la capa Registros; None si no se pueden saber."""
+    import pandas as pd
+
+    from mapasbio import correcciones
+
+    capas = qp.mapLayersByName("Registros")
+    archivo = proyecto / correcciones.PUNTOS
+    if not capas or not (archivo.exists() or opciones.get("puntos")):
+        return None
+    if not archivo.exists():  # mapa hecho antes de las correcciones: lo esperado es limpio + aprobadas
+        archivo = correcciones.puntos_corregidos(proyecto, opciones["puntos"])
+    esperado = pd.read_csv(archivo, dtype=str, keep_default_na=False, encoding="utf-8")
+    if "id_registro" not in esperado:  # sin identificadores no se sabe qué registro cambió
+        return None
+    return correcciones.guardar_pendientes(proyecto, cambios_en_registros(capas[0], esperado))
+
+
 def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
     """Copia lo hecho a mano en QGIS desde la última foto: opciones, elementos manuales y estilos.
 
-    Devuelve las líneas (MANUAL) que también se anotan en la bitácora. Los cambios en los puntos
-    solo se anotan.
+    Devuelve las líneas (MANUAL) que también se anotan en la bitácora. Los cambios en los puntos de
+    "Registros" quedan en 02_depuracion/correcciones_pendientes.csv hasta que se aprueban o rechazan.
     """
     proyecto = Path(proyecto)
     ahora, antes = foto(qp, proyecto), leer_foto(proyecto)
@@ -191,15 +246,19 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
         linea = cambios.linea_bitacora(d)
         manual = d["clave"] in ahora["elementos"] or d["clave"] in antes["elementos"]
         manual = manual and not cambios._conocido(d["id"])
-        if d["tipo"] in ("estilo", "capa_nueva"):
+        if d["tipo"] == "puntos":
+            n = _registros_pendientes(proyecto, qp, opciones)
+            if n is not None:
+                linea = f"(MANUAL) cambios en registros pendientes de aprobación: {n}"
+        elif d["tipo"] in ("estilo", "capa_nueva"):
             if not _guardar_estilo(qp, proyecto, nuevas, d) and d["tipo"] == "estilo":
                 linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
         elif manual and d["tipo"] == "elemento_quitado":
             (proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml").unlink(missing_ok=True)
         elif manual and layout is not None and layout.itemByUuid(d["clave"]) is not None:
             _guardar_xml(layout.itemByUuid(d["clave"]), proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml")
-        elif d in pendientes and d["tipo"] not in ("puntos",) + cambios.HUELLAS:
-            # los puntos los revisa quien aprueba; leyenda, ubicación y cuadrícula se conservan al recomponer
+        elif d in pendientes and d["tipo"] not in cambios.HUELLAS:
+            # leyenda, ubicación y cuadrícula se conservan al recomponer
             linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
         registrar(proyecto, linea)
         lineas.append(linea)

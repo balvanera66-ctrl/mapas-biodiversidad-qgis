@@ -130,3 +130,99 @@ def test_cambio_no_describible_revisar_a_mano(tmp_path):
     qp.layoutManager().layoutByName("Mapa").itemById("autor").setText("Otro autor")
     assert estado.sincronizar_cambios(raiz, qp) == [
         "(MANUAL) revisar a mano: texto de autor cambiado a «Otro autor»"]
+
+
+def _con_ids(tmp_path):
+    """Mapa compuesto con limpio.csv con id_registro; devuelve (raiz, proyecto abierto)."""
+    raiz = _proyecto(tmp_path / "proy")
+    (raiz / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,especie,lat,lon\n1,Bufo marinus,21.0,-89.0\n2,Ateles geoffroyi,20.8,-88.7\n"
+        "3,Bufo marinus,21.2,-89.3\n", encoding="utf-8")
+    mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    return raiz, _leer(raiz / "05_mapas" / "mapa.qgz")
+
+
+def _grados(capa):
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform
+
+    t = QgsCoordinateTransform(capa.crs(), QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
+    return {str(f["id_registro"]): t.transform(f.geometry().asPoint()) for f in capa.getFeatures()}
+
+
+def _mover(capa, ident, lat, lon):
+    """Lo que hace el usuario en QGIS: editar, mover el punto y guardar."""
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsGeometry, QgsPointXY
+
+    t = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:4326"), capa.crs(), QgsProject.instance())
+    f = next(f for f in capa.getFeatures() if str(f["id_registro"]) == ident)
+    assert capa.startEditing()
+    assert capa.changeGeometry(f.id(), QgsGeometry.fromPointXY(t.transform(QgsPointXY(lon, lat))))
+    assert capa.commitChanges()
+
+
+def test_detecta_punto_movido(tmp_path):
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    _mover(qp.mapLayersByName("Registros")[0], "2", 20.9, -88.6)
+    assert estado.sincronizar_cambios(raiz, qp) == ["(MANUAL) cambios en registros pendientes de aprobación: 1"]
+    pend = correcciones.leer(raiz, correcciones.PENDIENTES)
+    assert pend[["id_registro", "accion", "lat_antes", "lon_antes", "especie"]].values.tolist() == [
+        ["2", "mover", "20.8", "-88.7", "Ateles geoffroyi"]]
+    assert abs(float(pend["lat"][0]) - 20.9) < 1e-7 and abs(float(pend["lon"][0]) + 88.6) < 1e-7
+    with pytest.raises(ValueError, match="1 cambio en registros espera aprobación"):
+        mapa.componer_mapa(raiz, exportar=False)
+    # el cambio sigue en la capa mientras no se decide
+    en_disco = _leer(raiz / "05_mapas" / "mapa.qgz")
+    assert abs(_grados(en_disco.mapLayersByName("Registros")[0])["2"].y() - 20.9) < 1e-7
+
+
+def test_aprobar_y_componer_conserva_el_punto(tmp_path):
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    _mover(qp.mapLayersByName("Registros")[0], "2", 20.9, -88.6)
+    estado.sincronizar_cambios(raiz, qp)
+    assert correcciones.aprobar(raiz, ["2"], "coordenadas revisadas en el ejemplar") == 1
+    mapa.componer_mapa(raiz, exportar=False)
+    otro = _leer(raiz / "05_mapas" / "mapa.qgz")
+    assert abs(_grados(otro.mapLayersByName("Registros")[0])["2"].y() - 20.9) < 1e-7
+    assert estado.sincronizar_cambios(raiz, otro) == []
+    assert correcciones.leer(raiz, correcciones.PENDIENTES).empty
+
+
+def test_rechazo_restaura_punto(tmp_path):
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    capa = qp.mapLayersByName("Registros")[0]
+    _mover(capa, "2", 20.9, -88.6)
+    estado.sincronizar_cambios(raiz, qp)
+    assert correcciones.rechazar(raiz, ["2"]) == 1
+    mapa.restaurar_registros(raiz, qp)
+    assert qp.mapLayersByName("Registros")[0] is capa  # recargada en su lugar
+    punto = _grados(capa)["2"]
+    assert abs(punto.y() - 20.8) < 1e-7 and abs(punto.x() + 88.7) < 1e-7
+    assert correcciones.leer(raiz, correcciones.MANUALES).empty
+    assert estado.sincronizar_cambios(raiz, qp) == []  # la foto ya tiene los puntos restaurados
+
+
+def test_punto_agregado_y_borrado(tmp_path):
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY
+
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    capa = qp.mapLayersByName("Registros")[0]
+    _mover(capa, "1", 21.0, -89.0)  # sin cambio real
+    assert capa.startEditing()
+    capa.deleteFeature(next(f.id() for f in capa.getFeatures() if str(f["id_registro"]) == "3"))
+    nueva = QgsFeature(capa.fields())
+    nueva.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(capa.extent().center())))
+    capa.addFeature(nueva)  # sin guardar: el buffer de edición también cuenta
+    estado.sincronizar_cambios(raiz, qp)
+    pend = correcciones.leer(raiz, correcciones.PENDIENTES)
+    assert sorted(pend[["accion", "id_registro"]].values.tolist()) == [["agregar", "manual-1"], ["borrar", "3"]]
+    correcciones.rechazar(raiz, ["manual-1", "3"])
+    mapa.restaurar_registros(raiz, qp)
+    assert not capa.isEditable() and sorted(_grados(capa)) == ["1", "2", "3"]

@@ -1,0 +1,80 @@
+import pandas as pd
+import pytest
+
+from mapasbio import correcciones as cor
+from mapasbio.proyecto import aprobaciones, crear_proyecto
+
+
+def _limpio():
+    return pd.DataFrame({"id_registro": ["1", "2", "3"], "especie": ["Bufo marinus"] * 3,
+                         "lat": [21.0, 20.8, 21.2], "lon": [-89.0, -88.7, -89.3], "fuente": ["gbif"] * 3})
+
+
+def _fila(**k):
+    return {**dict.fromkeys(cor.COLUMNAS, ""), **k}
+
+
+def test_mover():
+    limpio = _limpio()
+    res = cor.aplicar_correcciones(limpio, pd.DataFrame([_fila(id_registro="2", accion="mover", lat="20.9",
+                                                               lon="-88.6")]))
+    assert res.loc[res["id_registro"] == "2", ["lat", "lon"]].values.tolist() == [[20.9, -88.6]]
+    assert limpio.loc[1, "lat"] == 20.8  # no muta
+
+
+def test_borrar():
+    res = cor.aplicar_correcciones(_limpio(), pd.DataFrame([_fila(id_registro="3", accion="borrar")]))
+    assert res["id_registro"].tolist() == ["1", "2"]
+
+
+def test_agregar_id_manual(tmp_path):
+    crear_proyecto(tmp_path, {"especies": ["Bufo marinus"]})
+    cor._guardar(tmp_path, cor.MANUALES, pd.DataFrame([_fila(id_registro="manual-4", accion="agregar",
+                                                             lat="21", lon="-89", motivo="m", fecha="x")]))
+    n = cor.guardar_pendientes(tmp_path, pd.DataFrame([_fila(accion="agregar", lat=21.1, lon=-89.1,
+                                                             especie="Bufo marinus")]))
+    pend = cor.leer(tmp_path, cor.PENDIENTES)
+    assert n == 1 and pend["id_registro"].tolist() == ["manual-5"]
+    res = cor.aplicar_correcciones(_limpio(), pend)
+    nueva = res.iloc[-1]
+    assert (nueva["id_registro"], nueva["fuente"], nueva["lat"], nueva["lon"]) == ("manual-5", "manual", 21.1, -89.1)
+
+
+def test_id_inexistente_rechaza():
+    with pytest.raises(ValueError, match="99"):
+        cor.aplicar_correcciones(_limpio(), pd.DataFrame([_fila(id_registro="99", accion="mover", lat="1", lon="1")]))
+
+
+def _con_pendiente(tmp_path):
+    crear_proyecto(tmp_path, {"especies": ["Bufo marinus"]})
+    cor.guardar_pendientes(tmp_path, pd.DataFrame([
+        _fila(id_registro="2", accion="mover", lat_antes="20.8", lon_antes="-88.7", lat=20.9, lon=-88.6),
+        _fila(id_registro="3", accion="borrar", lat_antes="21.2", lon_antes="-89.3")]))
+    return tmp_path
+
+
+def test_aprobar_sin_motivo_rechaza(tmp_path):
+    raiz = _con_pendiente(tmp_path)
+    with pytest.raises(ValueError, match="motivo"):
+        cor.aprobar(raiz, ["2"], "  ")
+    assert len(cor.leer(raiz, cor.PENDIENTES)) == 2
+
+
+def test_aprobar_mueve_y_registra(tmp_path):
+    raiz = _con_pendiente(tmp_path)
+    assert cor.aprobar(raiz, ["2"], "coordenadas del ejemplar revisadas") == 1
+    man = cor.leer(raiz, cor.MANUALES)
+    assert man[["id_registro", "accion", "motivo"]].values.tolist() == [
+        ["2", "mover", "coordenadas del ejemplar revisadas"]]
+    assert man["fecha"].iloc[0]
+    assert cor.leer(raiz, cor.PENDIENTES)["id_registro"].tolist() == ["3"]
+    assert any(a.startswith("(MANUAL) corrección de registros") for a in aprobaciones(raiz))
+    with pytest.raises(ValueError, match="7"):
+        cor.aprobar(raiz, ["7"], "x")
+
+
+def test_rechazar_no_deja_rastro_en_manuales(tmp_path):
+    raiz = _con_pendiente(tmp_path)
+    assert cor.rechazar(raiz, ["2", "3"]) == 2
+    assert cor.leer(raiz, cor.MANUALES).empty and cor.leer(raiz, cor.PENDIENTES).empty
+    assert "rechazada" in (raiz / "bitacora.md").read_text(encoding="utf-8")

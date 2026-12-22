@@ -158,6 +158,11 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     elif mapa_err[1] is None:
         add("ALTA", "Mapa", "Mapa no exportado: falta 05_mapas/mapa.json.")
 
+    pend = ok(_csv(ruta / "02_depuracion" / "correcciones_pendientes.csv", ["id_registro", "accion"]), "Registros")
+    if pend is not None and len(pend):
+        add("ALTA", "Registros", f"{_n(len(pend), 'cambio manual sin aprobar', 'cambios manuales sin aprobar')} "
+            "(02_depuracion/correcciones_pendientes.csv).")
+
     capas = ok(_json(ruta / "03_capas" / "capas.json", list), "Capas") or []
     if any(not isinstance(c, dict) for c in capas):
         add("ALTA", "Capas", "capas.json tiene un formato inesperado.")
@@ -280,6 +285,17 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         if conservadas:
             frases.append("Tras revisarlos, se conservaron por decisión de los autores registros marcados como: "
                           + "; ".join(conservadas) + ".")
+
+    man, err = _csv(ruta / "02_depuracion" / "correcciones_manuales.csv", ["id_registro", "accion"])
+    pend, err_pend = _csv(ruta / "02_depuracion" / "correcciones_pendientes.csv", ["id_registro", "accion"])
+    pendientes |= err is not None or err_pend is not None or (pend is not None and len(pend) > 0)
+    if man is not None and len(man):
+        c = man["accion"].value_counts()
+        partes = [_n(int(c[a]), f"registro {s}", f"registros {p}") for a, s, p in (
+            ("mover", "movido", "movidos"), ("borrar", "borrado", "borrados"), ("agregar", "agregado", "agregados"))
+            if a in c]
+        frases.append("Después de la depuración se corrigieron a mano, con aprobación y motivo de los autores: "
+                      + ", ".join(partes) + " (detalle en 02_depuracion/correcciones_manuales.csv).")
 
     src = _src_proyecto(config)
     if src:

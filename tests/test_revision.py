@@ -291,3 +291,24 @@ def test_metodos_correccion_de_escritura_y_composicion_por_fuente(tmp_path):
     m = redactar_metodos(p)
     assert "1 corrección de escritura" in m and "sinónimo" not in m
     assert "por fuente: iNaturalist (2), GBIF (1)" in m
+
+
+def test_revision_pendientes_es_alta(tmp_path):
+    raiz = _limpio(tmp_path)
+    (raiz / "02_depuracion" / "correcciones_pendientes.csv").write_text(
+        "id_registro,accion,lat_antes,lon_antes,lat,lon,especie,motivo,fecha\n"
+        "1,mover,20.6,-89,20.7,-89,,,\n2,borrar,20.6,-89,,,,,\n", encoding="utf-8")
+    assert {"gravedad": "ALTA", "tema": "Registros", "detalle": "2 cambios manuales sin aprobar "
+            "(02_depuracion/correcciones_pendientes.csv)."} in revisar_proyecto(raiz)
+
+
+def test_metodos_menciona_correcciones(tmp_path):
+    raiz = _limpio(tmp_path)
+    (raiz / "02_depuracion" / "correcciones_manuales.csv").write_text(
+        "id_registro,accion,lat_antes,lon_antes,lat,lon,especie,motivo,fecha\n"
+        "1,mover,20.6,-89,20.7,-89,,ejemplar revisado,2026-12-21\n2,borrar,20.6,-89,,,,duplicado,2026-12-21\n"
+        "3,borrar,20.6,-89,,,,duplicado,2026-12-21\n", encoding="utf-8")
+    texto = redactar_metodos(raiz)
+    assert ("Después de la depuración se corrigieron a mano, con aprobación y motivo de los autores: "
+            "1 registro movido, 2 registros borrados (detalle en 02_depuracion/correcciones_manuales.csv).") in texto
+    assert IA in texto

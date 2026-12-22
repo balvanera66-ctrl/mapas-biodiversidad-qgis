@@ -56,10 +56,12 @@ from mapasbio.qgis.capas import _abrir, cargar_puntos
 from mapasbio.qgis.estado import (
     _clave_capa,
     _estilo_hash,
+    _puntos_hash,
     foto,
     guardar_aplicado,
     guardar_foto,
     leer_aplicado,
+    leer_foto,
     poner_elementos_manuales,
     sincronizar_cambios,
 )
@@ -256,6 +258,62 @@ def _capas_previas(qp: QgsProject, layout) -> list:
     return capas
 
 
+def _sin_pendientes(proyecto: Path) -> None:
+    from mapasbio import correcciones
+
+    n = len(correcciones.leer(proyecto, correcciones.PENDIENTES))
+    if n:
+        raise ValueError(f"{n} {'cambio en registros espera' if n == 1 else 'cambios en registros esperan'} "
+                         f"aprobación ({correcciones.PENDIENTES}): apruébalos con motivo o recházalos "
+                         "(correcciones.aprobar / correcciones.rechazar) antes de rehacer el mapa.")
+
+
+def _puntos_temporales(proyecto: Path, puntos, crs_id: str) -> QgsVectorLayer:
+    """Capa en memoria de los puntos (normalmente limpio.csv) con las correcciones aprobadas, en crs_id."""
+    from mapasbio import correcciones
+
+    return cargar_puntos(correcciones.puntos_corregidos(proyecto, _ruta(proyecto, puntos)), crs_id)
+
+
+def _escribir_registros(qp: QgsProject, proyecto: Path, temporal: QgsVectorLayer) -> Path:
+    # tabla "registros" dentro del GeoPackage: al recomponer se sobrescribe la tabla sin borrar el archivo,
+    # que puede seguir abierto por la corrida anterior (Windows no deja borrarlo)
+    gpkg = proyecto / "05_mapas" / "registros.gpkg"
+    opc = QgsVectorFileWriter.SaveVectorOptions()
+    opc.driverName = "GPKG"
+    opc.layerName = "registros"
+    opc.actionOnExistingFile = (QgsVectorFileWriter.CreateOrOverwriteLayer if gpkg.exists()
+                                else QgsVectorFileWriter.CreateOrOverwriteFile)
+    estado, mensaje = QgsVectorFileWriter.writeAsVectorFormatV3(
+        temporal, str(gpkg), qp.transformContext(), opc)[:2]
+    if estado != QgsVectorFileWriter.NoError:
+        raise RuntimeError(f"No se pudo escribir {gpkg}: {mensaje}")
+    return gpkg
+
+
+def _recargar(capa: QgsVectorLayer) -> None:
+    if capa.isEditable():  # ediciones sin guardar ya decididas (aprobadas o rechazadas)
+        capa.rollBack()
+    capa.reload()  # en vivo, QGIS muestra los datos nuevos en la misma capa
+    capa.updateExtents()
+
+
+def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
+    """Rehace la capa "Registros" (registros.gpkg) desde los puntos y las correcciones aprobadas, sin
+    rehacer el mapa: lo rechazado vuelve a como estaba. La foto queda con los puntos nuevos."""
+    proyecto = Path(proyecto)
+    capas, puntos = qp.mapLayersByName("Registros"), leer_opciones(proyecto).get("puntos")
+    if not capas or not puntos:
+        raise ValueError("No hay capa 'Registros' u opción 'puntos': compón el mapa primero (componer_mapa).")
+    _escribir_registros(qp, proyecto, _puntos_temporales(proyecto, puntos, capas[0].crs().authid()))
+    _recargar(capas[0])
+    actual = leer_foto(proyecto)
+    if actual is not None:
+        actual["puntos_hash"] = _puntos_hash(qp)
+        guardar_foto(proyecto, actual)
+    registrar(proyecto, "capa Registros rehecha desde los puntos y las correcciones aprobadas")
+
+
 def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: bool = True) -> dict:
     """Arma o actualiza la composición "Mapa" de 05_mapas/mapa.qgz y exporta mapa.{png,pdf} y mapa.json.
 
@@ -274,6 +332,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     habia_qgz = qgz.exists()
     qp = proyecto_destino(qgz)
     manuales = sincronizar_cambios(proyecto, qp) if habia_qgz else []  # antes de reescribir nada
+    _sin_pendientes(proyecto)
 
     existente = leer_opciones(proyecto)
     guardar_nuevas = False
@@ -380,7 +439,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     else:
         extras, contexto, ocultas = previas["extras"], previas["contexto"], []
 
-    temporal = cargar_puntos(_ruta(proyecto, opciones["puntos"]), crs_id)
+    temporal = _puntos_temporales(proyecto, opciones["puntos"], crs_id)
     if temporal.featureCount() == 0:
         raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
     campo = opciones.get("campo_categoria", "especie")
@@ -399,25 +458,13 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         quitar += [c for c in qp.mapLayers().values() if _clave_capa(c, proyecto) in nuevas]
     _quitar_capas(qp, [c for c in quitar if c is not puntos])
     # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
-    # tabla "registros" dentro del GeoPackage: al recomponer se sobrescribe la tabla sin borrar el archivo,
-    # que puede seguir abierto por la corrida anterior (Windows no deja borrarlo)
-    gpkg = salida / "registros.gpkg"
-    opc = QgsVectorFileWriter.SaveVectorOptions()
-    opc.driverName = "GPKG"
-    opc.layerName = "registros"
-    opc.actionOnExistingFile = (QgsVectorFileWriter.CreateOrOverwriteLayer if gpkg.exists()
-                                else QgsVectorFileWriter.CreateOrOverwriteFile)
-    estado, mensaje = QgsVectorFileWriter.writeAsVectorFormatV3(
-        temporal, str(gpkg), qp.transformContext(), opc)[:2]
-    if estado != QgsVectorFileWriter.NoError:
-        raise RuntimeError(f"No se pudo escribir {gpkg}: {mensaje}")
+    gpkg = _escribir_registros(qp, proyecto, temporal)
     raiz = qp.layerTreeRoot()
     if puntos is None:
         puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
         nueva_capa = True
     else:
-        puntos.reload()  # en vivo, QGIS muestra los datos nuevos en la misma capa
-        puntos.updateExtents()
+        _recargar(puntos)
         nueva_capa = False
     if not puntos.isValid() or puntos.featureCount() == 0:
         raise RuntimeError(f"No se pudieron leer los puntos guardados en {gpkg}.")
