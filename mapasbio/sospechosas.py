@@ -58,14 +58,16 @@ def marcar_sospechosas(df: pd.DataFrame, instituciones: pd.DataFrame | None = No
     """Marca (no borra) cerca_de_capital, cerca_de_centroide y cerca_de_institucion.
 
     Agrega marca_<motivo>, el motivo en `motivos` y `referencia_cercana`. Córrelo después de
-    marcar_registros. Las observaciones de iNaturalist (y sus copias) no se marcan: las ubica quien
-    observa. instituciones: tabla de descargar_instituciones; None = no evaluado (sin columna).
+    marcar_registros. Las observaciones de iNaturalist no se marcan: las ubica quien observa. Tampoco
+    sus copias, reconocidas por datasetKey, institucion "iNaturalist" o url_origen. instituciones: tabla de descargar_instituciones; None = no evaluado (sin columna).
     """
     out = df.copy()
     lat = pd.to_numeric(out["lat"], errors="coerce")
     lon = pd.to_numeric(out["lon"], errors="coerce")
     observacion = (_columna(out, "fuente").astype(str).str.strip().str.lower().eq("inaturalist")
                    | _columna(out, "datasetKey").eq(INAT_EN_GBIF)
+                   # institutionCode de GBIF: crudos sin datasetKey
+                   | _columna(out, "institucion").astype(str).str.strip().str.lower().eq("inaturalist")
                    | _columna(out, "url_origen").fillna("").astype(str).str.contains(_OBSERVACION))
     evaluar = ((lat.abs() <= 90) & (lon.abs() <= 180) & ~((lat == 0) & (lon == 0)) & ~observacion).to_numpy()
     la, lo = np.where(evaluar, lat, np.nan), np.where(evaluar, lon, np.nan)

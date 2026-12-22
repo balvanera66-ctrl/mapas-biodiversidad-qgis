@@ -99,3 +99,9 @@ def test_descargar_instituciones_pagina_y_filtra():
     out = descargar_instituciones([-90, -1, 1, 22], obtener=obtener)  # el bbox incluye 0,0
     assert list(out.columns) == ["nombre", "lat", "lon"] and list(out["nombre"]) == ["Dentro"]
     assert pedidas == [0, 1000]
+
+
+def test_copia_de_inaturalist_por_institucion_no_se_marca():
+    # crudos de GBIF sin datasetKey: la copia se reconoce por su institutionCode
+    df = _df(lat=MERIDA[0], lon=MERIDA[1], institucion=" INATURALIST ").drop(columns="datasetKey")
+    assert list(marcar_sospechosas(df)["marca_cerca_de_capital"]) == [False]

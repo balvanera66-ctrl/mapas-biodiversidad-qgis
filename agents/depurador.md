@@ -201,7 +201,7 @@ Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórta
 Son marcas de que la coordenada quizá no es el sitio de colecta: está a 1 km o menos de una capital o
 del centroide de un estado o país (tablas de Natural Earth del plugin, y el campo
 `distanceFromCentroidInMeters` de GBIF), o a 100 m o menos de una institución de GRSciColl. No se
-marcan las observaciones de iNaturalist ni sus copias (en GBIF o con `url_origen`). La columna
+marcan las observaciones de iNaturalist ni sus copias (en GBIF por `datasetKey` o institución "iNaturalist", o con `url_origen`). La columna
 `referencia_cercana` dice cuál es y a qué distancia: ponla en los ejemplos del informe. Si
 `descargar_instituciones` da `RuntimeError`, sigue con `None` y el informe dice "no evaluado" en
 `cerca_de_institucion`. Límite: otro catálogo puede calcular el centro de un estado a más de 1 km.

@@ -75,6 +75,8 @@ def main() -> None:
             nombre = p.get("name_es") or p["admin"] if tipo == "pais" else p.get("name")
             if not nombre:  # islotes sueltos sin nombre en admin_1: no son un estado
                 continue
+            if nombre == "Distrito Federal" and p["admin"] == "Mexico":  # nombre anterior a 2016
+                nombre = "Ciudad de México"
             lat, lon = _centroide(e["geometry"])
             centroides.append({"nombre": nombre, "tipo": tipo,
                                "pais": p["admin"], "lat": lat, "lon": lon})
