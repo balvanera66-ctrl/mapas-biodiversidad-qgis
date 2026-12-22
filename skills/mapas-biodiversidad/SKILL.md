@@ -217,6 +217,10 @@ su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen
 Después pide al `taxonomo` que aplique solo lo aprobado. El `depurador` solo descarga nombres
 `ACEPTADO` o con una línea `nombre: <original> → <aceptado> (…)` aprobada; los demás se omiten y
 se listan en su informe.
+Antes de marcar, el `depurador` pone en la columna `especie` de los registros de **todas** las
+fuentes (campo, SNIB, iNaturalist, GBIF) el nombre aceptado de esos mismos nombres aprobados
+(`armonizar_especies`) y guarda el publicado en `especie_publicada`; los nombres sin aprobación se
+dejan tal cual y se listan en su informe para que los decida el usuario.
 
 ## Aprobación 3 — Registros a excluir
 

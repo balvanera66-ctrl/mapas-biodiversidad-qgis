@@ -149,3 +149,27 @@ def test_copias_de_inaturalist_no_vigentes():
     out = marcar_copias_no_vigentes(df, obtener=obtener)
     assert out["marca_observacion_no_vigente"].tolist() == [False, False, False, True, True, False]
     assert consultas == ["2,3,4"]  # la 1 ya está en la descarga de iNaturalist: no se consulta
+
+
+def _copias_snib(especie, taxones):
+    df = pd.DataFrame({"fuente": ["SNIB-CONABIO"] * len(taxones), "id_registro": [f"s{i}" for i in range(len(taxones))],
+                       "especie": [especie] * len(taxones), "motivos": [""] * len(taxones),
+                       "url_origen": [f"https://www.inaturalist.org/observations/{i + 1}" for i in range(len(taxones))]})
+    respuesta = {"results": [{"id": i + 1, "quality_grade": "research", "taxon": {"name": t}}
+                             for i, t in enumerate(taxones)]}
+    return df, (lambda url, params=None, headers=None, timeout=None: Resp(respuesta))
+
+
+def test_no_vigentes_agrega_motivo_y_compara_a_rango_de_especie():
+    # auditoría I9: no se agregaba el motivo y una subespecie o un sinónimo aprobado contaban como "ya no es la especie"
+    df, obtener = _copias_snib("Rhinella horribilis", ["Rhinella horribilis horribilis", "Rhinella marina",
+                                                       "Incilius valliceps", "Rhinella horribilis"])
+    out = marcar_copias_no_vigentes(df, obtener=obtener,
+                                    aprobados={"Rhinella marina": "Rhinella horribilis"})
+    assert out["marca_observacion_no_vigente"].tolist() == [False, False, True, False]
+    assert out["motivos"].tolist() == ["", "", "observacion_no_vigente", ""]
+    sin_aprobados = marcar_copias_no_vigentes(df, obtener=obtener)
+    assert sin_aprobados["marca_observacion_no_vigente"].tolist() == [False, True, True, False]
+    otra_vez = marcar_copias_no_vigentes(sin_aprobados, obtener=obtener,
+                                         aprobados={"Rhinella marina": "Rhinella horribilis"})
+    assert otra_vez["motivos"].tolist() == ["", "", "observacion_no_vigente", ""]  # sin repetir ni dejar la vieja

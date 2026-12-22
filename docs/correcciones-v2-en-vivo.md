@@ -93,3 +93,31 @@ Cuatro hallazgos de la auditoría de estabilidad, cada uno con su prueba:
   y `mapa.pdf` se puedan reemplazar ("ciérralo y vuelve a correr"). Además exporta a temporales y
   los reemplaza al final: si la exportación falla, no queda un PNG nuevo junto a un PDF viejo, y
   `mapa.json` no cambia.
+
+## Auditoría 2026-12-22, tanda B1
+
+Tres hallazgos de corrección científica, cada uno con su prueba:
+
+- **La taxonomía aprobada no llegaba a los registros (C2).** Un CSV de campo con *Bufo marinus*
+  salía en la leyenda como otra especie, su copia en GBIF no se detectaba como duplicado (se
+  agrupa por especie y fecha) y los atípicos se calculaban por nombre. Los proyectos reales lo
+  resolvían en cada `NN_marcado` con un mapeo a mano (`especie_publicada`) que usaba todo
+  `nombres.csv`, aprobado o no. Ahora `armonizar_especies` (en `depuracion`) hace ese mismo
+  mapeo para todas las fuentes, solo con los nombres aprobados en la Aprobación 2
+  (`taxonomia.nombres_aprobados`: `ACEPTADO`, o `SINONIMO` con su línea en la bitácora), con o
+  sin autor; deja el nombre publicado en `especie_publicada` y es repetible. Una subespecie (p.
+  ej. de iNaturalist) pasa a la especie solo si la especie está aprobada. Lo no aprobado no se
+  toca: el depurador lo lista y el revisor marca ALTA las especies de `limpio.csv` que no son un
+  nombre aceptado aprobado. Paso nuevo en `agents/depurador.md` (paso 2).
+- **`observacion_no_vigente` (I9).** `marcar_copias_no_vigentes` ahora agrega el motivo a
+  `motivos` (con `agregar_motivo`, el mismo de `en_mar` y `fuera_del_area`, que ya no lo repite
+  al volver a correr y lo quita si la marca desaparece) y compara el taxón actual a rango de
+  especie y por nombre aceptado aprobado (`aprobados=`): una observación identificada a
+  subespecie o con un sinónimo aprobado sigue vigente. El depurador avisa que hay que volver a
+  correrlo al rehacer `NN_marcado`.
+- **Umbrales en el párrafo de métodos (I10).** `guardar_depuracion(..., parametros=...)` guarda en
+  `exclusiones.json` los umbrales (incertidumbre, distancia de duplicados, atípicos, márgenes de
+  `en_mar` y `fuera_del_area`, fechas); una clave desconocida da `ValueError`.
+  `redactar_metodos` los pone junto a cada criterio ("incertidumbre_alta (incertidumbre
+  declarada de 10 km o más; 521 registros)"). Los `exclusiones.json` anteriores, sin
+  `parametros`, dan el párrafo de antes sin error.

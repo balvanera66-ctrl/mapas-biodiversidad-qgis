@@ -40,7 +40,8 @@ print(redactar_metodos(RUTA, <VERSION>))
 
 `revisar_proyecto` revisa: `proyecto.yaml` legible; nombres `REVISAR` o `NO_ENCONTRADO`,
 `SINONIMO` sin la línea aprobada `nombre: <original> → <aceptado> (…)` y especies sin resultado en
-`nombres.csv`; cada motivo de `exclusiones.json` contra una línea
+`nombres.csv`; especies de `limpio.csv` que no son un nombre aceptado aprobado (saldrían como
+especies aparte en la leyenda); cada motivo de `exclusiones.json` contra una línea
 `(APROBADO) exclusión: <motivo>` en la bitácora; exportaciones `qgz`, `png`, `pdf` y elementos
 faltantes en `mapa.json`; SRC de cada capa contra el del proyecto; capas sin fuente o licencia;
 imágenes sin crédito; scripts en `scripts/`.
@@ -84,7 +85,10 @@ El párrafo de métodos de `redactar_metodos` incluye siempre una frase que **de
 procesamiento y la cartografía se apoyaron en Claude (Anthropic)** mediante este plugin y que las
 decisiones fueron de los autores (o que constan en la bitácora, si quedaron pendientes o algún
 archivo de entrada no se pudo leer). También da el N final (`total` y `conservados` de
-`exclusiones.json`; los archivos de versiones anteriores no los traen y se omite). No la
+`exclusiones.json`; los archivos de versiones anteriores no los traen y se omite) y, junto a
+cada criterio de exclusión, su umbral (`parametros` de `exclusiones.json`; sin ellos, el
+criterio sale sin umbral: anótalo como BAJA en la revisión a mano, porque el estudio no se puede
+reproducir solo con el párrafo). No la
 quites ni la suavices. Nada en este plugin oculta, borra o falsea la procedencia de los archivos
 ni el uso de IA; si alguien lo pide, repórtalo como problema ALTA y explica que muchas revistas
 exigen declararlo.

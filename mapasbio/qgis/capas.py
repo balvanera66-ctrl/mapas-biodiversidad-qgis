@@ -199,14 +199,6 @@ def _fuera_de_poligonos(df, poligonos: Path, margen_m: float):
     return marca, distancia
 
 
-def _agregar_motivo(out, motivo: str):
-    import pandas as pd
-    previos = out["motivos"].fillna("").astype(str) if "motivos" in out else pd.Series("", index=out.index)
-    out["motivos"] = ["; ".join(x for x in (m, motivo) if x) if s else m
-                      for m, s in zip(previos, out[f"marca_{motivo}"])]
-    return out
-
-
 def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.DataFrame:
     """Marca (sin quitar) los puntos lat/lon a más de `margen_m` de la capa de polígonos de tierra.
 
@@ -218,7 +210,8 @@ def marcar_en_mar(df: pd.DataFrame, tierra: Path, margen_m: float = 2000) -> pd.
     marca, distancia = _fuera_de_poligonos(out, tierra, margen_m)
     out["marca_en_mar"] = pd.Series(marca, index=out.index, dtype=bool)
     out["dist_tierra_m"] = pd.Series(distancia, index=out.index, dtype=float).round(0)
-    return _agregar_motivo(out, "en_mar")
+    from mapasbio.depuracion import agregar_motivo
+    return agregar_motivo(out, "en_mar")
 
 
 def marcar_fuera_de_area(df: pd.DataFrame, area: Path, margen_m: float = 0) -> pd.DataFrame:
@@ -232,4 +225,5 @@ def marcar_fuera_de_area(df: pd.DataFrame, area: Path, margen_m: float = 0) -> p
     marca, distancia = _fuera_de_poligonos(out, area, margen_m)
     out["marca_fuera_del_area"] = pd.Series(marca, index=out.index, dtype=bool)
     out["dist_area_m"] = pd.Series(distancia, index=out.index, dtype=float).round(0)
-    return _agregar_motivo(out, "fuera_del_area")
+    from mapasbio.depuracion import agregar_motivo
+    return agregar_motivo(out, "fuera_del_area")

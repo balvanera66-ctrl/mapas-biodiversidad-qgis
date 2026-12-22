@@ -140,3 +140,18 @@ def test_revisar_en_area_sin_registros_del_genero():
     filas = [_fila_sinonimo()]
     assert revisar_en_area(filas, [-92.5, 17.8, -86.7, 21.7], _gbif_area({})) == []
     assert filas[0]["estado"] == "SINONIMO"
+
+
+def test_nombres_aprobados_solo_aceptados_y_sinonimos_aprobados():
+    from mapasbio.taxonomia import nombres_aprobados
+    filas = [{"nombre_original": "Bufo marinus", "nombre_aceptado": "Rhinella horribilis", "estado": "SINONIMO"},
+             {"nombre_original": "Rhinella marina", "nombre_aceptado": "Rhinella horribilis", "estado": "SINONIMO"},
+             {"nombre_original": "Incilius valliceps", "nombre_aceptado": "Incilius valliceps", "estado": "ACEPTADO"},
+             {"nombre_original": "Bufo x", "nombre_aceptado": "Bufo y", "estado": "REVISAR"},
+             {"nombre_original": "Foo bar", "nombre_aceptado": float("nan"), "estado": "NO_ENCONTRADO"}]
+    # la primera aprobación (a R. marina) quedó superada: no aprueba Bufo marinus -> R. horribilis
+    aprobadas = ["nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)",
+                 "nombre: Rhinella marina → Rhinella horribilis (Amphibian Species of the World)",
+                 "nombre: Bufo x → Bufo y (catálogo)"]  # REVISAR: el taxónomo aún no la aplicó en nombres.csv
+    assert nombres_aprobados(filas, aprobadas) == {"Rhinella marina": "Rhinella horribilis",
+                                                   "Incilius valliceps": "Incilius valliceps"}

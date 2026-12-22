@@ -348,3 +348,47 @@ def test_metodos_sin_correcciones_dice_cuantos_no_se_dibujaron(tmp_path):
     texto = redactar_metodos(raiz)
     assert "1 registro de limpio.csv sin coordenadas válidas no se dibujó en el mapa." in texto
     assert "mapa final" not in texto
+
+
+def test_revision_marca_especies_de_limpio_sin_nombre_aprobado(tmp_path):
+    # auditoría C2: un nombre que no pasó por la Aprobación 2 saldría como especie aparte en la leyenda
+    p = _limpio(tmp_path)
+    (p / "02_depuracion" / "limpio.csv").write_text(
+        "lat,lon,especie\n20.6,-89,Rhinella marina\n20.7,-89,Bufo marinus\n20.8,-89,Rhinella marina marina\n",
+        encoding="utf-8")
+    r = revisar_proyecto(p)
+    assert [(x["gravedad"], x["tema"]) for x in r] == [("ALTA", "Taxonomía")]
+    assert "Bufo marinus (1 registro)" in r[0]["detalle"] and "Rhinella marina marina (1 registro)" in r[0]["detalle"]
+    assert "Rhinella marina (" not in r[0]["detalle"]
+
+
+def test_metodos_reporta_umbrales_de_cada_criterio(tmp_path):
+    # auditoría I10
+    p = _limpio(tmp_path)
+    motivos = ["incertidumbre_alta", "duplicado", "atipico_geografico", "en_mar", "fuera_del_area",
+               "fuera_de_fechas", "coord_cero"]
+    for m in motivos:
+        registrar(p, f"exclusión: {m}", aprobado=True)
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": motivos, "conteos": {m: 1 for m in motivos}, "total": 10, "conservados": 3,
+           "parametros": {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 3, "umbral_atipico_km": 100,
+                          "margen_en_mar_m": 2000, "margen_fuera_del_area_m": 0,
+                          "fechas": ["2000-01-01", "2020-12-31"]}})
+    m = redactar_metodos(p)
+    assert "incertidumbre_alta (incertidumbre declarada de 10 km o más; 1 registro)" in m
+    assert "duplicado (misma especie y fecha a menos de ~111 m; 1 registro)" in m
+    assert ("atipico_geografico (a más de 100 km del registro más cercano de la misma especie, "
+            "en especies con al menos 10 registros; 1 registro)") in m
+    assert "en_mar (a más de 2 km de tierra; 1 registro)" in m
+    assert "fuera_del_area (fuera del polígono del área de estudio; 1 registro)" in m
+    assert "fuera_de_fechas (fuera de 2000-01-01 a 2020-12-31; 1 registro)" in m
+    assert "coord_cero (1 registro)" in m
+
+
+def test_metodos_sin_parametros_omite_umbrales(tmp_path):
+    p = _limpio(tmp_path)
+    registrar(p, "exclusión: incertidumbre_alta", aprobado=True)
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": ["incertidumbre_alta"], "conteos": {"incertidumbre_alta": 4}, "parametros": "x"})
+    m = redactar_metodos(p)
+    assert "incertidumbre_alta (4 registros)" in m and IA in m

@@ -18,6 +18,7 @@ from mapasbio.correcciones import aplicar_correcciones, coordenada_valida
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.proyecto import aprobaciones, cargar_config
 from mapasbio.src import elegir_src
+from mapasbio.taxonomia import nombres_aprobados
 
 Problema = TypedDict("Problema", {"gravedad": str, "tema": str, "detalle": str})
 
@@ -134,6 +135,15 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         if nombres.empty or faltan:
             add("ALTA", "Taxonomía incompleta",
                 "Especies sin resultado en nombres.csv: " + (", ".join(map(str, faltan)) or "(archivo vacío)") + ".")
+        limpio_n, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["especie"])
+        if limpio_n is not None:  # sin columna especie (u otro error de lectura): lo revisan otras líneas
+            validos = set(nombres_aprobados(nombres.to_dict("records"), aprobadas).values())
+            c = limpio_n.loc[~limpio_n["especie"].isin(validos), "especie"].value_counts()
+            if len(c):
+                add("ALTA", "Taxonomía", "limpio.csv tiene registros con nombres que no son un nombre aceptado "
+                    "aprobado (saldrían como especies aparte en la leyenda): "
+                    + ", ".join(f"{k or '(sin nombre)'} ({_n(int(v), 'registro', 'registros')})" for k, v in c.items())
+                    + ". Armoniza los nombres (armonizar_especies) o resuelve su taxonomía.")
 
     excl = ok(_json(ruta / "02_depuracion" / "exclusiones.json", dict), "Depuración") or {}
     motivos = excl.get("motivos", [])
@@ -258,7 +268,9 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         c = c if isinstance(c, dict) else {}
         si = [m for m in motivos if f"exclusión: {m}" in aprobadas]
         no = [m for m in motivos if m not in si]
-        det = lambda ms: "; ".join(f"{m} ({_n(c.get(m, 0), 'registro', 'registros')})" for m in ms)
+        umbral = _umbrales(excl.get("parametros"))
+        det = lambda ms: "; ".join(f"{m} ({umbral.get(m, '')}{_n(c.get(m, 0), 'registro', 'registros')})"
+                                   for m in ms)
         if si:
             frases.append("La depuración excluyó, con aprobación de los autores, los registros con los criterios: " + det(si) + ".")
         if no:
@@ -316,6 +328,32 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     frases.append(f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}.")
     frases.append(FRASE_ALTERNA if pendientes else FRASE_IA)
     return " ".join(frases)
+
+
+def _umbrales(p) -> dict:
+    """motivo -> "criterio con su umbral; " desde exclusiones.json["parametros"] (archivos viejos: {})."""
+    if not isinstance(p, dict):
+        return {}
+    num = lambda k: p.get(k) if isinstance(p.get(k), (int, float)) and not isinstance(p.get(k), bool) else None
+    km = lambda m: f"{m / 1000:g} km" if m >= 1000 else f"{m:g} m"
+    out = {}
+    if num("umbral_incertidumbre_m") is not None:
+        out["incertidumbre_alta"] = f"incertidumbre declarada de {km(num('umbral_incertidumbre_m'))} o más"
+    if num("decimales_duplicado") is not None:
+        out["duplicado"] = f"misma especie y fecha a menos de ~{111_320 / 10 ** num('decimales_duplicado'):.0f} m"
+    if num("umbral_atipico_km") is not None:
+        out["atipico_geografico"] = (f"a más de {num('umbral_atipico_km'):g} km del registro más cercano de la "
+                                     "misma especie, en especies con al menos 10 registros")
+    if num("margen_en_mar_m") is not None:
+        out["en_mar"] = f"a más de {km(num('margen_en_mar_m'))} de tierra" if num("margen_en_mar_m") else \
+            "fuera de los polígonos de tierra"
+    if num("margen_fuera_del_area_m") is not None:
+        m = num("margen_fuera_del_area_m")
+        out["fuera_del_area"] = f"a más de {km(m)} del área de estudio" if m else "fuera del polígono del área de estudio"
+    f = p.get("fechas")
+    if isinstance(f, list) and len(f) == 2 and all(isinstance(x, str) for x in f):
+        out["fuera_de_fechas"] = f"fuera de {f[0]} a {f[1]}"
+    return {k: v + "; " for k, v in out.items()}
 
 
 def _sin_coordenadas(df: pd.DataFrame) -> int:

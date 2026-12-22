@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from mapasbio.descarga import COLUMNAS
+from mapasbio.taxonomia import _limpiar
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
            "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta")
@@ -67,6 +68,64 @@ def leer_csv_campo(ruta: Path) -> pd.DataFrame:
     out.loc[sin_id, "id_registro"] = [f"campo-{i + 1}" for i in np.flatnonzero(sin_id)]
     out["fuente"] = "campo"
     return out[COLUMNAS].reset_index(drop=True)
+
+
+def _clave(nombre) -> str:
+    """Nombre para comparar: sin autor entre paréntesis ni año, espacios simples, minúsculas."""
+    return _limpiar(nombre if isinstance(nombre, str) else "").lower()
+
+
+def _claves_aprobadas(aprobados: dict[str, str]) -> dict[str, str]:
+    claves = {_clave(a): a for a in aprobados.values()}  # el nombre aceptado se queda igual
+    claves.update({_clave(o): a for o, a in aprobados.items()})  # el original manda si choca
+    return claves
+
+
+def nombre_aprobado(nombre, claves: dict[str, str]) -> tuple[str | None, bool]:
+    """(nombre aceptado, llevado a especie) según las claves de _claves_aprobadas; (None, False) si no hay.
+
+    Un nombre de más de dos palabras (subespecie, variedad o autor sin paréntesis) cuyo binomio está
+    aprobado se lleva al nombre aceptado de esa especie; si el binomio no está aprobado no se toca.
+    """
+    k = _clave(nombre)
+    if k in claves:
+        return claves[k], False
+    palabras = k.split()
+    binomio = " ".join(palabras[:2])
+    if len(palabras) > 2 and binomio in claves:
+        return claves[binomio], True
+    return None, False
+
+
+def armonizar_especies(df: pd.DataFrame, aprobados: dict[str, str]) -> tuple[pd.DataFrame, list[str], list[str]]:
+    """Pone en `especie` el nombre aceptado aprobado (Aprobación 2) y deja el publicado en `especie_publicada`.
+
+    `aprobados`: original -> aceptado de mapasbio.taxonomia.nombres_aprobados. Se aplica a todas las
+    fuentes antes de marcar, para que duplicados y atípicos se calculen por especie y la leyenda no
+    muestre sinónimos como especies aparte. Los nombres sin aprobación se dejan tal cual.
+    Si `especie_publicada` ya existe (otra corrida), se parte de ella: nunca se pierde el nombre publicado.
+    Devuelve (tabla, cambios, sin_aprobar): textos para la bitácora y el informe, con conteos.
+    """
+    out = df.copy()
+    especie = out["especie"].fillna("").astype(str)
+    if "especie_publicada" in out:
+        previa = out["especie_publicada"].fillna("").astype(str)
+        especie = previa.where(previa != "", especie)
+    claves = _claves_aprobadas(aprobados)
+    resultado = [nombre_aprobado(e, claves) for e in especie]
+    out["especie_publicada"] = especie
+    out["especie"] = [a if a else e for (a, _), e in zip(resultado, especie)]
+    cambios, sin_aprobar = {}, {}
+    for e, (a, a_especie) in zip(especie, resultado):
+        if a is None:
+            sin_aprobar[e] = sin_aprobar.get(e, 0) + 1
+        elif a != e:
+            cambios[(e, a, a_especie)] = cambios.get((e, a, a_especie), 0) + 1
+    registros = lambda n: f"{n} {'registro' if n == 1 else 'registros'}"
+    return (out,
+            [f"{e} -> {a} ({registros(n)}{'; llevado a rango de especie' if s else ''})"
+             for (e, a, s), n in cambios.items()],
+            [f"{e or '(sin nombre)'} ({registros(n)})" for e, n in sin_aprobar.items()])
 
 
 def _haversine_km(lat, lon, lat0, lon0):
@@ -172,6 +231,14 @@ def _marca(df: pd.DataFrame, motivo: str) -> pd.Series:
     return df[col].fillna(False).astype(bool) if col in df else pd.Series(False, index=df.index)
 
 
+def agregar_motivo(out: pd.DataFrame, motivo: str) -> pd.DataFrame:
+    """Pone o quita `motivo` en `motivos` según marca_<motivo>; repetirlo no lo duplica."""
+    previos = out["motivos"].fillna("").astype(str) if "motivos" in out else pd.Series("", index=out.index)
+    out["motivos"] = ["; ".join([x for x in m.split("; ") if x and x != motivo] + ([motivo] if s else []))
+                      for m, s in zip(previos, _marca(out, motivo))]
+    return out
+
+
 def _validar(motivos: list[str]) -> None:
     desconocidos = [x for x in motivos if x not in MOTIVOS_EXCLUIBLES]
     if desconocidos:
@@ -190,9 +257,21 @@ def resumen(df: pd.DataFrame) -> dict[str, int]:
     return {k: int(_marca(df, k).sum()) for k in MOTIVOS_EXCLUIBLES}
 
 
+# umbrales que redactar_metodos sabe reportar (mismos nombres que los argumentos de las funciones)
+PARAMETROS = ("umbral_incertidumbre_m", "decimales_duplicado", "umbral_atipico_km",
+              "margen_en_mar_m", "margen_fuera_del_area_m", "fechas")
+
+
 def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
-                       motivos_aprobados: list[str], ruta_proyecto: Path) -> Path:
+                       motivos_aprobados: list[str], ruta_proyecto: Path,
+                       parametros: dict | None = None) -> Path:
+    """parametros: umbrales con que se marcó (claves de PARAMETROS), para el párrafo de métodos;
+    p. ej. {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 4, "umbral_atipico_km": 100,
+    "margen_en_mar_m": 2000, "fechas": ["2000-01-01", "2020-12-31"]}."""
     _validar(motivos_aprobados)
+    desconocidos = sorted(set(parametros or {}) - set(PARAMETROS))
+    if desconocidos:
+        raise ValueError(f"Parámetros desconocidos: {desconocidos}; los válidos son {list(PARAMETROS)}")
     carpeta = Path(ruta_proyecto) / "02_depuracion"
     carpeta.mkdir(parents=True, exist_ok=True)
     marcado.to_csv(carpeta / "registros_marcados.csv", index=False, encoding="utf-8")
@@ -201,6 +280,8 @@ def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
     datos = {"motivos": list(motivos_aprobados),
              "conteos": {k: int(_marca(marcado, k).sum()) for k in motivos_aprobados},  # se traslapan
              "total": len(marcado), "conservados": len(limpio)}
+    if parametros:
+        datos["parametros"] = {k: list(v) if k == "fechas" else v for k, v in parametros.items()}
     (carpeta / "exclusiones.json").write_text(
         json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     return destino

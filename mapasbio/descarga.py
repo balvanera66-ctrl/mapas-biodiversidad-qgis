@@ -90,13 +90,25 @@ def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=reque
     return df
 
 
-def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get) -> pd.DataFrame:
+def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
+                              aprobados: dict[str, str] | None = None) -> pd.DataFrame:
     """Marca las copias (p. ej. de SNIB) de observaciones de iNaturalist que ya no sostienen el registro.
 
     Para cada fila con `url_origen` a una observación de iNaturalist que no está en la descarga de
     iNaturalist del proyecto, consulta su estado actual: se marca `observacion_no_vigente` si ya no
     existe, si no es de grado de investigación o si su taxón ya no es la `especie` de la fila.
+    El taxón se compara a rango de especie (una subespecie de la misma especie sigue vigente) y,
+    con `aprobados` (mapasbio.taxonomia.nombres_aprobados), por su nombre aceptado aprobado (un
+    sinónimo aprobado también). Agrega el motivo a `motivos`.
     """
+    from mapasbio.depuracion import _claves_aprobadas, _clave, agregar_motivo, nombre_aprobado  # circular
+
+    claves = _claves_aprobadas(aprobados or {})
+
+    def especie(nombre):
+        aceptado, _ = nombre_aprobado(nombre, claves)
+        return _clave(aceptado) if aceptado else " ".join(_clave(nombre).split()[:2])
+
     out = df.copy()
     marca = pd.Series(False, index=out.index)
     if "url_origen" in out:
@@ -111,9 +123,9 @@ def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get) -> pd.Data
                 vigentes[str(o["id"])] = (o.get("quality_grade"), (o.get("taxon") or {}).get("name"))
         for k in out.index[revisar]:
             grado, taxon = vigentes.get(obs[k], (None, None))
-            marca[k] = not (grado == "research" and taxon == out.at[k, "especie"])
+            marca[k] = not (grado == "research" and taxon and especie(taxon) == especie(out.at[k, "especie"]))
     out["marca_observacion_no_vigente"] = marca.astype(bool)
-    return out
+    return agregar_motivo(out, "observacion_no_vigente")
 
 
 def guardar_crudo(df: pd.DataFrame, ruta_proyecto, fuente: str) -> Path:

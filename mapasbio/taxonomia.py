@@ -115,3 +115,23 @@ def guardar_tabla(filas: list[dict], ruta_proyecto: Path) -> Path:
         w.writeheader()
         w.writerows(filas)
     return destino
+
+
+def nombres_aprobados(filas, aprobadas: list[str]) -> dict[str, str]:
+    """nombre_original -> nombre_aceptado de los nombres que se pueden usar (Aprobación 2).
+
+    `filas`: las de nombres.csv (dicts). Cuentan los ACEPTADO y los SINONIMO con la línea aprobada
+    `nombre: <original> → <aceptado> (` en la bitácora; REVISAR y NO_ENCONTRADO no cuentan (el
+    taxónomo los pasa a ACEPTADO o SINONIMO al aplicar la decisión aprobada).
+    """
+    salida = {}
+    for f in filas:
+        original, aceptado, estado = (f.get(k) if isinstance(f.get(k), str) else ""
+                                      for k in ("nombre_original", "nombre_aceptado", "estado"))
+        original, aceptado = original.strip(), aceptado.strip()
+        if not (original and aceptado):
+            continue
+        if estado == "ACEPTADO" or (estado == "SINONIMO" and any(
+                a.startswith(f"nombre: {original} → {aceptado} (") for a in aprobadas)):
+            salida[original] = aceptado
+    return salida

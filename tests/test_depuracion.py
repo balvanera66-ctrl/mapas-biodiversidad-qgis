@@ -276,3 +276,72 @@ def test_copia_por_enlace_a_gbif():
               {"lat": 23.687543, "lon": -109.823026, "fuente": "SNIB-CONABIO", "id_registro": "x", "fecha": "1850-01-01"}])
     df["url_origen"] = ["", "https://www.gbif.org/occurrence/477921609"]
     assert list(marcar_registros(df)["marca_duplicado"]) == [False, True]
+
+
+APROBADOS = {"Bufo marinus": "Rhinella horribilis", "Rhinella marina": "Rhinella horribilis",
+             "Incilius valliceps": "Incilius valliceps"}
+
+
+def test_armonizar_sinonimo_de_campo_une_especie_y_detecta_duplicado_entre_fuentes(tmp_path):
+    # auditoría C2: el CSV de campo con "Bufo marinus" quedaba como otra especie en la leyenda y su copia
+    # en GBIF (misma coordenada y fecha) no se detectaba como duplicado
+    from mapasbio.depuracion import armonizar_especies
+    p = tmp_path / "campo.csv"
+    p.write_text("especie,lat,lon,fecha\n\"Bufo marinus (Linnaeus, 1758)\",20.1234,-89.5678,2021-03-04\n"
+                 "Bufo marinus,20.5,-89.1,2021-03-05\n", encoding="utf-8")
+    gbif = _df([{"especie": "Rhinella horribilis", "lat": 20.1234, "lon": -89.5678, "fecha": "2021-03-04",
+                 "fuente": "GBIF"}])
+    todos = pd.concat([gbif, leer_csv_campo(p)], ignore_index=True)
+    sin = marcar_registros(todos)
+    assert sin["marca_duplicado"].sum() == 0 and sin["especie"].nunique() == 3  # el fallo de antes
+    armonizado, cambios, sin_aprobar = armonizar_especies(todos, APROBADOS)
+    assert list(armonizado["especie"]) == ["Rhinella horribilis"] * 3
+    assert list(armonizado["especie_publicada"]) == ["Rhinella horribilis", "Bufo marinus (Linnaeus, 1758)",
+                                                     "Bufo marinus"]
+    assert cambios == ["Bufo marinus (Linnaeus, 1758) -> Rhinella horribilis (1 registro)",
+                       "Bufo marinus -> Rhinella horribilis (1 registro)"]
+    assert sin_aprobar == []
+    marcado = marcar_registros(armonizado)
+    assert list(marcado["marca_duplicado"]) == [False, True, False]
+    assert marcado["especie"].unique().tolist() == ["Rhinella horribilis"]  # una sola categoría en la leyenda
+
+
+def test_armonizar_subespecie_de_inaturalist_solo_si_la_especie_esta_aprobada():
+    from mapasbio.depuracion import armonizar_especies
+    df = _df([{"especie": "Incilius valliceps valliceps", "lat": 20.1, "lon": -89.1, "fuente": "iNaturalist"},
+              {"especie": "Rhinella marina marina", "lat": 20.2, "lon": -89.2, "fuente": "iNaturalist"},
+              {"especie": "Incilius nebulifer nebulifer", "lat": 20.3, "lon": -89.3, "fuente": "iNaturalist"}])
+    out, cambios, sin_aprobar = armonizar_especies(df, APROBADOS)
+    assert list(out["especie"]) == ["Incilius valliceps", "Rhinella horribilis", "Incilius nebulifer nebulifer"]
+    assert cambios == ["Incilius valliceps valliceps -> Incilius valliceps (1 registro; llevado a rango de especie)",
+                       "Rhinella marina marina -> Rhinella horribilis (1 registro; llevado a rango de especie)"]
+    assert sin_aprobar == ["Incilius nebulifer nebulifer (1 registro)"]
+
+
+def test_armonizar_no_toca_nombres_sin_aprobar_y_es_repetible():
+    from mapasbio.depuracion import armonizar_especies
+    df = _df([{"especie": "Bufo marinus", "lat": 20.1, "lon": -89.1},
+              {"especie": "Hyla sp.", "lat": 20.2, "lon": -89.2},
+              {"especie": "", "lat": 20.3, "lon": -89.3}])
+    out, _, sin_aprobar = armonizar_especies(df, {})
+    assert list(out["especie"]) == ["Bufo marinus", "Hyla sp.", ""]
+    assert sin_aprobar == ["Bufo marinus (1 registro)", "Hyla sp. (1 registro)", "(sin nombre) (1 registro)"]
+    una, _, _ = armonizar_especies(df, APROBADOS)
+    dos, cambios, _ = armonizar_especies(una, APROBADOS)  # otra corrida sobre lo ya armonizado
+    assert list(dos["especie_publicada"]) == ["Bufo marinus", "Hyla sp.", ""]
+    assert list(dos["especie"]) == ["Rhinella horribilis", "Hyla sp.", ""]
+    assert cambios == ["Bufo marinus -> Rhinella horribilis (1 registro)"]
+
+
+def test_guardar_depuracion_guarda_parametros(tmp_path):
+    # auditoría I10: los umbrales no se guardaban y el párrafo de métodos no los podía reportar
+    crear_proyecto(tmp_path, {})
+    marcado = marcar_registros(_df([{"lat": 0.0, "lon": 0.0}, {"lat": 1.2345, "lon": 1.2345}]))
+    limpio = aplicar_exclusiones(marcado, ["coord_cero"])
+    p = {"umbral_incertidumbre_m": 5000, "decimales_duplicado": 3, "umbral_atipico_km": 100,
+         "margen_en_mar_m": 2000, "margen_fuera_del_area_m": 0, "fechas": ["2000-01-01", "2020-12-31"]}
+    guardar_depuracion(marcado, limpio, ["coord_cero"], tmp_path, parametros=p)
+    j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
+    assert j["parametros"] == p
+    with pytest.raises(ValueError, match="umbral_km"):
+        guardar_depuracion(marcado, limpio, ["coord_cero"], tmp_path, parametros={"umbral_km": 5})

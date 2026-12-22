@@ -32,18 +32,15 @@ import pandas as pd
 from pathlib import Path
 from mapasbio.proyecto import aprobaciones, cargar_config, registrar
 from mapasbio.descarga import descargar_gbif, descargar_inaturalist, guardar_crudo
+from mapasbio.taxonomia import nombres_aprobados
 
 RUTA = Path(r"<ruta del proyecto>")
 cfg = cargar_config(RUTA)
 nombres = pd.read_csv(RUTA / "01_taxonomia" / "nombres.csv", encoding="utf-8", dtype=str).fillna("")
-ok = aprobaciones(RUTA)
-usar, omitidos = set(), []
-for _, f in nombres.iterrows():
-    aprobado = any(a.startswith(f"nombre: {f.nombre_original} → {f.nombre_aceptado} (") for a in ok)
-    if f.estado == "ACEPTADO" or (f.estado == "SINONIMO" and aprobado):
-        usar.add(f.nombre_aceptado)
-    else:
-        omitidos.append(f"{f.nombre_original} ({f.estado}{', sin aprobación' if f.estado == 'SINONIMO' else ''})")
+aprobados = nombres_aprobados(nombres.to_dict("records"), aprobaciones(RUTA))  # original -> aceptado
+usar = set(aprobados.values())
+omitidos = [f"{f.nombre_original} ({f.estado}{', sin aprobación' if f.estado == 'SINONIMO' else ''})"
+            for _, f in nombres.iterrows() if f.nombre_original not in aprobados]
 gbif = []
 for n in sorted(usar):
     df = descargar_gbif(n, cfg["area"]["bbox"])
@@ -76,8 +73,9 @@ nombres de archivo que imprimió el paso 1) y el CSV de campo **solo si existe**
 ```python
 import pandas as pd
 from pathlib import Path
-from mapasbio.proyecto import cargar_config, registrar
-from mapasbio.depuracion import leer_csv_campo, marcar_registros
+from mapasbio.proyecto import aprobaciones, cargar_config, registrar
+from mapasbio.depuracion import armonizar_especies, leer_csv_campo, marcar_registros
+from mapasbio.taxonomia import nombres_aprobados
 
 RUTA = Path(r"<ruta del proyecto>")
 ORIG = RUTA / "00_originales"
@@ -92,14 +90,30 @@ for archivo, fuente in MANUALES.items():
         partes.append(d)
 todos = pd.concat(partes, ignore_index=True)
 todos["fecha"] = todos["fecha"].fillna("").astype(str).str[:10]  # misma forma de fecha entre fuentes
+# nombre publicado -> nombre aceptado aprobado (Aprobación 2), en TODAS las fuentes y antes de marcar
+nombres = pd.read_csv(RUTA / "01_taxonomia" / "nombres.csv", encoding="utf-8", dtype=str).fillna("")
+aprobados = nombres_aprobados(nombres.to_dict("records"), aprobaciones(RUTA))
+todos, cambios, sin_aprobar = armonizar_especies(todos, aprobados)
+registrar(RUTA, f"nombres armonizados (Aprobación 2): {cambios or 'ninguno'}; sin nombre aprobado: {sin_aprobar or 'ninguno'}")
 f = cfg.get("fechas") or {}
 marcado = marcar_registros(todos, (f["inicio"], f["fin"]) if f.get("inicio") else None)
 ilegibles = todos[(todos.fecha != "") & pd.to_datetime(todos.fecha, errors="coerce", format="%Y-%m-%d").isna()]
 (RUTA / "02_depuracion").mkdir(exist_ok=True)
 marcado.to_csv(RUTA / "02_depuracion" / "registros_marcados.csv", index=False, encoding="utf-8")
 registrar(RUTA, f"depuración: {len(marcado)} registros marcados -> 02_depuracion/registros_marcados.csv")
-print(len(ilegibles), ilegibles.fecha.head(5).tolist())
+print(len(ilegibles), ilegibles.fecha.head(5).tolist(), cambios, sin_aprobar)
 ```
+
+**Armonizar nombres (`armonizar_especies`).** Cada fuente publica con su propia taxonomía: el CSV
+de campo puede decir *Bufo marinus*, iNaturalist trae subespecies (*Rhinella marina marina*) y
+GBIF su nombre aceptado. Sin armonizar, un sinónimo sale en la leyenda como otra especie y los
+duplicados entre fuentes (que se buscan por especie y fecha) y los atípicos no se calculan
+juntos. `armonizar_especies` pone en `especie` el nombre aceptado **solo** de los nombres
+aprobados en la Aprobación 2 (`ACEPTADO`, o `SINONIMO` con su línea `nombre: … → … (…)`), con o
+sin autor, y deja el nombre publicado en `especie_publicada`. Un nombre de más de dos palabras
+(subespecie, variedad) se lleva a la especie solo si esa especie está aprobada. Lo demás **no se
+toca**: pon `sin_aprobar` en el informe ("Nombres sin aprobación en los registros") y pregunta al
+coordinador; el revisor los marca ALTA si llegan a `limpio.csv`. Pon `cambios` en el informe.
 
 Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéricos, sin columna de
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.
@@ -112,10 +126,12 @@ convierte en el motivo `coord_oculta`; los CSV de campo no la traen y no se marc
 Las copias de un registro oculto (misma especie, coordenada y fecha; p. ej. la copia de GBIF de
 una observación de iNaturalist) también se marcan `coord_oculta`.
 
-`marcar_registros(..., umbral_incertidumbre_m=10000, decimales_duplicado=4)`: `incertidumbre_alta`
-marca la incertidumbre declarada desde el umbral (10 km por omisión; dilo en el informe y
-pregunta si el usuario quiere otro). `decimales_duplicado=3` junta registros a ~110 m en la misma
-fecha; 4 (por omisión) a ~11 m. Si cambias alguno, el usuario debe aprobarlo de nuevo.
+`marcar_registros(..., umbral_incertidumbre_m=10000, decimales_duplicado=4, umbral_atipico_km=100)`:
+`incertidumbre_alta` marca la incertidumbre declarada desde el umbral (10 km por omisión; dilo en
+el informe y pregunta si el usuario quiere otro). `decimales_duplicado=3` junta registros a
+~110 m en la misma fecha; 4 (por omisión) a ~11 m. Si cambias alguno, el usuario debe aprobarlo
+de nuevo. Escribe los valores en el script aunque sean los de omisión: el paso 3 los copia a
+`exclusiones.json` para el párrafo de métodos.
 
 ### `en_mar` (requiere QGIS)
 
@@ -165,11 +181,16 @@ de cuando las copió. Después del marcado, con el Python normal:
 
 ```python
 from mapasbio.descarga import marcar_copias_no_vigentes
-marcado = marcar_copias_no_vigentes(marcado)  # consulta iNaturalist solo las que no están en la descarga
+# consulta iNaturalist solo las que no están en la descarga; `aprobados` como en NN_marcado
+marcado = marcar_copias_no_vigentes(marcado, aprobados=aprobados)
 ```
 
 Marca las que ya no existen, ya no son de grado de investigación o ya no son la especie (en la
-segunda corrida: 26 de SNIB, ninguna vigente). Agrega el motivo a la columna `motivos`.
+segunda corrida: 26 de SNIB, ninguna vigente). El taxón actual se compara a rango de especie y por
+su nombre aceptado aprobado: una observación identificada a subespecie, o con un sinónimo aprobado,
+sigue vigente. Agrega el motivo a la columna `motivos` (repetirlo no lo duplica).
+**Como `en_mar`, vuelve a correrlo cada vez que se rehaga `NN_marcado`**: `marcar_registros` parte
+de los crudos y la marca `observacion_no_vigente` se pierde.
 
 ### `fuera_del_area` (requiere QGIS; solo si el proyecto tiene `area.poligono`)
 
@@ -202,11 +223,18 @@ marcado = pd.read_csv(RUTA / "02_depuracion" / "registros_marcados.csv", encodin
 ok = set(aprobaciones(RUTA))
 motivos = [m for m in pedidos if f"exclusión: {m}" in ok]   # los no aprobados no se aplican
 limpio = aplicar_exclusiones(marcado, motivos)
-guardar_depuracion(marcado, limpio, motivos, RUTA)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados)
+# los mismos valores que usaron NN_marcado, NN_en_mar y fuera_del_area (léelos de esos scripts);
+# quita los que no se evaluaron (p. ej. sin QGIS no hay margen_en_mar_m)
+PARAMETROS = {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 4, "umbral_atipico_km": 100,
+              "margen_en_mar_m": 2000, "margen_fuera_del_area_m": 2000,
+              "fechas": ["AAAA-MM-DD", "AAAA-MM-DD"]}  # inicio y fin de proyecto.yaml; quítalo si no hay
+guardar_depuracion(marcado, limpio, motivos, RUTA, parametros=PARAMETROS)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados, parametros)
 registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} registros; motivos {motivos}")
 ```
 
-Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. Nunca registres
+Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. `parametros` deja en
+`exclusiones.json` el umbral de cada criterio; el párrafo de métodos lo reporta junto al criterio
+(una clave desconocida da `ValueError`). Nunca registres
 aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 
 ## En vivo
@@ -249,6 +277,8 @@ finally:
 | Fuente | Registros | Archivo en 00_originales |
 ## Nombres omitidos (REVISAR, NO_ENCONTRADO o sinónimo sin aprobación)
 - (lista, o "ninguno")
+## Nombres armonizados (publicado → aceptado aprobado, con conteos): `cambios`
+## Nombres sin aprobación en los registros (se dejaron tal cual): `sin_aprobar`
 ## Descarga GBIF truncada: sí/no (si sí: recomendar descarga oficial con DOI)
 ## Fechas que no se pudieron leer: n (ejemplos: ...)
 
