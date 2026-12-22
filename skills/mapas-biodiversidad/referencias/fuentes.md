@@ -38,6 +38,12 @@ vigente en el sitio", no estamos seguros de los términos actuales.
   como el conjunto "iNaturalist Research-grade Observations"; si usas ambas fuentes, habrá
   duplicados.
 
+### GRSciColl — registro de colecciones científicas de GBIF
+- URL: https://scientific-collections.gbif.org/ · API: https://api.gbif.org/v1/grscicoll/institution
+- Uso: coordenadas de instituciones para el motivo `cerca_de_institucion`; se consulta al marcar y se
+  guarda en `02_depuracion/instituciones_AAAA-MM-DD.csv` (no se redistribuye con el plugin).
+- Licencia: verificar la licencia vigente en el sitio.
+
 ### SNIB-CONABIO (Sistema Nacional de Información sobre Biodiversidad)
 - URL: http://www.snib.mx/ (portal de CONABIO: https://www.gob.mx/conabio)
 - Licencia: verificar la licencia vigente en el sitio y en los metadatos de cada ejemplar o

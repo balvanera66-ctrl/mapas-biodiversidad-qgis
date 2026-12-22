@@ -369,6 +369,13 @@ def _umbrales(p) -> dict:
     if num("margen_fuera_del_area_m") is not None:
         m = num("margen_fuera_del_area_m")
         out["fuera_del_area"] = f"a más de {km(m)} del área de estudio" if m else "fuera del polígono del área de estudio"
+    for clave, motivo, referencia in (
+            ("umbral_capital_m", "cerca_de_capital", "de una capital (Natural Earth)"),
+            ("umbral_centroide_m", "cerca_de_centroide",
+             "del centroide de un estado o país (Natural Earth, o distanceFromCentroidInMeters de GBIF)"),
+            ("umbral_institucion_m", "cerca_de_institucion", "de una institución registrada en GRSciColl")):
+        if num(clave) is not None:
+            out[motivo] = f"a {km(num(clave))} o menos {referencia}, sin evaluar las observaciones de iNaturalist"
     f = p.get("fechas")
     if isinstance(f, list) and len(f) == 2 and all(isinstance(x, str) or x is None for x in f) and any(f):
         out["fuera_de_fechas"] = ("fuera del periodo " + (f"del {f[0]} al {f[1]}" if all(f) else

@@ -112,8 +112,10 @@ nombres de archivo que imprimió el paso 1) y el CSV de campo **solo si existe**
 
 ```python
 import pandas as pd
+from datetime import date
 from pathlib import Path
 from mapasbio.proyecto import aprobaciones, cargar_config, registrar
+from mapasbio.sospechosas import descargar_instituciones, marcar_sospechosas
 from mapasbio.depuracion import armonizar_especies, leer_csv_campo, marcar_registros
 from mapasbio.taxonomia import nombres_aprobados
 
@@ -140,6 +142,15 @@ f = cfg.get("fechas") or {}
 marcado = marcar_registros(todos, (f.get("inicio"), f.get("fin")) if f.get("inicio") or f.get("fin") else None)
 ilegibles = todos[(todos.fecha != "") & pd.to_datetime(todos.fecha, errors="coerce", format="%Y-%m-%d").isna()]
 (RUTA / "02_depuracion").mkdir(exist_ok=True)
+try:
+    instituciones = descargar_instituciones(cfg["area"]["bbox"])
+    instituciones.to_csv(RUTA / "02_depuracion" / f"instituciones_{date.today().isoformat()}.csv",
+                         index=False, encoding="utf-8")
+except RuntimeError as e:    # sin red: cerca_de_institucion queda sin evaluar
+    instituciones = None
+    registrar(RUTA, f"depuración: cerca_de_institucion no evaluado ({e})")
+marcado = marcar_sospechosas(marcado, instituciones, umbral_capital_m=1000, umbral_centroide_m=1000,
+                             umbral_institucion_m=100)
 marcado.to_csv(RUTA / "02_depuracion" / "registros_marcados.csv", index=False, encoding="utf-8")
 registrar(RUTA, f"depuración: {len(marcado)} registros marcados -> 02_depuracion/registros_marcados.csv")
 print(len(ilegibles), ilegibles.fecha.head(5).tolist(), cambios, sin_aprobar)
@@ -182,6 +193,18 @@ Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéric
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.
 
 Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórtalas aparte.
+
+### Coordenadas sospechosas (`cerca_de_capital`, `cerca_de_centroide`, `cerca_de_institucion`)
+
+`NN_marcado` llama a `marcar_sospechosas` justo después de `marcar_registros` (paso 2).
+
+Son marcas de que la coordenada quizá no es el sitio de colecta: está a 1 km o menos de una capital o
+del centroide de un estado o país (tablas de Natural Earth del plugin, y el campo
+`distanceFromCentroidInMeters` de GBIF), o a 100 m o menos de una institución de GRSciColl. No se
+marcan las observaciones de iNaturalist ni sus copias (en GBIF o con `url_origen`). La columna
+`referencia_cercana` dice cuál es y a qué distancia: ponla en los ejemplos del informe. Si
+`descargar_instituciones` da `RuntimeError`, sigue con `None` y el informe dice "no evaluado" en
+`cerca_de_institucion`. Límite: otro catálogo puede calcular el centro de un estado a más de 1 km.
 
 La descarga de GBIF trae además `basisOfRecord`, `datasetKey` y `license` (columnas Darwin Core
 tal cual). `marcar_registros` marca `base_no_silvestre` los `FOSSIL_SPECIMEN` (fósiles) y
@@ -307,9 +330,10 @@ ok = set(aprobaciones(RUTA))
 motivos = [m for m in pedidos if f"exclusión: {m}" in ok]   # los no aprobados no se aplican
 limpio = aplicar_exclusiones(marcado, motivos)
 # los mismos valores que usaron NN_marcado, NN_en_mar y fuera_del_area (léelos de esos scripts);
-# quita los que no se evaluaron (p. ej. sin QGIS no hay margen_en_mar_m)
+# quita los que no se evaluaron (sin QGIS no hay margen_en_mar_m; sin GRSciColl, umbral_institucion_m)
 PARAMETROS = {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 4, "umbral_atipico_km": 100,
               "margen_en_mar_m": 2000, "margen_fuera_del_area_m": 2000,
+              "umbral_capital_m": 1000, "umbral_centroide_m": 1000, "umbral_institucion_m": 100,
               "fechas": ["AAAA-MM-DD", "AAAA-MM-DD"]}  # inicio y fin de proyecto.yaml (None en el que falte); quítalo si no hay ninguno
 CRUDOS = [...] + list(MANUALES)  # los archivos que unió NN_marcado (cópialos de ese script): sus fechas van a métodos
 guardar_depuracion(marcado, limpio, motivos, RUTA, parametros=PARAMETROS, crudos=CRUDOS)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados, parametros, crudos)
@@ -378,6 +402,7 @@ finally:
 ## Qué escribes
 
 - `00_originales/<fuente>_<fecha>.csv` (solo archivos nuevos, vía `guardar_crudo`).
+- `02_depuracion/instituciones_AAAA-MM-DD.csv` (GRSciColl, si hubo conexión).
 - `02_depuracion/registros_marcados.csv`, y tras la aprobación `limpio.csv` y `exclusiones.json`.
 - `informes/gbif_derived_dataset.csv` (lista para el DOI de GBIF), si hay registros de GBIF o iNaturalist.
 - `scripts/NN_*.py` numerados, `informes/NN_depuracion.md` y líneas `(ACCIÓN)` en la bitácora.
@@ -401,7 +426,8 @@ finally:
 | Motivo | Registros | Ejemplos (id, especie, lat, lon, fecha) |
 |---|---|---|
 | duplicado | n | ... |
-(una fila por cada motivo de MOTIVOS_EXCLUIBLES, incluido coord_oculta; en_mar: "no evaluado" si aplica)
+(una fila por cada motivo de MOTIVOS_EXCLUIBLES, incluido coord_oculta; en_mar y cerca_de_institucion: "no evaluado" si aplica;
+en los `cerca_de_*`, los ejemplos llevan `referencia_cercana`)
 
 ## Necesita aprobación
 Qué motivos se excluyen. Recomendación con su razón (p. ej. precision_baja es una aproximación:

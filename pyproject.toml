@@ -26,6 +26,9 @@ test = ["pytest"]
 [tool.setuptools]
 packages = ["mapasbio", "mapasbio.qgis"]
 
+[tool.setuptools.package-data]
+mapasbio = ["datos/*.csv"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore:Use `@` matmul instead of `\\*` mul operator:PendingDeprecationWarning"]

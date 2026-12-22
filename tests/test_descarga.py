@@ -36,7 +36,8 @@ def test_gbif_paginacion():
 
     df = descargar_gbif("Rhinella marina", BBOX, obtener=obtener)
     assert len(df) == 3
-    assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license"]
+    assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license",
+                                           "distanceFromCentroidInMeters"]
     assert df.loc[0, "fuente"] == "GBIF"
     assert llamadas[0]["decimalLongitude"] == "-100.0,-90.0"
     assert llamadas[0]["decimalLatitude"] == "15.0,25.0"
@@ -276,9 +277,12 @@ def test_inat_pausa_entre_paginas():
 def test_gbif_conserva_base_dataset_y_licencia():
     # I6 e I7: basisOfRecord para base_no_silvestre; datasetKey y license para el derived dataset (DOI)
     r = {**gbif_reg(1), "basisOfRecord": "FOSSIL_SPECIMEN", "datasetKey": "k1",
-         "license": "http://creativecommons.org/licenses/by/4.0/legalcode"}
+         "license": "http://creativecommons.org/licenses/by/4.0/legalcode",
+         "distanceFromCentroidInMeters": 500}
     df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": [r], "endOfRecords": True}))
-    assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license"]
+    assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license",
+                                           "distanceFromCentroidInMeters"]
+    assert df.loc[0, "distanceFromCentroidInMeters"] == 500
     assert df.loc[0, "basisOfRecord"] == "FOSSIL_SPECIMEN" and df.loc[0, "datasetKey"] == "k1"
     assert df.loc[0, "license"].endswith("by/4.0/legalcode")
 

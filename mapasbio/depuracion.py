@@ -21,7 +21,9 @@ MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
            "base_no_silvestre")
 # en_mar y fuera_del_area los marca el Python de QGIS (mapasbio.qgis.capas), no marcar_registros.
 # observacion_no_vigente la marca mapasbio.descarga.marcar_copias_no_vigentes (consulta iNaturalist).
-MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar", "fuera_del_area", "observacion_no_vigente")
+# cerca_de_* las marca mapasbio.sospechosas.marcar_sospechosas.
+MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar", "fuera_del_area", "observacion_no_vigente",
+                                "cerca_de_capital", "cerca_de_centroide", "cerca_de_institucion")
 _SINONIMOS = {
     "lat": {"lat", "latitud", "latitude", "decimallatitude"},
     "lon": {"lon", "longitud", "longitude", "decimallongitude", "lng"},
@@ -258,7 +260,7 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     m = {"coord_vacia": ~ok}
     m["fuera_de_rango"] = ok & ((lat.abs() > 90) | (lon.abs() > 180))
     m["coord_cero"] = ok & (lat == 0) & (lon == 0)
-    # shortcut: aproximación sin tabla de centroides; agregar tablas de centroides e instituciones en v2.
+    # aproximación; capitales, centroides e instituciones los marca mapasbio.sospechosas
     m["precision_baja"] = ok & (lat.round(2) == lat) & (lon.round(2) == lon)
     # Duplicados por distancia real dentro de cada (especie, fecha): redondear partía pares a milímetros
     # de distancia en celdas distintas (19.3695 -> 19.370, 19.3694998 -> 19.369; segunda corrida real).
@@ -365,7 +367,8 @@ def resumen(df: pd.DataFrame) -> dict[str, int]:
 
 # umbrales que redactar_metodos sabe reportar (mismos nombres que los argumentos de las funciones)
 PARAMETROS = ("umbral_incertidumbre_m", "decimales_duplicado", "umbral_atipico_km",
-              "margen_en_mar_m", "margen_fuera_del_area_m", "fechas")
+              "margen_en_mar_m", "margen_fuera_del_area_m", "fechas",
+              "umbral_capital_m", "umbral_centroide_m", "umbral_institucion_m")
 
 
 def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,

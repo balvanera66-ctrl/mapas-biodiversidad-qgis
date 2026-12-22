@@ -15,8 +15,9 @@ COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "instituc
 # propósito (iNaturalist obscurecido/privado). No está en COLUMNAS porque el CSV de campo no la trae.
 _OCULTA = "coord_oculta"
 # GBIF agrega sus columnas Darwin Core tal cual: basisOfRecord (fósiles y ejemplares vivos se marcan
-# base_no_silvestre), datasetKey y license (para el derived dataset con DOI, ver conteo_derived_dataset).
-EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license"]
+# base_no_silvestre), datasetKey y license (para el derived dataset con DOI, ver conteo_derived_dataset) y
+# distanceFromCentroidInMeters (cerca_de_centroide, ver mapasbio.sospechosas).
+EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license", "distanceFromCentroidInMeters"]
 URL_GBIF = "https://api.gbif.org/v1/occurrence/search"
 URL_INAT = "https://api.inaturalist.org/v1/observations"
 _TOPE_GBIF = 100000  # la API de búsqueda de GBIF no pagina más allá de offset+limit = 100000

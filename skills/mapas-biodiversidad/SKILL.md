@@ -226,7 +226,7 @@ dejan tal cual y se listan en su informe para que los decida el usuario.
 
 Muestra la tabla del `depurador`: cuántos registros hay por fuente, cuántos se marcaron por cada
 motivo (`coord_vacia`, `fuera_de_rango`, `coord_cero`, `precision_baja`, `duplicado`,
-`atipico_geografico`, `fuera_de_fechas`, `coord_oculta`, `incertidumbre_alta`, `base_no_silvestre`, `en_mar`, `fuera_del_area`, `observacion_no_vigente`) con 2–3 ejemplos cada uno, fechas que no se
+`atipico_geografico`, `fuera_de_fechas`, `coord_oculta`, `incertidumbre_alta`, `base_no_silvestre`, `en_mar`, `fuera_del_area`, `observacion_no_vigente`, `cerca_de_capital`, `cerca_de_centroide`, `cerca_de_institucion`) con 2–3 ejemplos cada uno (en los `cerca_de_*`, muestra `referencia_cercana`; si no se pudo consultar GRSciColl, di que `cerca_de_institucion` no se evaluó), fechas que no se
 pudieron leer y si la descarga de GBIF quedó truncada. `base_no_silvestre` son fósiles o ejemplares
 vivos de zoológicos y jardines botánicos según GBIF (`basisOfRecord`): es una marca, no se excluye
 sin que el usuario lo apruebe. Si algún CSV se leyó como ANSI (cp1252), dilo para que revise acentos. El usuario elige **qué motivos** se

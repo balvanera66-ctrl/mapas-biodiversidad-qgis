@@ -105,7 +105,8 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 ## Limitaciones conocidas
 
 - Las partes que usan PyQGIS se probaron con QGIS 3.44.16 LTR en Windows 11 (primera corrida real, diciembre de 2026: `docs/correcciones-primera-corrida.md`). Otras versiones y sistemas no se han probado.
-- El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos), sin tablas de centroides ni de instituciones.
+- El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos).
+- `cerca_de_capital` y `cerca_de_centroide` (1 km) usan tablas de Natural Earth; cada catálogo calcula el centro de un estado de forma distinta, así que un registro puesto en el centro de otro catálogo puede no marcarse. `cerca_de_institucion` (100 m) consulta GRSciColl y sin conexión queda sin evaluar. Las observaciones de iNaturalist no se evalúan.
 - Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real.
 - Las copias de esas observaciones que llegan por GBIF (misma coordenada y fecha) también se marcan como `coord_oculta`.
 - `atipico_geografico` marca registros a más de 100 km (`umbral_atipico_km`) del registro más cercano de la misma especie; no compara contra un mapa de distribución.

@@ -386,6 +386,21 @@ def test_metodos_reporta_umbrales_de_cada_criterio(tmp_path):
     assert "coord_cero (1 registro)" in m
 
 
+def test_metodos_reporta_umbrales_de_coordenadas_sospechosas(tmp_path):
+    p = _limpio(tmp_path)
+    motivos = ["cerca_de_capital", "cerca_de_centroide", "cerca_de_institucion"]
+    for m in motivos:
+        registrar(p, f"exclusión: {m}", aprobado=True)
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": motivos, "conteos": {m: 1 for m in motivos},
+           "parametros": {"umbral_capital_m": 1000, "umbral_centroide_m": 1000, "umbral_institucion_m": 100}})
+    m = redactar_metodos(p)
+    assert "cerca_de_capital (a 1 km o menos de una capital" in m
+    assert "cerca_de_centroide (a 1 km o menos del centroide de un estado o país" in m
+    assert "cerca_de_institucion (a 100 m o menos de una institución" in m
+    assert "observaciones de iNaturalist" in m
+
+
 def test_metodos_sin_parametros_omite_umbrales(tmp_path):
     p = _limpio(tmp_path)
     registrar(p, "exclusión: incertidumbre_alta", aprobado=True)
