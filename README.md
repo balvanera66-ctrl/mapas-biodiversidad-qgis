@@ -78,8 +78,9 @@ Proyectos hechos con la versión 1: la primera vez, la composición "Mapa" se re
 anterior queda en `05_mapas/estado/mapa_v1.qgz`). Un script de la v1 que retoca la composición
 después de `componer_mapa` (p. ej. agrega texto o una escala numérica) hay que reescribirlo, como
 opciones en `05_mapas/opciones_mapa.json` o como elementos puestos a mano en QGIS, antes de
-volver a correrlo: si no, cada corrida apila sus retoques. La bitácora nombra esos scripts y,
-mientras no se reescriban, `componer_mapa` con un diccionario se niega a correr.
+volver a correrlo: si no, cada corrida apila sus retoques. Si el script que corre es así, la
+bitácora lo nombra y, mientras no se reescriba, `componer_mapa` con un diccionario se niega a
+correr desde él (los scripts viejos que ya no se corren no se miran).
 
 ## Estructura de un proyecto
 

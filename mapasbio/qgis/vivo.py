@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import runpy
+import sys
 from pathlib import Path
 
 _RAIZ_PLUGIN = Path(__file__).resolve().parents[2]  # carpeta que contiene correr_en_qgis.py
@@ -44,7 +45,12 @@ def correr_script(script: Path) -> None:
         from mapasbio.proyecto import registrar
 
         registrar(script.parent.parent, f"script corrido en vivo: {script.name}")
-    runpy.run_path(str(script), run_name="__main__")
+    argv = sys.argv
+    sys.argv = [str(script)]  # dentro de QGIS sys.argv es el de QGIS; componer_mapa mira el script que corre
+    try:
+        runpy.run_path(str(script), run_name="__main__")
+    finally:
+        sys.argv = argv
 
 
 def _misma_ruta(a, b) -> bool:

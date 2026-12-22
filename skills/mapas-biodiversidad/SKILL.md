@@ -127,8 +127,8 @@ script.
   `05_mapas/estado/mapa_v1.qgz` (línea `revisar a mano` en la bitácora). Un script de la v1 que
   retoca la composición después de `componer_mapa` (texto agregado, escala numérica...) hay que
   reescribirlo como opciones o como elementos a mano antes de usarlo en la v2: si no, cada
-  corrida apila sus retoques. La línea de la bitácora los nombra y, mientras sigan así,
-  `componer_mapa` con un diccionario lanza `ValueError`.
+  corrida apila sus retoques. Si el script que corre es así, la línea de la bitácora lo nombra
+  y, mientras siga así, `componer_mapa` con un diccionario lanza `ValueError` desde él.
 - **Antes de las aprobaciones 3, 4 y 5**, enseña el avance con `get_canvas_screenshot` o
   `render_map`.
 - Los módulos de `mapasbio` quedan cargados en la sesión de QGIS (`sys.modules`): si se actualizó

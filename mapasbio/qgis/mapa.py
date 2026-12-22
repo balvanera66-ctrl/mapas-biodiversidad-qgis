@@ -761,17 +761,19 @@ def agregar_silueta(layout, imagen: Path, credito: str) -> None:
 
 
 def _scripts_que_retocan(proyecto: Path) -> list[str]:
-    """Scripts de scripts/ que tocan la composición después de llamar a componer_mapa (patrón de la v1)."""
-    nombres = []
-    for script in sorted((proyecto / "scripts").glob("*.py")):
-        try:
-            texto = script.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        i = texto.find("componer_mapa(")
-        if i >= 0 and re.search(r"layoutByName\(|itemById\(", texto[i:]):
-            nombres.append(script.name)
-    return nombres
+    """El script que se está corriendo (sys.argv[0], de <proyecto>/scripts/), si toca la composición
+    después de llamar a componer_mapa (patrón de la v1). Los demás scripts son historia: no se miran."""
+    script = Path(sys.argv[0]) if sys.argv and sys.argv[0] else None
+    if script is None or script.suffix != ".py" or not script.is_file():
+        return []
+    if os.path.normcase(str(script.resolve().parent)) != os.path.normcase(str((proyecto / "scripts").resolve())):
+        return []
+    try:
+        texto = script.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    i = texto.find("componer_mapa(")
+    return [script.name] if i >= 0 and re.search(r"layoutByName\(|itemById\(", texto[i:]) else []
 
 
 def _opciones_cambiadas(antes: dict, ahora: dict) -> str:

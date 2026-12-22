@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 
 import pytest
 
@@ -225,17 +226,18 @@ _RETOCA = ('r = componer_mapa(RUTA, opciones)\n'
            'layout.itemById("autor").setText("x")\n')
 
 
-def _proyecto_v1(raiz, script: str):
+def _proyecto_v1(raiz, script: str, nombre: str = "25_mapa.py"):
     (raiz / "scripts").mkdir(parents=True, exist_ok=True)
-    (raiz / "scripts" / "25_mapa.py").write_text(script, encoding="utf-8")
+    (raiz / "scripts" / nombre).write_text(script, encoding="utf-8")
     _script_v1(raiz)
     shutil.rmtree(raiz / "05_mapas" / "estado")
     (raiz / "05_mapas" / "opciones_mapa.json").unlink()
 
 
-def test_script_v1_que_retoca_se_nombra_y_luego_se_detiene(tmp_path):
+def test_script_v1_que_retoca_se_nombra_y_luego_se_detiene(tmp_path, monkeypatch):
     raiz = _proyecto(tmp_path / "proy")
     _proyecto_v1(raiz, _RETOCA)
+    monkeypatch.setattr(sys, "argv", [str(raiz / "scripts" / "25_mapa.py")])  # el script que corre
     res = mapa.componer_mapa(raiz, dict(OPC), exportar=False)  # la primera con la v2: se rehace y avisa
     assert any("reescribe 25_mapa.py" in m for m in res["manuales"])
     assert "reescribe 25_mapa.py" in _bitacora(raiz)
@@ -244,9 +246,21 @@ def test_script_v1_que_retoca_se_nombra_y_luego_se_detiene(tmp_path):
     mapa.componer_mapa(raiz, exportar=False)  # con las opciones del archivo sí se puede
 
 
-def test_script_que_no_retoca_no_cambia_nada(tmp_path):
+def test_script_que_no_retoca_no_cambia_nada(tmp_path, monkeypatch):
     raiz = _proyecto(tmp_path / "proy")
     _proyecto_v1(raiz, 'r = componer_mapa(RUTA, opciones)\nprint(r)\n')
+    monkeypatch.setattr(sys, "argv", [str(raiz / "scripts" / "25_mapa.py")])
     res = mapa.componer_mapa(raiz, dict(OPC), exportar=False)
     assert not any("reescribe" in m for m in res["manuales"])
     mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+
+
+def test_script_viejo_que_retoca_no_bloquea_al_reescrito(tmp_path, monkeypatch):
+    raiz = _proyecto(tmp_path / "proy")
+    _proyecto_v1(raiz, _RETOCA, "17_mapa.py")  # historia: reemplazado por 29_mapa.py, ya no se corre
+    (raiz / "scripts" / "29_mapa.py").write_text("r = componer_mapa(RUTA, opciones)\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [str(raiz / "scripts" / "29_mapa.py")])
+    res = mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    assert not any("17_mapa.py" in m for m in res["manuales"])
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)  # no se bloquea
+    assert "17_mapa.py" not in _bitacora(raiz)
