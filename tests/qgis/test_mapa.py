@@ -829,7 +829,7 @@ def test_opciones_de_estilo_al_actualizar(tmp_path):
     {"barra_escala": {"km_por_tramo": 0}}, {"barra_escala": {"km_por_tramo": 10, "tramos": 2.5}},
     {"escala_numerica": True}, {"norte_imagen": "no/existe.svg"}, {"leyenda": {"titulo": 3}},
     {"leyenda": {"fondo": "no"}}, {"color_puntos": "morado claro"}, {"texto_registros": 5},
-    {"autor_extra": ["x"]}, {"capas": [{"ruta": "03_capas/vector/tierra.geojson", "opacidad": 2}]},
+    {"autor_extra": ["x"]}, {"norte_imagen": ""}, {"norte_imagen": "arrows"}, {"capas": [{"ruta": "03_capas/vector/tierra.geojson", "opacidad": 2}]},
 ])
 def test_opcion_de_estilo_no_valida_rechaza_sin_tocar_nada(tmp_path, extra):
     raiz = _proyecto(tmp_path / "proy")
@@ -837,3 +837,21 @@ def test_opcion_de_estilo_no_valida_rechaza_sin_tocar_nada(tmp_path, extra):
         mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv", **extra}, exportar=False)
     assert not (raiz / "05_mapas" / "opciones_mapa.json").exists()
     assert not (raiz / "05_mapas" / "mapa.qgz").exists()
+
+
+def test_escala_numerica_con_coma_decimal():
+    assert mapa._texto_escala(2000000, {"km_por_tramo": 10}) == "Escala 1:2 000 000 · cada tramo = 0,5 cm = 10 km"
+    assert mapa._texto_escala(14000000, {"km_por_tramo": 140}) == "Escala 1:14 000 000 · cada tramo = 1 cm = 140 km"
+
+
+def test_escala_fija_sobre_zoom_a_mano_avisa(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p, layout = _componer(raiz, escala_fija=2000000)
+    layout.itemById("mapa").setScale(500000)
+    assert p.write(str(qgz))
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert "(MANUAL) revisar a mano: escala fija reaplicada sobre el encuadre hecho a mano" in res["manuales"]
+    _, layout = _layout(qgz)
+    assert abs(layout.itemById("mapa").scale() - 2000000) < 1
+    assert not any("revisar a mano" in m for m in mapa.componer_mapa(raiz, exportar=False)["manuales"])

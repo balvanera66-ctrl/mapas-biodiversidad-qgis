@@ -86,10 +86,11 @@ _PAGINAS = {"A4": "A4", "carta": "Letter"}
 _MM = QgsUnitTypes.LayoutMillimeters
 _PROPIEDAD = "mapasbio/proyecto"
 _ALINEACIONES = {"izquierda": Qt.AlignLeft, "centro": Qt.AlignHCenter, "derecha": Qt.AlignRight}
-# opciones de estilo que se aplican a un elemento de la composición: qué se avisa si pisan algo hecho a mano
-_ESTILO = {"titulo_formato": "formato del título", "marco_mapa": "marco del mapa", "barra_escala": "barra de escala",
-           "escala_numerica": "escala numérica", "norte_imagen": "imagen del norte",
-           "leyenda": "título y fondo de la leyenda", "autor_extra": "texto del autor"}
+# opciones de estilo: elemento de la composición que tocan y qué se avisa si pisan algo hecho a mano
+_ESTILO = {"titulo_formato": ("titulo", "formato del título"), "marco_mapa": ("mapa", "marco del mapa"),
+           "barra_escala": ("escala", "barra de escala"), "escala_numerica": ("escala_numerica", "escala numérica"),
+           "norte_imagen": ("norte", "imagen del norte"), "leyenda": ("leyenda", "título y fondo de la leyenda"),
+           "autor_extra": ("autor", "texto del autor")}
 
 
 def _qfont(tam: float, negrita: bool = False) -> QFont:
@@ -160,7 +161,7 @@ def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: 
 def _flecha_norte(relativa: str = "arrows/NorthArrow_02.svg") -> str | None:
     for base in QgsApplication.svgPaths():
         ruta = os.path.join(base, relativa)
-        if os.path.exists(ruta):
+        if os.path.isfile(ruta):
             return ruta
     return None
 
@@ -172,9 +173,10 @@ def _imagen_norte(proyecto: Path, imagen: str) -> str | None:
 
 
 def _texto_escala(escala: float, barra: dict) -> str:
-    """"Escala 1:14 000 000 · cada tramo = 1 cm = 140 km"."""
+    """"Escala 1:14 000 000 · cada tramo = 1 cm = 140 km" (coma decimal: "0,5 cm")."""
     km = barra["km_por_tramo"]
-    return f"Escala 1:{escala:,.0f} · cada tramo = {km * 100000 / escala:g} cm = {km:g} km".replace(",", " ")
+    tramo = f"{km * 100000 / escala:g} cm = {km:g} km".replace(".", ",")
+    return f"Escala 1:{escala:,.0f}".replace(",", " ") + f" · cada tramo = {tramo}"
 
 
 def _con_texto_registros(fuentes: str, linea: str | None) -> str:
@@ -291,34 +293,34 @@ def _estilo_leyenda(leyenda: QgsLayoutItemLegend) -> None:
 
 def _huellas_estilo(layout) -> dict:
     """Lo que escriben las opciones de _ESTILO, para saber después si se editó a mano ("opc_<opción>")."""
-    t, b, n, ley, a, e = (layout.itemById(i) for i in ("titulo", "escala", "norte", "leyenda", "autor",
-                                                         "escala_numerica"))
-    m = layout.itemById("mapa")
-    h = {"opc_escala_numerica": e.text() if isinstance(e, QgsLayoutItemLabel) else None}
-    if isinstance(t, QgsLayoutItemLabel):
-        f = t.textFormat()
-        h["opc_titulo_formato"] = [f.font().family(), f.size(), f.font().bold(), int(t.hAlign())]
-    if isinstance(m, QgsLayoutItemMap):
-        h["opc_marco_mapa"] = m.frameEnabled()
-    if isinstance(b, QgsLayoutItemScaleBar):
-        h["opc_barra_escala"] = [b.unitsPerSegment(), b.numberOfSegments(), b.numberOfSegmentsLeft(),
-                                 int(b.segmentSizeMode())]
-    if isinstance(n, QgsLayoutItemPicture):
-        h["opc_norte_imagen"] = [os.path.normcase(os.path.normpath(n.picturePath())), n.svgFillColor().name(),
-                                 n.svgStrokeColor().name()]
-    if isinstance(ley, QgsLayoutItemLegend):
-        h["opc_leyenda"] = [ley.title(), ley.hasBackground()]
-    if isinstance(a, QgsLayoutItemLabel):
-        h["opc_autor_extra"] = a.text()
+    h = {}
+    for clave, (ident, _) in _ESTILO.items():
+        i = layout.itemById(ident)
+        if clave == "titulo_formato" and isinstance(i, QgsLayoutItemLabel):
+            f = i.textFormat()
+            h["opc_titulo_formato"] = [f.font().family(), f.size(), f.font().bold(), int(i.hAlign())]
+        elif clave == "marco_mapa" and isinstance(i, QgsLayoutItemMap):
+            h["opc_marco_mapa"] = i.frameEnabled()
+            h["opc_escala_fija"] = i.scale()  # una escala cambiada a mano se avisa si escala_fija la pisa
+        elif clave == "barra_escala" and isinstance(i, QgsLayoutItemScaleBar):
+            h["opc_barra_escala"] = [i.unitsPerSegment(), i.numberOfSegments(), i.numberOfSegmentsLeft(),
+                                     int(i.segmentSizeMode())]
+        elif clave == "escala_numerica":
+            h["opc_escala_numerica"] = i.text() if isinstance(i, QgsLayoutItemLabel) else None
+        elif clave == "norte_imagen" and isinstance(i, QgsLayoutItemPicture):
+            h["opc_norte_imagen"] = [os.path.normcase(os.path.normpath(i.picturePath())), i.svgFillColor().name(),
+                                     i.svgStrokeColor().name()]
+        elif clave == "leyenda" and isinstance(i, QgsLayoutItemLegend):
+            h["opc_leyenda"] = [i.title(), i.hasBackground()]
+        elif clave == "autor_extra" and isinstance(i, QgsLayoutItemLabel):
+            h["opc_autor_extra"] = i.text()
     return h
 
 
 def _poner_estilo(layout, proyecto: Path, opciones: dict, clave: str, autor: str) -> None:
     """Aplica una opción de _ESTILO; sin la opción, el elemento vuelve a como lo arma componer_mapa."""
     v = opciones.get(clave)
-    item = layout.itemById({"titulo_formato": "titulo", "marco_mapa": "mapa", "barra_escala": "escala",
-                            "escala_numerica": "escala_numerica", "norte_imagen": "norte", "leyenda": "leyenda",
-                            "autor_extra": "autor"}[clave])
+    item = layout.itemById(_ESTILO[clave][0])
     if clave == "titulo_formato" and isinstance(item, QgsLayoutItemLabel):
         v = v or {}
         fmt = _formato(v.get("tamano", 18), v.get("negrita", True))
@@ -822,7 +824,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                 _zoom_ubicacion(layout, qp, crs, contexto, extension)
                 reescritos.add("ubicacion")
 
-        for clave, que in _ESTILO.items():
+        for clave, (_, que) in _ESTILO.items():
             if nuevo and opciones.get(clave) is None:
                 continue  # sin la opción queda como lo arma _armar_layout
             if nuevo or cambio(*((clave, "escala_fija", "barra_escala") if clave == "escala_numerica" else (clave,))):
@@ -837,6 +839,10 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         if "mapa" in posiciones and mapa is not None and (nuevo or ext_cambia or cambio("posiciones")):
             mapa.zoomToExtent(extension)  # al cambiar el tamaño del mapa, vuelve a la extensión
         if isinstance(mapa, QgsLayoutItemMap) and (nuevo or ext_cambia or cambio("escala_fija", "posiciones")):
+            antes, nuestra = estilo_actual.get("opc_escala_fija"), escrito.get("opc_escala_fija")
+            avisar(bool(opciones.get("escala_fija")) and antes is not None and nuestra is not None
+                   and abs(antes - nuestra) > 1e-6 * nuestra, "escala fija reaplicada sobre el encuadre hecho a mano")
+            reescritos.add("opc_escala_fija")
             if opciones.get("escala_fija"):
                 mapa.setScale(float(opciones["escala_fija"]))  # después de la extensión: escala redonda
             elif cambio("escala_fija") and not nuevo:
