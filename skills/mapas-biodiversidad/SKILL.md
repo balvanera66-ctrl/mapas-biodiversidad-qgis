@@ -179,8 +179,8 @@ campo del usuario a `00_originales/` (copia; el original queda donde estaba). Co
 | Fase | Subagente | Produce | Aprobación |
 |---|---|---|---|
 | 0. Entrevista y proyecto | (tú) | `proyecto.yaml`, `bitacora.md` | 1 |
-| 1. Taxonomía | `taxonomo` | `01_taxonomia/nombres.csv` | 2 |
-| 2. Descarga y depuración | `depurador` | `00_originales/*.csv`, `02_depuracion/` | 3 |
+| 1. Taxonomía | `taxonomo` | `01_taxonomia/nombres.csv`, `nom059.csv` | 2 |
+| 2. Descarga y depuración | `depurador` | `00_originales/*.csv`, `02_depuracion/`, `informes/areas_uicn.csv` | 3 |
 | 3. Capas y SRC | `capas` | `03_capas/`, `capas.json` | 4 |
 | 4. Satélite (si se pidió) | `percepcion-remota` | `04_satelite/` | 4 |
 | 5. Mapa | `cartografo` | `05_mapas/mapa.{png,pdf,qgz}` | 5 |
@@ -218,7 +218,7 @@ su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen
 Muestra además la **NOM-059** (`01_taxonomia/nom059.csv`): por especie listada, la categoría de hoy, la que
 tendrá desde el 2027-06-19, cada una con su certeza (`coincidencia_2010`, `coincidencia_2026`: una puede ser por
 nombre y la otra no). Las categorías con `sinónimo por confirmar` o `solo subespecie` muéstralas aparte, con su
-`detalle`, para que el usuario las confirme. Si ninguna aparece, di que no están en las listas, no que no estén en riesgo.
+`detalle`, para que el usuario las confirme. Si ninguna aparece, di que no están en las listas con los nombres buscados, no que no estén en riesgo.
 La norma solo aplica en México.
 
 Después pide al `taxonomo` que aplique solo lo aprobado. El `depurador` solo descarga nombres
@@ -292,7 +292,15 @@ métodos. Pregunta **cuáles se corrigen**. Por cada problema "NOM-059", pregunt
 especie se publican tal como están (el aviso no mueve ni oculta puntos) y, solo con el sí, registra la línea
 exacta que da el problema:
 `registrar(ruta, "localidades: <especie> se publican (NOM-059: <categoría>)", aprobado=True)`.
-Registra la decisión:
+Si la respuesta es no, **no registres esa línea**. Dile que `05_mapas/mapa.png`, `mapa.pdf`, `mapa.qgz`, la capa
+"Registros" (`05_mapas/registros.gpkg`) y los CSV del proyecto contienen las localidades y no deben compartirse
+así. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
+"Registros" y aprueba esos borrados con `mapasbio.correcciones.aprobar` (ver «Modo en vivo»); después vuelve a
+componer el mapa y corre `guardar_areas`. Eso la saca del mapa, la capa y las áreas, pero `00_originales/`,
+`02_depuracion/` y `05_mapas/estado/` conservan sus localidades. Publicar las localidades con menos precisión
+todavía no está disponible. El aviso seguirá en la revisión.
+
+Con las respuestas, registra la decisión:
 `registrar(ruta, "revisión: se corrigen <lista>; quedan <lista>", aprobado=True)`. Cada
 corrección vuelve a la fase que corresponde (con su propia aprobación) y al final se vuelve a
 correr el `revisor`.

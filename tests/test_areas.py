@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from mapasbio.areas import aoo_km2, calcular_areas, eoo_km2, guardar_areas
+from mapasbio.descarga import descargar_gbif
 
 
 def _areas(puntos, oculta=None):
@@ -90,3 +91,20 @@ def test_guardar_aplica_las_correcciones_y_no_da_categorias(tmp_path):
 def test_guardar_sin_limpio_da_error_claro(tmp_path):
     with pytest.raises(FileNotFoundError, match="Falta 02_depuracion/limpio.csv"):
         guardar_areas(tmp_path)
+
+
+def test_un_oculto_de_gbif_llega_a_calcular_areas():
+    registros = [{"gbifID": i, "species": "X y", "decimalLatitude": 20 + i, "decimalLongitude": -90}
+                 for i in (0, 1)]
+    registros[1]["informationWithheld"] = "Coordinate uncertainty increased to 30615m to protect threatened taxon"
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": registros, "endOfRecords": True}
+
+    df = descargar_gbif("X y", [-91, 19, -89, 22], obtener=lambda *a, **k: Resp())
+    f = calcular_areas(df).iloc[0]
+    assert (f.registros, f.ocultos, f.aoo_km2) == (2, 1, 4)

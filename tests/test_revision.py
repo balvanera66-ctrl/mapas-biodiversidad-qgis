@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from mapasbio.proyecto import crear_proyecto, registrar
-from mapasbio.revision import escribir_informe, redactar_metodos, revisar_proyecto
+from mapasbio.revision import FRASE_IA, FRASE_ALTERNA, escribir_informe, redactar_metodos, revisar_proyecto
 
 IA = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin "
       "mapas-biodiversidad-qgis; todas las decisiones fueron revisadas y aprobadas por los autores.")
@@ -511,7 +511,7 @@ def test_metodos_menciona_aoo_y_eoo_solo_si_estan_calculadas(tmp_path):
     assert "con los registros conservados" in m and "ocultas" not in m
     areas.write_text("especie,registros,coordenadas_distintas,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
                      "Rhinella marina,2,2,1,4,4.0,True\n", encoding="utf-8")
-    assert "coordenadas ocultas no se usaron para la AOO" in redactar_metodos(p)
+    assert "coordenadas ocultas no se usaron para la AOO y sí para la EOO" in redactar_metodos(p)
 
 
 def _nom(tmp_path):
@@ -567,3 +567,59 @@ def test_nom059_dice_la_certeza_de_cada_categoria(tmp_path):
     _nom059(tmp_path, "Rhinella marina", "A", "P", "nombre", "sinónimo por confirmar")
     (p,) = _nom(tmp_path)
     assert "2010: A (nombre); 2026: P (sinónimo por confirmar)" in p["detalle"]
+
+
+_AREAS = ("especie,registros,coordenadas_distintas,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
+          "Rhinella marina,1,1,0,4,4.0,True\n")
+
+
+@pytest.mark.parametrize("cabecera_cruda, columnas_limpio, sale", [
+    ("lat,lon", "lat,lon,fuente", True),  # crudo de GBIF de antes: sin informationWithheld
+    ("lat,lon", "lat,lon,fuente,informationWithheld", True),  # mezcla de un crudo viejo y uno nuevo
+    ("lat,lon,informationWithheld", "lat,lon,fuente,informationWithheld", False),
+    ("lat,lon,informationWithheld", "lat,lon,fuente", True),
+])
+def test_metodos_dice_si_los_ocultos_de_gbif_no_se_pudieron_evaluar(tmp_path, cabecera_cruda, columnas_limpio, sale):
+    p = _limpio(tmp_path)
+    (p / "informes" / "areas_uicn.csv").write_text(_AREAS, encoding="utf-8")
+    (p / "00_originales" / "gbif_2026-01-03.csv").write_text(cabecera_cruda + "\n", encoding="utf-8")
+    fila = "20.6,-89,GBIF" + "," * (columnas_limpio.count(",") - 2)
+    (p / "02_depuracion" / "limpio.csv").write_text(f"{columnas_limpio}\n{fila}\n", encoding="utf-8")
+    assert ("no se pudo evaluar" in redactar_metodos(p)) is sale
+
+
+def test_metodos_con_aviso_nom059_sin_responder_no_afirma_todo_aprobado(tmp_path):
+    p = _limpio(tmp_path)
+    _nom059(p, "Rhinella marina", "A", "A", "nombre")
+    assert FRASE_ALTERNA in redactar_metodos(p)
+    registrar(p, "localidades: Rhinella marina se publican (NOM-059: A)", aprobado=True)
+    assert FRASE_IA in redactar_metodos(p)
+
+
+@pytest.mark.parametrize("especie, con_archivo", [("Panthera onca", False), ("Panthera onca", True)])
+def test_especie_listada_sin_nom059_csv_da_el_aviso(tmp_path, especie, con_archivo):
+    _limpio(tmp_path)
+    pd.DataFrame([{"nombre_original": especie, "nombre_aceptado": especie, "estado": "ACEPTADO"}]).to_csv(
+        tmp_path / "01_taxonomia" / "nombres.csv", index=False)
+    if not con_archivo:  # con archivo: existe pero no incluye la especie
+        (tmp_path / "01_taxonomia" / "nom059.csv").unlink()
+    ps = _nom(tmp_path)
+    assert [p["gravedad"] for p in ps] == ["MEDIA", "BAJA"]
+    assert "localidades: Panthera onca se publican (NOM-059: P)" in ps[0]["detalle"]
+    assert FRASE_ALTERNA in redactar_metodos(tmp_path)
+
+
+def test_especie_no_listada_sin_nom059_csv_solo_da_baja(tmp_path):
+    _limpio(tmp_path)
+    (tmp_path / "01_taxonomia" / "nom059.csv").unlink()
+    assert [p["gravedad"] for p in _nom(tmp_path)] == ["BAJA"]
+    assert FRASE_IA in redactar_metodos(tmp_path)
+
+
+def test_fuera_de_mexico_sin_nom059_csv_no_hay_aviso(tmp_path):
+    _limpio(tmp_path)
+    (tmp_path / "proyecto.yaml").write_text("especies: []\narea: {bbox: [2.0, 41.0, 3.0, 42.0]}\n", encoding="utf-8")
+    pd.DataFrame([{"nombre_original": "Panthera onca", "nombre_aceptado": "Panthera onca",
+                   "estado": "ACEPTADO"}]).to_csv(tmp_path / "01_taxonomia" / "nombres.csv", index=False)
+    (tmp_path / "01_taxonomia" / "nom059.csv").unlink()
+    assert _nom(tmp_path) == []

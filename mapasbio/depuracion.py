@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from mapasbio.descarga import COLUMNAS, EXTRAS_GBIF
+from mapasbio.descarga import COLUMNAS, EXTRAS_GBIF, coordenada_oculta
 from mapasbio.proyecto import escribir_atomico
 from mapasbio.taxonomia import _limpiar
 
@@ -68,7 +68,7 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     numeran por archivo. Si el CSV trae `url_origen` (enlace al registro original, p. ej. SNIB ->
     NaturaLista) se conserva, salvo con fuente="campo" (el registro del usuario no es copia de nadie).
     La descarga oficial de GBIF (tabuladores, gbifID...) se lee con fuente="GBIF" y conserva
-    basisOfRecord, datasetKey y license. Lee UTF-8; si no lo es, ANSI de Windows (cp1252, el "CSV" de
+    basisOfRecord, datasetKey y license; con informationWithheld agrega coord_oculta. Lee UTF-8; si no lo es, ANSI de Windows (cp1252, el "CSV" de
     Excel) con un aviso y attrs["codificacion"] = "cp1252"; nada más se adivina.
     """
     datos = Path(ruta).read_bytes()
@@ -128,6 +128,8 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
         if c is not None:
             out[nombre] = crudo[c]
     out = out[[c for c in out.columns if c in COLUMNAS or c in extras]].reset_index(drop=True)
+    if "informationWithheld" in out:
+        out["coord_oculta"] = out["informationWithheld"].map(coordenada_oculta).astype(bool)
     out.attrs["codificacion"] = codificacion
     return out
 

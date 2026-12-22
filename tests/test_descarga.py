@@ -37,7 +37,8 @@ def test_gbif_paginacion():
     df = descargar_gbif("Rhinella marina", BBOX, obtener=obtener)
     assert len(df) == 3
     assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license",
-                                           "distanceFromCentroidInMeters"]
+                                           "distanceFromCentroidInMeters",
+                                           "informationWithheld"]
     assert df.loc[0, "fuente"] == "GBIF"
     assert llamadas[0]["decimalLongitude"] == "-100.0,-90.0"
     assert llamadas[0]["decimalLatitude"] == "15.0,25.0"
@@ -281,7 +282,8 @@ def test_gbif_conserva_base_dataset_y_licencia():
          "distanceFromCentroidInMeters": 500}
     df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": [r], "endOfRecords": True}))
     assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license",
-                                           "distanceFromCentroidInMeters"]
+                                           "distanceFromCentroidInMeters",
+                                           "informationWithheld"]
     assert df.loc[0, "distanceFromCentroidInMeters"] == 500
     assert df.loc[0, "basisOfRecord"] == "FOSSIL_SPECIMEN" and df.loc[0, "datasetKey"] == "k1"
     assert df.loc[0, "license"].endswith("by/4.0/legalcode")
@@ -354,3 +356,17 @@ def test_conteo_derived_dataset_usa_gbif_registros_usados(tmp_path):
     usados.write_text("id,clave\n3,k1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="gbifID"):
         conteo_derived_dataset(limpio, obtener=obtener, dormir=lambda s: None, usados=usados)
+
+
+@pytest.mark.parametrize("aviso, oculta", [
+    ("Coordinate uncertainty increased to 30615m to protect threatened taxon", True),
+    ("COORDINATE UNCERTAINTY INCREASED to 28000m at the request of the observer", True),
+    ("Locality withheld", False),
+    (None, False),
+])
+def test_gbif_marca_ocultas_por_information_withheld(aviso, oculta):
+    r = {**gbif_reg(1), "coordinateUncertaintyInMeters": 30615}  # la incertidumbre sola no basta
+    if aviso is not None:
+        r["informationWithheld"] = aviso
+    df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": [r], "endOfRecords": True}))
+    assert df["coord_oculta"].tolist() == [oculta] and df.loc[0, "informationWithheld"] == aviso

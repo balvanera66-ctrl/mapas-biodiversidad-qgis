@@ -43,8 +43,7 @@ def test_categoria_de_hoy_segun_la_fecha():
 def test_sinonimo_por_confirmar():
     r = consultar(["Ischnoglossa nivalis"], date(2026, 12, 22))
     assert r["coincidencia"] == "sinónimo por confirmar"
-    assert r["categoria_2010"] == "" and r["categoria_2026"] and r["categoria_hoy"] == ""
-    assert "Leptonycteris nivalis" in r["detalle"] and "2010: no está en la lista" in r["detalle"]
+    assert r["categoria_2026"] and "Leptonycteris nivalis" in r["detalle"]
 
 
 def test_solo_subespecie():
@@ -102,7 +101,7 @@ def test_tautonimos_no_pierden_el_epiteto(n):
 @pytest.mark.parametrize("n, c10, c26, comun", [
     ("Lampropeltis getula", "nombre", "sinónimo por confirmar", "sinónimo por confirmar"),
     ("Lepus californicus", "solo subespecie", "solo subespecie", "solo subespecie"),
-    ("Ischnoglossa nivalis", "", "sinónimo por confirmar", "sinónimo por confirmar"),
+    ("Ischnoglossa nivalis", "sinónimo por confirmar", "sinónimo por confirmar", "sinónimo por confirmar"),
     ("Panthera onca", "nombre", "nombre", "nombre"),
 ])
 def test_certeza_por_lista_y_la_general_es_la_mas_debil(n, c10, c26, comun):
@@ -133,3 +132,26 @@ def test_guardar_estatus_una_fila_por_aceptado_y_busca_el_original(tmp_path):
     assert list(df["categoria_hoy"]) == ["P", "P"] and list(df["coincidencia"]) == ["nombre", "nombre"]
     assert "Otro nombre" in df["nombres_buscados"][0]
     assert list(df["coincidencia_2010"]) == list(df["coincidencia_2026"]) == ["nombre", "nombre"]
+
+
+def test_el_sinonimo_de_una_lista_busca_en_la_otra():
+    r = consultar(["Boa imperator"], date(2026, 12, 22))  # la de 2010 la tiene como Boa constrictor
+    assert (r["categoria_2010"], r["coincidencia_2010"], r["categoria_hoy"]) == ("A", "sinónimo por confirmar", "A")
+    assert r["coincidencia_2026"] == "nombre" and r["coincidencia"] == "sinónimo por confirmar"
+    assert "Boa constrictor imperator" in r["detalle"] and "Boa constrictor (A)" in r["detalle"]
+
+
+def test_el_sinonimo_de_2026_tambien_sirve_desde_un_nombre_de_2010():
+    r = consultar(["Helianthium bolivianum"], date(2026, 12, 22))  # 2026 la escribe Helanthium
+    assert r["coincidencia_2010"] == "nombre" and r["coincidencia_2026"] == "sinónimo por confirmar"
+    assert r["categoria_2026"] and "Echinodorus bolivianus" in r["detalle"]
+
+
+def test_lo_hallado_directo_en_las_dos_listas_no_cambia():
+    r = consultar(["Junco bairdi"], date(2026, 12, 22))
+    assert r["detalle"] == "2010: nombre: Junco bairdi (Pr); 2026: nombre: Junco bairdi (A)"
+
+
+def test_no_hallada_se_dice_de_los_nombres_buscados():
+    assert "con los nombres buscados" in consultar(["Rhinella marina"])["detalle"]
+    assert "2010: no está en la lista con los nombres buscados" in consultar(["Phylloporus guzmanii"])["detalle"]

@@ -212,9 +212,11 @@ tal cual). `marcar_registros` marca `base_no_silvestre` los `FOSSIL_SPECIMEN` (f
 de su área natural). Es una marca para la Aprobación 3, no una exclusión. Los crudos de antes,
 sin `basisOfRecord`, no marcan a nadie (dilo en el informe: "no evaluado").
 
-Las descargas traen además la columna `coord_oculta` (True = iNaturalist publicó coordenadas
-obscurecidas o privadas; su `incertidumbre_m` es la precisión pública). `marcar_registros` la
-convierte en el motivo `coord_oculta`; los CSV de campo no la traen y no se marcan.
+Las descargas traen además la columna `coord_oculta` (True = la coordenada se publicó desplazada a
+propósito: iNaturalist la da como obscurecida o privada, o GBIF lo dice en `informationWithheld` con
+"Coordinate uncertainty increased"; su `incertidumbre_m` es la precisión pública). `marcar_registros` la
+convierte en el motivo `coord_oculta`; los CSV de campo no la traen y no se marcan. Los crudos de GBIF de
+antes, sin `informationWithheld`, no permiten saber cuáles están ocultos (dilo en el informe: "no evaluado").
 Las copias de un registro oculto (misma especie, coordenada y fecha; p. ej. la copia de GBIF de
 una observación de iNaturalist) también se marcan `coord_oculta`.
 
@@ -392,7 +394,8 @@ print(destino.read_text(encoding="utf-8"))
 Una fila por especie: `registros`, `coordenadas_distintas`, `ocultos`, `aoo_km2` (celdas de 2 × 2 km;
 vacía si todos los registros son ocultos), `eoo_km2` (polígono convexo mínimo) y `eoo_igualada`
 (True: salió menor que la AOO y se igualó a ella). Los ocultos (`coord_oculta` y sus copias) no
-cuentan para la AOO y sí para la EOO.
+cuentan para la AOO y sí para la EOO. Si hay crudos de GBIF sin la columna `informationWithheld`
+(descargas de antes), di que sus registros ocultos no se pudieron evaluar, aunque `ocultos` sea 0.
 
 Pon la tabla en el informe con esta advertencia: **el cálculo cubre solo el área de estudio; si la
 especie vive también fuera, los valores no se comparan con los umbrales de la UICN.** Nunca escribas
@@ -457,8 +460,8 @@ en los `cerca_de_*`, los ejemplos llevan `referencia_cercana`)
 
 ## Necesita aprobación
 Qué motivos se excluyen. Recomendación con su razón (p. ej. precision_baja es una aproximación:
-revisar ejemplos antes de excluir; coord_oculta son observaciones de iNaturalist con coordenadas
-desplazadas a propósito dentro de una celda de ~0.2°, unos 20 km: no sirven para mapas finos;
+revisar ejemplos antes de excluir; coord_oculta son registros de iNaturalist o GBIF con coordenadas
+desplazadas a propósito unos 20 km o más: no sirven para mapas finos;
 base_no_silvestre son fósiles o ejemplares vivos en colecciones: para un mapa de distribución actual
 suele convenir excluirlos, pero lo decide el usuario).
 ```

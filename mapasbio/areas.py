@@ -65,7 +65,7 @@ def _si(df: pd.DataFrame, columna: str) -> pd.Series:
 def calcular_areas(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por especie (columnas COLUMNAS) a partir de especie, lat y lon (grados).
 
-    Los ocultos (coord_oculta, o marca_coord_oculta para sus copias) están desplazados hasta unos 20 km:
+    Los ocultos (coord_oculta, o marca_coord_oculta para sus copias) están desplazados unos 20 km o más:
     no cuentan para la AOO (vacía si no queda ninguno), sí para la EOO. No cuentan los registros sin
     coordenadas válidas ni sin nombre de especie.
     """

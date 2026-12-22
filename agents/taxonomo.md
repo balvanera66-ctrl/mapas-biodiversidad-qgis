@@ -65,8 +65,10 @@ aprobó; lista en el informe cuáles se reaplicaron.
 
 **NOM-059 (`01_taxonomia/nom059.csv`):** una fila por nombre aceptado, buscado también con el original, en la
 lista de 2010 (modificada en 2019; vigente hasta el 2027-06-18) y en la de 2026 (vigente desde el 2027-06-19).
-`coincidencia` vacía quiere decir que no está en las listas, **no** que no esté en riesgo: dilo así. `sinónimo
-por confirmar` (la lista la nombra como sinónimo de otra especie: hay que confirmar que es el mismo taxón) y
+`coincidencia` vacía quiere decir que no está en las listas con los nombres buscados, **no** que no esté en riesgo:
+dilo así (bajo otro nombre, o separada de una especie listada, puede no detectarse). `sinónimo
+por confirmar` (una lista la nombra como sinónimo de otra especie, o se halló con un sinónimo que da la otra lista;
+el `detalle` dice con cuál: hay que confirmar que es el mismo taxón) y
 `solo subespecie` (la lista incluye subespecies, no toda la especie) se reportan como tales, con el `detalle`.
 La certeza es por lista (`coincidencia_2010` y `coincidencia_2026`; `coincidencia` es la más débil): una
 categoría puede estar confirmada por nombre en una lista y no en la otra, así que dila junto a cada categoría.

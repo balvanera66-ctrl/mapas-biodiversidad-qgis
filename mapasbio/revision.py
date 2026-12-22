@@ -16,7 +16,7 @@ import yaml
 
 from mapasbio.correcciones import aplicar_correcciones, coordenada_valida
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
-from mapasbio.nom059 import mayor_riesgo, nombres_por_especie
+from mapasbio.nom059 import consultar, mayor_riesgo, nombres_por_especie
 from mapasbio.proyecto import aprobaciones, cargar_config
 from mapasbio.src import MEXICO, elegir_src
 from mapasbio.taxonomia import nombres_aprobados
@@ -111,6 +111,34 @@ def _toca_mexico(config: dict) -> bool:
     return oeste <= MEXICO[2] and este >= MEXICO[0] and sur <= MEXICO[3] and norte >= MEXICO[1]
 
 
+def _nom059(ruta: Path, config: dict, nombres, aprobadas: List[str]):
+    """(avisos, sin_consultar, existe el CSV, error) de 01_taxonomia/nom059.csv.
+
+    avisos: (fila, línea que falta aprobar) por especie listada. Con el área en México, las especies de
+    nombres.csv que el CSV no trae se buscan aquí mismo (sin red) y van también en sin_consultar.
+    """
+    estatus, error = _csv(ruta / "01_taxonomia" / "nom059.csv",
+                          ["nombre_aceptado", "categoria_2010", "categoria_2026",
+                           "coincidencia_2010", "coincidencia_2026"])
+    if error:
+        return [], [], True, error
+    filas = [] if estatus is None else estatus.to_dict("records")
+    sin = []
+    if _toca_mexico(config):
+        esperadas = nombres_por_especie([] if nombres is None else nombres.to_dict("records"))
+        sin = [e for e in esperadas if e not in {f["nombre_aceptado"] for f in filas}]
+        filas += [{"nombre_aceptado": e, **consultar(esperadas[e])} for e in sin]
+    avisos = []
+    for f in filas:
+        c10, c26 = f["categoria_2010"], f["categoria_2026"]
+        if c10 or c26:
+            linea = (f"localidades: {f['nombre_aceptado']} se publican "
+                     f"(NOM-059: {mayor_riesgo([c10, c26]) or c10 or c26})")
+            if linea not in aprobadas:
+                avisos.append((f, linea))
+    return avisos, sin, estatus is not None, None
+
+
 def revisar_proyecto(ruta: Path) -> List[Problema]:
     ruta = Path(ruta)
     ps: List[Problema] = []
@@ -160,30 +188,18 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
                     + ", ".join(f"{k or '(sin nombre)'} ({_n(int(v), 'registro', 'registros')})" for k, v in c.items())
                     + ". Armoniza los nombres (armonizar_especies) o resuelve su taxonomía.")
 
-    estatus, err = _csv(ruta / "01_taxonomia" / "nom059.csv",
-                        ["nombre_aceptado", "categoria_2010", "categoria_2026",
-                         "coincidencia_2010", "coincidencia_2026"])
+    avisos, sin, hay_estatus, err = _nom059(ruta, config, nombres, aprobadas)
     if err:
         add("ALTA", "NOM-059", err)
-    else:
-        filas = [] if estatus is None else estatus.to_dict("records")
-        for f in filas:
-            especie, c10, c26 = f["nombre_aceptado"], f["categoria_2010"], f["categoria_2026"]
-            if not (c10 or c26):
-                continue
-            linea = f"localidades: {especie} se publican (NOM-059: {mayor_riesgo([c10, c26]) or c10 or c26})"
-            if linea not in aprobadas:
-                cada = "; ".join(f"{a}: {c} ({f[f'coincidencia_{a}']})" if c else f"{a}: no listada"
-                                 for a, c in (("2010", c10), ("2026", c26)))
-                add("MEDIA", "NOM-059", f"{especie} está en la NOM-059 ({cada}). {f.get('detalle', '')}. Antes de "
-                    f"publicar sus localidades falta la línea aprobada «{linea}». La norma solo aplica en México.")
-        if _toca_mexico(config):
-            esperadas = nombres_por_especie([] if nombres is None else nombres.to_dict("records"))
-            sin = [e for e in esperadas if e not in {f["nombre_aceptado"] for f in filas}]
-            if estatus is None or sin:
-                add("BAJA", "NOM-059 no consultada", "El área toca México y " + (
-                    "falta 01_taxonomia/nom059.csv" if estatus is None else
-                    "01_taxonomia/nom059.csv no incluye: " + ", ".join(sin)) + " (mapasbio.nom059.guardar_estatus).")
+    for f, linea in avisos:
+        cada = "; ".join(f"{a}: {c} ({f[f'coincidencia_{a}']})" if c else f"{a}: no listada"
+                         for a, c in (("2010", f["categoria_2010"]), ("2026", f["categoria_2026"])))
+        add("MEDIA", "NOM-059", f"{f['nombre_aceptado']} está en la NOM-059 ({cada}). {f.get('detalle', '')}. Antes "
+            f"de publicar sus localidades falta la línea aprobada «{linea}». La norma solo aplica en México.")
+    if not err and _toca_mexico(config) and (sin or not hay_estatus):
+        add("BAJA", "NOM-059 no consultada", "El área toca México y " + (
+            "01_taxonomia/nom059.csv no incluye: " + ", ".join(sin) if hay_estatus else
+            "falta 01_taxonomia/nom059.csv") + " (mapasbio.nom059.guardar_estatus).")
 
     excl = ok(_json(ruta / "02_depuracion" / "exclusiones.json", dict), "Depuración") or {}
     motivos = excl.get("motivos", [])
@@ -256,6 +272,23 @@ def _n(n: int, sing: str, plur: str) -> str:
     return f"{n} {sing if n == 1 else plur}"
 
 
+def _gbif_sin_evaluar(ruta: Path, usados) -> bool:
+    """Hay registros de GBIF en limpio.csv de una descarga sin informationWithheld (proyectos de antes)."""
+    limpio, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["lat", "lon"])
+    if limpio is None or "fuente" not in limpio or not (limpio["fuente"].str.lower() == "gbif").any():
+        return False
+    if "informationWithheld" not in limpio:
+        return True
+    # con crudos viejos y nuevos mezclados la columna existe: se mira la cabecera de cada crudo de GBIF usado
+    for p in (ruta / "00_originales").glob("*.csv"):
+        m = _ORIGINAL.match(p.name)
+        if m and _clave_fuente(m.group(1)) == "gbif" and (usados is None or p.name in usados):
+            with open(p, encoding="utf-8", errors="replace") as f:
+                if "informationWithheld" not in f.readline():
+                    return True
+    return False
+
+
 def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     ruta = Path(ruta)
     config, err_config = _config(ruta)
@@ -293,6 +326,8 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
 
     nombres, err = _csv(ruta / "01_taxonomia" / "nombres.csv", ["nombre_original", "estado"])
     pendientes |= err is not None
+    avisos, _, _, err = _nom059(ruta, config, nombres, aprobadas)
+    pendientes |= err is not None or bool(avisos)  # localidades de especies listadas sin decidir
     if nombres is not None and len(nombres):
         aut = ", ".join(sorted({x for x in nombres.get("fuente", []) if x})) or "la autoridad taxonómica consultada"
         sin_aprobar = set(_sinonimos_sin_aprobar(nombres, aprobadas))
@@ -383,9 +418,12 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
             "conserva áreas, el área de ocupación (AOO: celdas de 2 × 2 km, el mínimo entre varios orígenes de la "
             "cuadrícula) y la extensión de presencia (EOO: polígono convexo mínimo, igualada a la AOO si resultó "
             "menor), según las Red List Guidelines de la UICN (versión 16, 2024)"
-            + ("; los registros con coordenadas ocultas no se usaron para la AOO" if ocultos else "")
+            + ("; los registros con coordenadas ocultas no se usaron para la AOO y sí para la EOO" if ocultos else "")
             + ". No se asignan categorías de riesgo: si una especie vive también fuera del área de estudio, "
               "estos valores no se comparan con los umbrales de la UICN.")
+        if _gbif_sin_evaluar(ruta, usados):
+            frases.append("En los registros de GBIF no se pudo evaluar cuáles tienen coordenadas ocultas: la "
+                          "descarga no guardó el campo informationWithheld.")
 
     src = _src_proyecto(config)
     if src:

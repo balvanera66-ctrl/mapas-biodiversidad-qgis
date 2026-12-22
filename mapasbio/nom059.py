@@ -65,6 +65,19 @@ def _partes(nombre) -> tuple[str, str]:
     return f"{p[0]} {p[1]}".lower(), infra
 
 
+def _separar(sinonimos: str) -> list[str]:
+    return [s for s in re.split(r"; | y (?=[A-Z])", sinonimos) if s]  # el DOF une dos con "y"
+
+
+@lru_cache(maxsize=None)
+def _sinonimos_de(cual: str) -> dict[str, list[str]]:
+    """Nombre en la lista -> sus sinónimos."""
+    salida: dict[str, list[str]] = {}
+    for f in leer_lista(cual).itertuples():
+        salida.setdefault(f.nombre, []).extend(_separar(f.sinonimos))
+    return salida
+
+
 @lru_cache(maxsize=None)
 def _indice(cual: str):
     """(por binomio de la lista, por sinónimo): listas de (subespecie, nombre en la lista, categoría)."""
@@ -72,29 +85,51 @@ def _indice(cual: str):
     for f in leer_lista(cual).itertuples():
         binomio, infra = _partes(f.nombre)
         nombres.setdefault(binomio, []).append((infra, f.nombre, f.categoria))
-        for s in re.split(r"; | y (?=[A-Z])", f.sinonimos):  # el DOF une dos con "y"
+        for s in _separar(f.sinonimos):
             clave = _partes(s)
             if clave[0]:
                 sinonimos.setdefault(clave, []).append((clave[1], f.nombre, f.categoria))
     return nombres, sinonimos
 
 
-def _buscar(nombre: str, cual: str) -> tuple[int, list[str], list[str]]:
-    """(nivel en _NIVELES, textos de lo que coincidió, categorías) de un nombre en una lista."""
+def _buscar(nombre: str, cual: str) -> tuple[int, list[str], list[str], list[str]]:
+    """(nivel en _NIVELES, textos, categorías y nombres en la lista de lo que coincidió) de un nombre."""
     nombres, sinonimos = _indice(cual)
     binomio, infra = _partes(nombre)
     if not binomio:
-        return 0, [], []
+        return 0, [], [], []
     filas = nombres.get(binomio, [])
     exactas = [f for f in filas if f[0] == infra] or [f for f in filas if not f[0]]
     if exactas:
-        return 3, [f"{n} ({c})" for _, n, c in exactas], [c for _, _, c in exactas]
+        return 3, [f"{n} ({c})" for _, n, c in exactas], [c for _, _, c in exactas], [n for _, n, _ in exactas]
     sin = sinonimos.get((binomio, infra)) or sinonimos.get((binomio, ""), [])
     if sin:
-        return 2, [f"«{nombre}» es sinónimo en la lista de {n} ({c})" for _, n, c in sin], [c for _, _, c in sin]
+        textos = [f"«{nombre}» es sinónimo en la lista de {n} ({c})" for _, n, c in sin]
+        return 2, textos, [c for _, _, c in sin], [n for _, n, _ in sin]
     if filas:
-        return 1, [f"{n} ({c})" for _, n, c in filas], [c for _, _, c in filas]
-    return 0, [], []
+        return 1, [f"{n} ({c})" for _, n, c in filas], [c for _, _, c in filas], [n for _, n, _ in filas]
+    return 0, [], [], []
+
+
+def _mejores(hallado: list) -> tuple[int, list]:
+    """(nivel más alto entre los resultados de _buscar, los que lo tienen)."""
+    nivel = max((h[0] for h in hallado), default=0)
+    return nivel, [h for h in hallado if h[0] == nivel] if nivel else []
+
+
+def _por_la_otra_lista(halla: list, cual: str, otra: str) -> list:
+    """Busca en `cual` con el nombre y los sinónimos de las filas halladas en `otra`. Un solo salto.
+
+    Siempre es "sinónimo por confirmar", nunca "nombre": la especie pudo haberse separado.
+    """
+    salida = {}  # filas halladas -> primer alias que las halló, para no repetirlas en `detalle`
+    for alias in dict.fromkeys(a for h in halla for n in h[3] for a in [n, *_sinonimos_de(otra)[n]]):
+        nivel, textos, categorias, nombres = _buscar(alias, cual)
+        # una subespecie solo vale si es esa: que la lista tenga otra subespecie no dice nada de este alias
+        if nivel >= 2 or (nivel == 1 and not _partes(alias)[1]):
+            salida.setdefault(tuple(nombres), (nivel, [f"por «{alias}», de la lista de {otra}: {', '.join(textos)}"],
+                                               categorias, nombres))
+    return list(salida.values())
 
 
 def consultar(nombres: list[str], hoy: date | None = None) -> dict:
@@ -102,22 +137,26 @@ def consultar(nombres: list[str], hoy: date | None = None) -> dict:
 
     En cada lista el nombre exacto gana al sinónimo y este a "solo subespecie", y `coincidencia_<lista>` dice
     cuál fue; `coincidencia` es la más débil de las que no están vacías, para no dar por confirmada una
-    categoría que no lo está. `detalle` dice qué coincidió en cada lista.
+    categoría que no lo está. Si solo una lista tiene algo, la otra se busca además con el nombre y los
+    sinónimos de lo hallado. `detalle` dice qué coincidió en cada lista.
     """
     hoy = hoy or date.today()
     salida, niveles, textos = {}, [], []
-    for cual in LISTAS:
-        hallado = [_buscar(n, cual) for n in nombres]
-        nivel = max((h[0] for h in hallado), default=0)
-        halla = [h for h in hallado if h[0] == nivel] if nivel else []
+    directo = {cual: _mejores([_buscar(n, cual) for n in nombres]) for cual in LISTAS}
+    for cual, otra in zip(LISTAS, LISTAS[::-1]):
+        nivel, halla = directo[cual]
+        if not nivel and directo[otra][0]:  # parte de lo directo, así que no se encadena
+            nivel, halla = _mejores(_por_la_otra_lista(directo[otra][1], cual, otra))
+            nivel = min(nivel, _NIVELES.index("sinónimo por confirmar"))
         salida[f"categoria_{cual}"] = mayor_riesgo(c for h in halla for c in h[2])
         salida[f"coincidencia_{cual}"] = _NIVELES[nivel]
         que = ", ".join(dict.fromkeys(t for h in halla for t in h[1]))
-        textos.append(f"{cual}: {_NIVELES[nivel]}: {que}" if nivel else f"{cual}: no está en la lista")
+        textos.append(f"{cual}: {_NIVELES[nivel]}: {que}" if nivel else
+                      f"{cual}: no está en la lista con los nombres buscados")
         if nivel:
             niveles.append(nivel)
     detalle = "; ".join(textos) if niveles else (
-        "no está en la lista de 2010 ni en la de 2026; eso no significa que no esté en riesgo")
+        "no está en la lista de 2010 ni en la de 2026 con los nombres buscados; eso no significa que no esté en riesgo")
     return {**salida, "categoria_hoy": salida[f"categoria_{lista_vigente(hoy)}"],
             "coincidencia": _NIVELES[min(niveles, default=0)], "detalle": detalle}
 

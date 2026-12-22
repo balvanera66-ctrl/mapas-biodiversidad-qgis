@@ -610,3 +610,12 @@ def test_id_repetido_sugiere_una_fuente_por_archivo():
               {"lat": 20.5, "lon": -89.5, "fuente": "campo", "id_registro": "campo-1"}])
     with pytest.raises(ValueError, match="una fuente distinta por archivo"):
         marcar_registros(df)
+
+
+def test_leer_csv_campo_de_gbif_marca_ocultas_por_information_withheld(tmp_path):
+    p = tmp_path / "g.csv"
+    p.write_text("species,decimalLatitude,decimalLongitude,informationWithheld\n"
+                 "X y,20,-90,Coordinate uncertainty increased to 30615m to protect threatened taxon\n"
+                 "X y,21,-89,\n", encoding="utf-8")
+    d = leer_csv_campo(p, fuente="GBIF")
+    assert d["coord_oculta"].tolist() == [True, False] and "informationWithheld" in d

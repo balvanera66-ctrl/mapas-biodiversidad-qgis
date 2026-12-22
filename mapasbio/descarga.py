@@ -12,12 +12,14 @@ from mapasbio.taxonomia import COL_XR, nivel
 
 COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institucion", "incertidumbre_m"]
 # Las descargas agregan coord_oculta (bool): True si la fuente publicó coordenadas desplazadas a
-# propósito (iNaturalist obscurecido/privado). No está en COLUMNAS porque el CSV de campo no la trae.
+# propósito (iNaturalist obscurecido/privado, o GBIF que lo declara en informationWithheld). No está en
+# COLUMNAS porque el CSV de campo no la trae.
 _OCULTA = "coord_oculta"
 # GBIF agrega sus columnas Darwin Core tal cual: basisOfRecord (fósiles y ejemplares vivos se marcan
-# base_no_silvestre), datasetKey y license (para el derived dataset con DOI, ver conteo_derived_dataset) y
-# distanceFromCentroidInMeters (cerca_de_centroide, ver mapasbio.sospechosas).
-EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license", "distanceFromCentroidInMeters"]
+# base_no_silvestre), datasetKey y license (para el derived dataset con DOI, ver conteo_derived_dataset),
+# distanceFromCentroidInMeters (cerca_de_centroide, ver mapasbio.sospechosas) e informationWithheld
+# (coordenada_oculta).
+EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license", "distanceFromCentroidInMeters", "informationWithheld"]
 URL_GBIF = "https://api.gbif.org/v1/occurrence/search"
 URL_INAT = "https://api.inaturalist.org/v1/observations"
 _TOPE_GBIF = 100000  # la API de búsqueda de GBIF no pagina más allá de offset+limit = 100000
@@ -51,6 +53,11 @@ def _pedir(obtener, url, params, fuente, dormir=time.sleep):
             dormir(max(2 ** intento, int(pide)) if pide.isdigit() else 2 ** intento)
 
 
+def coordenada_oculta(informacion) -> bool:
+    """El informationWithheld de GBIF dice que la coordenada se desplazó (la incertidumbre sola no basta)."""
+    return "coordinate uncertainty increased" in str(informacion).lower()
+
+
 def _tabla(filas: list[dict], extras: tuple = ()) -> pd.DataFrame:
     df = pd.DataFrame(filas, columns=COLUMNAS + [_OCULTA] + list(extras))
     df[_OCULTA] = df[_OCULTA].astype(bool)
@@ -78,7 +85,8 @@ def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get
                           "lat": r.get("decimalLatitude"), "lon": r.get("decimalLongitude"),
                           "fecha": r.get("eventDate"), "fuente": "GBIF",
                           "institucion": r.get("institutionCode"),
-                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters"), _OCULTA: False,
+                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters"),
+                          _OCULTA: coordenada_oculta(r.get("informationWithheld")),
                           **{k: r.get(k) for k in EXTRAS_GBIF}})
         offset += limite
         if datos.get("endOfRecords", True) or not datos.get("results"):

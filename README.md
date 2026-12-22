@@ -89,8 +89,8 @@ mi-proyecto/
 ├── proyecto.yaml       configuración (especies, área, SRC, fuentes...)
 ├── bitacora.md         acciones y aprobaciones, con fecha
 ├── 00_originales/      datos crudos; nunca se modifican
-├── 01_taxonomia/       nombres.csv
-├── 02_depuracion/      registros_marcados.csv, limpio.csv, exclusiones.json
+├── 01_taxonomia/       nombres.csv, nom059.csv
+├── 02_depuracion/      registros_marcados.csv, limpio.csv, exclusiones.json, instituciones_*.csv
 ├── 03_capas/           raster/, vector/, capas.json
 ├── 04_satelite/        escenas y productos
 ├── 05_mapas/           mapa.png, mapa.pdf, mapa.qgz, mapa.json, creditos.csv
@@ -105,11 +105,11 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 ## Limitaciones conocidas
 
 - Las partes que usan PyQGIS se probaron con QGIS 3.44.16 LTR en Windows 11 (primera corrida real, diciembre de 2026: `docs/correcciones-primera-corrida.md`). Otras versiones y sistemas no se han probado.
-- NOM-059: `01_taxonomia/nom059.csv` busca cada especie en la lista de 2010 (modificada en 2019, vigente hasta el 2027-06-18) y en la de 2026 (desde el 2027-06-19). Las listas van dentro del plugin: si la Semarnat las actualiza, hay que actualizar el plugin. No estar en ellas no significa que la especie no esté en riesgo; las coincidencias por sinónimo quedan por confirmar. La norma solo aplica en México. Si una especie está listada, la revisión avisa antes de publicar sus localidades; no mueve ni oculta puntos.
+- NOM-059: `01_taxonomia/nom059.csv` busca cada especie en la lista de 2010 (modificada en 2019, vigente hasta el 2027-06-18) y en la de 2026 (desde el 2027-06-19). Las listas van dentro del plugin: si la Semarnat las actualiza, hay que actualizar el plugin. La búsqueda usa los nombres del proyecto y, si solo una lista tiene la especie, los sinónimos que esa lista da: una especie listada con otro nombre, o separada de una especie listada, puede no detectarse. No estar en ellas con los nombres buscados no significa que la especie no esté en riesgo; las coincidencias por sinónimo quedan por confirmar. La norma solo aplica en México. Si una especie está listada, la revisión avisa antes de publicar sus localidades; no mueve ni oculta puntos.
 - Las áreas (`informes/areas_uicn.csv`: AOO en celdas de 2 × 2 km y EOO como polígono convexo mínimo, según las guías de la UICN, versión 16) son un apoyo para el artículo, no una evaluación de riesgo: nunca dan una categoría. Cubren solo el área de estudio; si la especie vive también fuera, no se comparan con los umbrales de la UICN. Tampoco distinguen registros antiguos ni errantes.
 - El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos).
 - `cerca_de_capital` y `cerca_de_centroide` (1 km) usan tablas de Natural Earth; cada catálogo calcula el centro de un estado de forma distinta, así que un registro puesto en el centro de otro catálogo puede no marcarse. `cerca_de_institucion` (100 m) consulta GRSciColl y sin conexión queda sin evaluar. Las observaciones de iNaturalist no se evalúan.
-- Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real.
+- Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. En GBIF se reconocen porque `informationWithheld` dice que la incertidumbre se aumentó. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real. Las descargas de GBIF hechas antes de guardar ese campo no permiten saber cuáles están ocultas.
 - Las copias de esas observaciones que llegan por GBIF (misma coordenada y fecha) también se marcan como `coord_oculta`.
 - `atipico_geografico` marca registros a más de 100 km (`umbral_atipico_km`) del registro más cercano de la misma especie; no compara contra un mapa de distribución.
 - `en_mar` no marca puntos a menos de 2 km (`margen_m`) de la costa de la capa de tierra; con Natural Earth 1:10m una isla pequeña puede quedar fuera de la capa.
