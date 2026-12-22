@@ -8,15 +8,20 @@ el conector QGIS MCP 0.16.2, en Windows 11.
    sigue mostrando la extensión del proyecto vacío anterior. En la prueba se resolvió con un script
    que acerca la vista (`29_vivo_vista.py`). Pendiente: que `proyecto_destino` acerque el lienzo a
    los registros al abrir el proyecto en vivo.
+   **Corregido (5f56351)**: al leer `mapa.qgz` en vivo el lienzo se acerca a "Registros" (o a la extensión total).
 2. **Elemento manual sin nombre en la bitácora.** El rectángulo dibujado a mano se anota como
    `(MANUAL) elemento nuevo {2c0942cc-…}` (su uuid). Pendiente: decir el tipo ("rectángulo",
    "etiqueta", "flecha") y su posición.
+   **Corregido (5f56351)**: la bitácora dice el tipo y la posición ("elemento nuevo: rectángulo en x=…, y=…"), o el id si tiene.
 3. **Coordenadas "O" en vivo y "W" sin ventana.** Con QGIS en español la cuadrícula dice 92°O; al
    regenerar sin ventana dice 92°W. El mapa regenerado no es idéntico. Pendiente: fijar el sufijo
    de la cuadrícula en `componer_mapa` (con QGIS en español y sin ventana, "O"), o como opción.
+   **Corregido (5f56351)**: la cuadrícula usa una expresión propia; opción `hemisferios` ("en" por omisión, "es" para "O").
+   Una composición ya armada conserva su formato anterior hasta que cambie `hemisferios` o se vuelva a armar.
 4. **"opciones del mapa cambiadas: posiciones, tamano_punto 1.6→1.0"** nombra también la posición
    de la leyenda, que ya tenía su línea `(MANUAL)`. Es la línea doble que avisó la revisión final;
    no confunde, pero sobra.
+   **Corregido (5f56351)**: la línea ya no repite lo que la sincronización anotó como `(MANUAL)`.
 5. Sin ventana, GDAL imprime `ERROR 6: The PNG driver does not support update access to existing
    datasets.` al exportar. El PNG sale bien; es ruido.
 
