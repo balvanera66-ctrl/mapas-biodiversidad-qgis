@@ -366,3 +366,64 @@ def test_cambio_solo_de_posiciones_no_adopta_la_escala_como_propia(tmp_path):
     _editar_opciones(raiz, posiciones={"leyenda": [30, 40, None, None]})  # ni escala_fija ni "mapa"
     mapa.componer_mapa(raiz, exportar=False)
     assert json.loads(archivo.read_text(encoding="utf-8"))["escrito"]["opc_escala_fija"] == 123.0
+
+
+def test_guardado_que_lanza_repone_el_qgz_anterior(tmp_path, monkeypatch):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    bueno = qgz.read_bytes()
+    _editar_opciones(raiz, titulo="Otro título")
+
+    def trunca_y_lanza(self, *args):
+        qgz.write_bytes(bueno[:50])
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(QgsProject, "write", trunca_y_lanza)
+    with pytest.raises(OSError, match="disco lleno"):
+        mapa.componer_mapa(raiz, exportar=False)
+    monkeypatch.undo()
+    assert qgz.read_bytes() == bueno
+
+
+def test_aplicado_danado_detiene_antes_de_sincronizar(tmp_path):
+    from qgis.core import QgsLayoutPoint, QgsUnitTypes
+
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = _leer(qgz)
+    p.layoutManager().layoutByName("Mapa").itemById("leyenda").attemptMove(
+        QgsLayoutPoint(12.0, 140.0, QgsUnitTypes.LayoutMillimeters))
+    assert p.write(str(qgz))  # leyenda movida a mano y guardada
+    (raiz / estado.APLICADO).write_text("{ dañado", encoding="utf-8")
+    foto, opciones = ((raiz / a).read_text(encoding="utf-8") for a in (estado.ARCHIVO, "05_mapas/opciones_mapa.json"))
+    with pytest.raises(ValueError, match="aplicado.json"):
+        mapa.componer_mapa(raiz, exportar=False)
+    assert (raiz / estado.ARCHIVO).read_text(encoding="utf-8") == foto  # la sincronización no corrió
+    assert (raiz / "05_mapas" / "opciones_mapa.json").read_text(encoding="utf-8") == opciones
+    assert "leyenda movida" not in _bitacora(raiz)
+
+
+def test_foto_danada_detiene_restaurar_antes_de_reescribir_registros(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    (raiz / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,especie,lat,lon\n1,Bufo marinus,21.0,-89.0\n2,Ateles geoffroyi,20.8,-88.7\n", encoding="utf-8")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    gpkg = raiz / "05_mapas" / "registros.gpkg"
+    antes = gpkg.read_bytes()
+    (raiz / estado.ARCHIVO).write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="foto.json"):
+        mapa.restaurar_registros(raiz, _leer(raiz / "05_mapas" / "mapa.qgz"))
+    assert gpkg.read_bytes() == antes
+    assert not (raiz / "02_depuracion" / "correcciones_pendientes.csv").exists()
+
+
+def test_rehacer_tras_borrar_aplicado_no_dice_v1(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    (raiz / estado.APLICADO).unlink()  # lo que dice el error de aplicado.json dañado
+    res = mapa.componer_mapa(raiz, exportar=False)
+    linea = next(m for m in res["manuales"] if "rehecha" in m)
+    assert "sin estado anterior" in linea and "v1" not in linea.split(";")[0]
+    assert "encima de 05_mapas/mapa.qgz" in linea

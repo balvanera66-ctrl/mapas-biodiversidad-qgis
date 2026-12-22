@@ -144,8 +144,9 @@ def guardar_foto(proyecto: Path, foto: dict) -> Path:
 _SI_SE_BORRA = {
     ARCHIVO: "la próxima composición empieza una foto nueva y se pierde la detección de los cambios hechos a "
              "mano en QGIS desde la última composición (revísalos antes)",
-    APLICADO: "la próxima composición rehace 'Mapa' entera (copia en 05_mapas/estado/mapa_v1.qgz) y se pierden "
-              "los ajustes hechos a mano que las opciones no describen",
+    APLICADO: "la próxima composición rehace 'Mapa' entera (deja la anterior en 05_mapas/estado/mapa_v1.qgz; "
+              "para volver a ella, cópiala encima de 05_mapas/mapa.qgz) y se pierden los ajustes hechos a mano "
+              "que las opciones no describen",
 }
 
 

@@ -59,6 +59,7 @@ from mapasbio import cambios
 from mapasbio.cambios import HUELLAS, iguales
 from mapasbio.proyecto import cargar_config, registrar
 from mapasbio.qgis.capas import _abrir, cargar_puntos
+from mapasbio.qgis.estado import ARCHIVO as ARCHIVO_FOTO
 from mapasbio.qgis.estado import (
     _clave_capa,
     _estilo_hash,
@@ -86,6 +87,8 @@ FUENTE = "Arial" if sys.platform == "win32" else "DejaVu Sans"
 _PAGINAS = {"A4": "A4", "carta": "Letter"}
 _MM = QgsUnitTypes.LayoutMillimeters
 _PROPIEDAD = "mapasbio/proyecto"
+# las copias de estado/ guardan rutas relativas a 05_mapas: solo abren bien en el lugar de mapa.qgz
+_RECUPERAR = "copia 05_mapas/estado/{} encima de 05_mapas/mapa.qgz para recuperarlo"
 _ALINEACIONES = {"izquierda": Qt.AlignLeft, "centro": Qt.AlignHCenter, "derecha": Qt.AlignRight}
 # opciones de estilo: elemento de la composición que tocan y qué se avisa si pisan algo hecho a mano
 _ESTILO = {"titulo_formato": ("titulo", "formato del título"), "marco_mapa": ("mapa", "marco del mapa"),
@@ -522,6 +525,7 @@ def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
     puntos nuevos. En vivo, el proyecto abierto debe estar guardado."""
     proyecto = Path(proyecto)
     _sin_cambios_sin_guardar(qp, "rehacer la capa Registros")
+    actual = leer_foto(proyecto)  # dañada: ValueError antes de reescribir registros.gpkg
     opciones = leer_opciones(proyecto)
     capas, puntos = qp.mapLayersByName("Registros"), opciones.get("puntos")
     if not capas or not puntos:
@@ -532,7 +536,6 @@ def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
                          "perder lo editado a mano.")
     _escribir_registros(qp, proyecto, _puntos_temporales(proyecto, puntos, capas[0].crs().authid(), True))
     _recargar(capas[0])  # lo que tenía el buffer de edición ya quedó pendiente y escrito
-    actual = leer_foto(proyecto)
     if actual is not None:
         actual["puntos_hash"] = _puntos_hash(qp)
         guardar_foto(proyecto, actual)
@@ -560,6 +563,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         raise ValueError(f"{', '.join(retocan)} retoca la composición después de componer_mapa (como en la v1): "
                          "cada corrida apilaría sus retoques. Reescríbelo con opciones en "
                          f"{ARCHIVO_OPCIONES} o con elementos puestos a mano en QGIS antes de volver a correrlo.")
+    habia_foto = (proyecto / ARCHIVO_FOTO).exists()  # antes de sincronizar, que la crea
+    leer_foto(proyecto), leer_aplicado(proyecto)  # dañados: ValueError antes de abrir, sincronizar o escribir nada
     habia_qgz = qgz.exists()
     qp = proyecto_destino(qgz)
     if habia_qgz:  # sin mapa.qgz no hay a qué volver si falla: nada se pierde
@@ -895,8 +900,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     if guardar_nuevas:
         guardar_opciones(proyecto, opciones)
     if v1:
-        linea = ("(MANUAL) revisar a mano: composición de la v1 rehecha; copia en "
-                 "05_mapas/estado/mapa_v1.qgz"
+        que = ("composición rehecha sin estado anterior (faltaba 05_mapas/estado/aplicado.json)" if habia_foto
+               else "composición de la v1 rehecha")
+        linea = (f"(MANUAL) revisar a mano: {que}; {_RECUPERAR.format('mapa_v1.qgz')}"
                  + "".join(f"; reescribe {s} antes de volver a correrlo" for s in retocan))
         registrar(proyecto, linea)
         manuales.append(linea)
@@ -936,14 +942,22 @@ def _guardar_qgz(qp: QgsProject, qgz: Path) -> None:
     if habia:
         anterior.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(qgz, anterior)
-    if qp.write(str(qgz)):
-        return
-    if habia:
-        shutil.copy2(anterior, qgz)
-    else:
-        qgz.unlink(missing_ok=True)  # recién creado a medias: no había nada del usuario
+    def reponer() -> None:
+        if habia:
+            shutil.copy2(anterior, qgz)
+        else:
+            qgz.unlink(missing_ok=True)  # recién creado a medias: no había nada del usuario
+
+    try:
+        if qp.write(str(qgz)):
+            return
+    except BaseException:  # una excepción a media escritura también deja el archivo cortado
+        reponer()
+        raise
+    reponer()
     raise RuntimeError(f"No se pudo guardar el proyecto QGIS: {qgz}"
-                       + (f" (quedó el anterior, copia en {anterior})" if habia else ""))
+                       + (f" (quedó el anterior; si no abre, {_RECUPERAR.format('mapa_anterior.qgz')})"
+                          if habia else ""))
 
 
 def _armar_layout(qp, proyecto: Path, tamano: str, titulo: str, crs, cfg: dict, fuentes: str) -> QgsPrintLayout:
