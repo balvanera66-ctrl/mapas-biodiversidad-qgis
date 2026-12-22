@@ -125,6 +125,25 @@ def test_sincronizar_estilo_a_qml(tmp_path):
     assert otro.mapLayersByName("tierra")[0].renderer().symbol().color().name() == "#ff0000"
 
 
+def test_estilo_del_mapa_no_toma_la_copia_de_trabajo(tmp_path):
+    from qgis.PyQt.QtGui import QColor
+
+    from mapasbio.qgis import vivo
+
+    raiz, qp = _compuesto(tmp_path)
+    tierra = qp.mapLayersByName("tierra")[0]
+    copia = vivo.cargar_en_grupo(qp, "capas", [(raiz / "03_capas" / "vector" / "tierra.geojson", "copia")])[0]
+    copia.renderer().symbol().setColor(QColor("#ff0000"))
+    tierra.renderer().symbol().setColor(QColor("#0000ff"))
+    todas = {copia.id(): copia, **qp.mapLayers()}  # la copia primero: el orden de mapLayers() no es fijo
+    qp.mapLayers = lambda: todas
+    lineas = estado.sincronizar_cambios(raiz, qp)
+    assert lineas == ["(MANUAL) capa 03_capas/vector/tierra.geojson: estilo cambiado"]
+    qml = (raiz / "05_mapas" / "estilos" / "tierra.qml").read_text(encoding="utf-8")
+    assert "0,0,255" in qml and "255,0,0" not in qml
+    assert copia.renderer().symbol().color().name() == "#ff0000"
+
+
 def test_cambio_no_describible_revisar_a_mano(tmp_path):
     raiz, qp = _compuesto(tmp_path)
     qp.layoutManager().layoutByName("Mapa").itemById("autor").setText("Otro autor")

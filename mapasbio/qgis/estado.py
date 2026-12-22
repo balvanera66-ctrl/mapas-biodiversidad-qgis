@@ -154,7 +154,8 @@ def _guardar_xml(item, archivo: Path) -> None:
 
 def _guardar_estilo(qp: QgsProject, proyecto: Path, opciones: dict, dif: dict) -> bool:
     """Guarda el estilo de la capa en un .qml y lo anota en opciones["capas"]; False si no se puede."""
-    capa = next((c for c in qp.mapLayers().values() if _clave_capa(c, proyecto) == dif["clave"]), None)
+    capa = next((c for c in qp.mapLayers().values() if _clave_capa(c, proyecto) == dif["clave"]
+                 and not en_grupo_de_trabajo(qp, c)), None)
     i = cambios._indice_capa(opciones.get("capas") or [], dif["clave"])
     if capa is None or i is None:
         return False
