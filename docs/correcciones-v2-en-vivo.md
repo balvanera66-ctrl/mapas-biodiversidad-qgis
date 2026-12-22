@@ -79,6 +79,8 @@ Cuatro hallazgos de la auditoría de estabilidad, cada uno con su prueba:
   comprueba que, tras borrar la composición, el punto (-89, 21) queda en su lugar en EPSG:6372.
   La comprobación mira los dos mapas de la composición y la capa Registros que se reutilizaría
   (por id, aunque esté renombrada): un ítem cambiado a mano al SRC nuevo no la salta.
+  El mapa de ubicación no cuenta: puede estar en otro SRC por decisión del usuario (QGIS
+  reproyecta); se respeta al actualizar y su encuadre se calcula en su propio SRC.
 - **Registros sin coordenadas (I1).** Las filas con lat/lon vacías, no numéricas o fuera de rango
   ya no entran a la capa ni a los n de la leyenda; queda una línea en la bitácora con cuántas son
   (siguen en `limpio.csv`; la línea solo se repite si el número cambia). El párrafo de métodos

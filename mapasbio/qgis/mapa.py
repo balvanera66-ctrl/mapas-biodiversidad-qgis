@@ -425,13 +425,15 @@ def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list) -> None:
             nodo.parent().removeChildNode(nodo)
 
 
-def _capas_de_mapas(layout, crs, puntos, extras, contexto) -> None:
-    """Capas del mapa principal y del de ubicación (los que existan en la composición)."""
+def _capas_de_mapas(layout, crs, puntos, extras, contexto, nuevo: bool) -> None:
+    """Capas del mapa principal y del de ubicación (los que existan en la composición). El SRC del de
+    ubicación solo se pone al armarlo: después puede ser otro por decisión del usuario (QGIS reproyecta)."""
     for ident, capas in (("mapa", [puntos] + list(reversed(extras))),
                          ("mapa_ubicacion", list(reversed(contexto)) or [puntos])):
         item = layout.itemById(ident)
         if isinstance(item, QgsLayoutItemMap):
-            item.setCrs(crs)
+            if nuevo or ident == "mapa":
+                item.setCrs(crs)
             item.setLayers(capas)
             item.setKeepLayerSet(True)
 
@@ -445,6 +447,8 @@ def _zoom_ubicacion(layout, qp, crs, contexto, extension) -> None:
         ext_ctx.combineExtentWith(_extension_en(capa, crs, qp))
     if ext_ctx == extension:
         ext_ctx.scale(5)
+    if ubicacion.crs().isValid() and ubicacion.crs() != crs:  # en otro SRC puesto a mano
+        ext_ctx = QgsCoordinateTransform(crs, ubicacion.crs(), qp).transformBoundingBox(ext_ctx)
     ubicacion.zoomToExtent(ext_ctx)
 
 
@@ -454,10 +458,12 @@ def _quitar_capas(qp: QgsProject, capas) -> None:
         qp.removeMapLayers(ids)
 
 
-def _capas_previas(qp: QgsProject, layout) -> list:
-    """Capas que puso la corrida anterior: Registros (también renombrada) y las de los mapas de la composición."""
+def _capas_previas(qp: QgsProject, layout, proyecto: Path) -> list:
+    """Capas que puso la corrida anterior: Registros (también renombrada, por su archivo de este proyecto) y las
+    de los mapas de la composición."""
+    propio = os.path.normcase(str((proyecto / "05_mapas" / "registros.gpkg").resolve()))
     capas = [c for c in qp.mapLayers().values() if c.name() == "Registros"
-             or [p.lower() for p in Path(c.source().split("|")[0]).parts[-2:]] == ["05_mapas", "registros.gpkg"]]
+             or os.path.normcase(str(Path(c.source().split("|")[0]).resolve())) == propio]
     for ident in ("mapa", "mapa_ubicacion"):
         item = layout.itemById(ident) if layout is not None else None
         if isinstance(item, QgsLayoutItemMap):
@@ -744,7 +750,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     # anteriores y las que el usuario agregó a mano y ya están en las opciones (no se duplican).
     try:
         puntos = (previas.get("registros") or [None])[0]
-        quitar = [] if puntos is not None else _capas_previas(qp, layout)
+        quitar = [] if puntos is not None else _capas_previas(qp, layout, proyecto)
         if capas_cambian:
             nuevas = {_clave_capa(c, proyecto) for c in extras + contexto}
             quitar += [c for c in previas.get("extras", []) + previas.get("contexto", []) if c is not None]
@@ -809,7 +815,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         nuevo = layout is None
         if nuevo:
             layout = _armar_layout(qp, proyecto, tamano, titulo, crs, cfg, fuentes)
-            _capas_de_mapas(layout, crs, puntos, extras, contexto)
+            _capas_de_mapas(layout, crs, puntos, extras, contexto, nuevo=True)
             mapa = layout.itemById("mapa")
             mapa.zoomToExtent(extension)
             _zoom_ubicacion(layout, qp, crs, contexto, extension)
@@ -834,7 +840,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                 for huella, ident in (("capas_mapa", "mapa"), ("capas_ubicacion", "mapa_ubicacion")):
                     if layout.itemById(ident) is not None:
                         avisar(huella in hechas_a_mano, f"capas del mapa {ident}")
-                _capas_de_mapas(layout, crs, puntos, extras, contexto)
+                _capas_de_mapas(layout, crs, puntos, extras, contexto, nuevo=False)
                 reescritos |= {"capas_mapa", "capas_ubicacion", "leyenda"}
                 leyenda = layout.itemById("leyenda")
                 if isinstance(leyenda, QgsLayoutItemLegend):
@@ -980,14 +986,13 @@ def _sin_bloqueo(*archivos: Path) -> None:
 
 
 def _mismo_src(layout, qp: QgsProject, crs, opciones: dict, aplicado: dict | None) -> None:
-    """Los mapas de la composición y la capa Registros que se reutilizaría (por id, aunque se haya renombrado)
+    """El mapa principal de la composición y la capa Registros que se reutilizaría (por id, aunque se haya renombrado)
     están en el SRC pedido; si no, ValueError antes de tocar nada: actualizarla dejaría puntos y etiqueta del
     SRC en el anterior (puntos en otro lugar, sin error)."""
     objetos = []
-    for ident, que in (("mapa", "el mapa principal"), ("mapa_ubicacion", "el mapa de ubicación")):
-        item = layout.itemById(ident)
-        if isinstance(item, QgsLayoutItemMap):
-            objetos.append((que, item.crs()))
+    item = layout.itemById("mapa")  # el de ubicación puede estar en otro SRC a propósito: QGIS lo reproyecta
+    if isinstance(item, QgsLayoutItemMap):
+        objetos.append(("el mapa principal", item.crs()))
     ids = ((aplicado or {}).get("ids") or {}).get("registros") or []
     capa = qp.mapLayer(ids[0]) if ids else None
     if capa is not None:

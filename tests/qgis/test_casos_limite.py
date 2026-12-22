@@ -624,3 +624,47 @@ def test_png_de_solo_lectura_lo_dice(tmp_path):
             mapa.componer_mapa(raiz)
     finally:
         os.chmod(png, stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_mapa_de_ubicacion_en_otro_src_a_mano_se_respeta(tmp_path):
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY
+
+    raiz = _proyecto(tmp_path / "proy")
+    _src(raiz, "EPSG:32616")
+    mapa.componer_mapa(raiz, {**OPC, "capas": [TIERRA]}, exportar=False)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = _leer(qgz)
+    p.layoutManager().layoutByName("Mapa").itemById("mapa_ubicacion").setCrs(QgsCoordinateReferenceSystem("EPSG:4326"))
+    assert p.write(str(qgz))
+    _editar_opciones(raiz, extension=[180000.0, 2280000.0, 260000.0, 2340000.0])  # cambio de extensión (UTM 16N)
+    mapa.componer_mapa(raiz, exportar=False)
+    p = _leer(qgz)
+    u = p.layoutManager().layoutByName("Mapa").itemById("mapa_ubicacion")
+    assert u.crs().authid() == "EPSG:4326"
+    a_grados = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:32616"),
+                                      QgsCoordinateReferenceSystem("EPSG:4326"), p)
+    centro = a_grados.transform(QgsPointXY(220000.0, 2310000.0))
+    ext = u.extent()  # en grados: cubre la tierra (-90..-88, 20..22) y la extensión del mapa
+    assert ext.contains(centro) and ext.xMinimum() <= -90.0 + 1e-6 and ext.xMaximum() >= -88.0 - 1e-6
+    assert ext.yMinimum() <= 20.0 + 1e-6 and ext.yMaximum() >= 22.0 - 1e-6 and ext.width() < 10
+    _editar_opciones(raiz, capas=[{"ruta": TIERRA, "nombre": "Tierra"}])  # cambio de capas
+    mapa.componer_mapa(raiz, exportar=False)
+    p = _leer(qgz)
+    assert p.layoutManager().layoutByName("Mapa").itemById("mapa_ubicacion").crs().authid() == "EPSG:4326"
+
+
+def test_registros_gpkg_de_otro_proyecto_no_se_quita(tmp_path):
+    from qgis.core import QgsVectorLayer
+
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    otro = tmp_path / "otro" / "05_mapas"
+    otro.mkdir(parents=True)
+    shutil.copy(raiz / "05_mapas" / "registros.gpkg", otro / "registros.gpkg")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = _leer(qgz)
+    p.addMapLayer(QgsVectorLayer(str(otro / "registros.gpkg"), "De otro proyecto", "ogr"))
+    p.layoutManager().removeLayout(p.layoutManager().layoutByName("Mapa"))
+    assert p.write(str(qgz))
+    mapa.componer_mapa(raiz, exportar=False)
+    assert _leer(qgz).mapLayersByName("De otro proyecto")
