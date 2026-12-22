@@ -462,8 +462,10 @@ def _capas_previas(qp: QgsProject, layout, proyecto: Path) -> list:
     """Capas que puso la corrida anterior: Registros (también renombrada, por su archivo de este proyecto) y las
     de los mapas de la composición."""
     propio = os.path.normcase(str((proyecto / "05_mapas" / "registros.gpkg").resolve()))
+    # solo se resuelve la ruta de un registros.gpkg: una URI de memoria muy larga hace fallar resolve() en Windows
     capas = [c for c in qp.mapLayers().values() if c.name() == "Registros"
-             or os.path.normcase(str(Path(c.source().split("|")[0]).resolve())) == propio]
+             or (Path(c.source().split("|")[0]).name == "registros.gpkg"
+                 and os.path.normcase(str(Path(c.source().split("|")[0]).resolve())) == propio)]
     for ident in ("mapa", "mapa_ubicacion"):
         item = layout.itemById(ident) if layout is not None else None
         if isinstance(item, QgsLayoutItemMap):

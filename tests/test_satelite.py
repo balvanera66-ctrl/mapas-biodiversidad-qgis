@@ -175,3 +175,22 @@ def test_componer_landsat(landsat, tmp_path):
     with rasterio.open(satelite.componer(landsat, ["red", "nir08"], BBOX, tmp_path / "c.tif")) as d:
         a = d.read(1)
         assert a[0, 0] == a[0, 1] == a[0, 2] == 0 and a[0, 3] == 10000
+
+
+def test_buscar_escenas_error_del_catalogo_se_traduce():
+    # auditoría M7: un APIError de pystac_client (401, 5xx) salía como traceback crudo
+    APIError = type("APIError", (Exception,), {"__module__": "pystac_client.exceptions"})
+
+    class Malo:
+        def search(self, **kw):
+            raise APIError("503 Service Unavailable")
+
+    with pytest.raises(RuntimeError, match="catálogo STAC.*503"):
+        satelite.buscar_escenas([0, 0, 1, 1], ("2024-01-01", "2024-01-02"), "landsat-c2-l2", cliente=Malo())
+
+    class Bug:
+        def search(self, **kw):
+            raise KeyError("x")  # un error propio no se disfraza de error del catálogo
+
+    with pytest.raises(KeyError):
+        satelite.buscar_escenas([0, 0, 1, 1], ("2024-01-01", "2024-01-02"), "landsat-c2-l2", cliente=Bug())

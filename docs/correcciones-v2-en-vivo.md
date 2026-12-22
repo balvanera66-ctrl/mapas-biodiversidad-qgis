@@ -173,3 +173,39 @@ Lectura de los CSV que de verdad usan los biólogos y descargas que no se caen:
   `url_origen`: el registro del usuario no puede volverse copia de una observación. Un CSV sin
   columna de especie da error en vez de dejar `especie` vacía. El depurador avisa que los id se
   numeran por archivo.
+
+## Auditoría 2026-12-22, tanda C
+
+Hallazgos menores M2–M11 (M1 ya estaba) y dos pendientes de las revisiones.
+
+- **Fuentes del párrafo de métodos (M2).** "iNaturalist/NaturaLista" de `proyecto.yaml` y el
+  prefijo `iNaturalist_` del crudo ya no salen como dos fuentes (se comparan sin mayúsculas y sin
+  lo que sigue a "/"). `guardar_depuracion(..., crudos=[...])` anota en `exclusiones.json` los
+  archivos que unió el marcado y el párrafo da solo sus fechas; sin esa lista (proyectos de antes)
+  sigue dando las de todos los crudos.
+- **Frase de IA (M3).** Sin `nombres.csv` o sin `exclusiones.json` ya no se dice que "todas las
+  decisiones fueron revisadas y aprobadas" (cambia la prueba del proyecto vacío, que lo afirmaba).
+- **`id_registro` repetido entre fuentes (M4).** No se cambia el formato de los id: rompería las
+  correcciones guardadas de los proyectos. `marcar_registros` da un error claro si un id se repite
+  al unir (con las fuentes de cada uno) y `aplicar_correcciones` se niega a mover o borrar un id
+  que está en más de un registro. Los dos proyectos reales no tienen id repetidos.
+- **Escrituras atómicas (M5).** `proyecto.escribir_atomico` (temporal + `os.replace`) en
+  `guardar_foto`, `guardar_aplicado`, `guardar_depuracion` y los CSV de correcciones. `aprobar`
+  escribe todo a temporales, anota la línea (APROBADO) y después reemplaza: una corrección en
+  `correcciones_manuales.csv` siempre tiene su línea. Si un archivo está abierto en Excel puede
+  quedar la línea sin la corrección (al volver a aprobar se repite la línea); nunca al revés.
+- **Bitácora de `sincronizar_cambios` (M6).** Las líneas (MANUAL) se anotan después de guardar la
+  foto: un fallo a la mitad ya no deja líneas sueltas que se repiten.
+- **Errores de STAC (M7).** Un error de `pystac_client` (401, 5xx) sale como `RuntimeError` claro;
+  los errores propios no se disfrazan.
+- **`creditos.csv` (M8).** Una fila por silueta y crédito aunque se rehaga la composición.
+- **`elegir_src` (M9).** La razón dice "el rectángulo que contiene a México" (también abarca
+  Belice, Guatemala y el sur de Texas) y pide confirmar si el área es de otro país.
+- **CONTRIBUTING (M10).** Número de pruebas de QGIS al día.
+- **Fragmentos del depurador (M11).** Con solo `inicio` (o solo `fin`) en `fechas`, el otro
+  extremo queda abierto (`marcar_registros` acepta `None`); con todos los nombres omitidos se
+  detiene con un mensaje en vez de `pd.concat([])`.
+- **Revisiones.** `_capas_previas` solo resuelve la ruta de un `registros.gpkg` (una URI de
+  memoria muy larga hacía fallar `resolve()` en Windows). `conteo_derived_dataset(...,
+  usados=informes/gbif_registros_usados.csv)` toma de ahí el `datasetKey` y solo consulta a GBIF
+  los registros que no están.

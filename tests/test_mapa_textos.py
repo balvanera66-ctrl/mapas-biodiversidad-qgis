@@ -90,3 +90,13 @@ def test_texto_fuentes_con_siluetas():
     texto = mt.texto_fuentes([{"fuente": "INEGI", "licencia": "Libre uso MX"}], ["GBIF"],
                              ["PhyloPic, CC0", "Ana Pérez, CC-BY 4.0"])
     assert texto.splitlines()[-1] == "Siluetas: PhyloPic, CC0; Ana Pérez, CC-BY 4.0"
+
+
+def test_registrar_credito_no_repite_la_misma_silueta(tmp_path):
+    # auditoría M8: rehacer la composición volvía a agregar la fila de la misma silueta
+    for _ in range(3):
+        mt.registrar_credito(tmp_path, tmp_path / "siluetas" / "jaguar.svg", "Autor A")
+    mt.registrar_credito(tmp_path, "siluetas/jaguar.svg", "Autor B")  # otro crédito: otra fila
+    with open(tmp_path / "05_mapas" / "creditos.csv", encoding="utf-8", newline="") as f:
+        filas = list(csv.reader(f))
+    assert filas == [["imagen", "credito"], ["siluetas/jaguar.svg", "Autor A"], ["siluetas/jaguar.svg", "Autor B"]]

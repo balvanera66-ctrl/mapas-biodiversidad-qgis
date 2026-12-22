@@ -80,9 +80,14 @@ def registrar_credito(ruta_proyecto: Path, imagen, credito: str) -> Path:
     archivo = proyecto / "05_mapas" / "creditos.csv"
     archivo.parent.mkdir(parents=True, exist_ok=True)
     nuevo = not archivo.exists()
+    fila = [_relativa(imagen, proyecto), credito]
+    if not nuevo:  # rehacer la composición vuelve a poner la misma silueta: una fila por silueta y crédito
+        with open(archivo, encoding="utf-8", newline="") as f:
+            if fila in list(csv.reader(f)):
+                return archivo
     with open(archivo, "a", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         if nuevo:
             w.writerow(["imagen", "credito"])
-        w.writerow([_relativa(imagen, proyecto), credito])
+        w.writerow(fila)
     return archivo

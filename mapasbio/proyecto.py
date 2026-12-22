@@ -1,6 +1,7 @@
 """Carpeta de proyecto, configuración y bitácora."""
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -47,6 +48,38 @@ def crear_proyecto(ruta: Path, config: dict) -> Path:
 def cargar_config(ruta: Path) -> dict:
     texto = (Path(ruta) / "proyecto.yaml").read_text(encoding="utf-8")
     return yaml.safe_load(texto) or {}
+
+
+def escribir_temporal(archivo: Path, escribir) -> Path:
+    """Llama escribir(temporal) con un archivo junto a archivo y da el temporal (para reemplazar)."""
+    archivo = Path(archivo)
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    temporal = archivo.with_name(archivo.name + ".tmp")
+    try:
+        escribir(temporal)
+    except BaseException:
+        temporal.unlink(missing_ok=True)
+        raise
+    return temporal
+
+
+def reemplazar(pares) -> None:
+    """os.replace de cada (temporal, destino) en orden; si uno falla (p. ej. abierto en Excel), borra los
+    temporales que quedan y relanza: cada archivo queda entero, el viejo o el nuevo."""
+    pares = list(pares)
+    for i, (temporal, destino) in enumerate(pares):
+        try:
+            os.replace(temporal, destino)
+        except BaseException:
+            for t, _ in pares[i:]:
+                Path(t).unlink(missing_ok=True)
+            raise
+
+
+def escribir_atomico(archivo: Path, escribir) -> Path:
+    """Escribe archivo de una vez: escribir(temporal) y luego os.replace; un corte no lo deja a medias."""
+    reemplazar([(escribir_temporal(archivo, escribir), archivo)])
+    return Path(archivo)
 
 
 def registrar(ruta: Path, accion: str, aprobado: bool = False) -> None:

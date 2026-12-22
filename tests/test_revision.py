@@ -115,8 +115,9 @@ def test_metodos_incluye_ia_y_fuentes(tmp_path):
 
 
 def test_metodos_con_proyecto_vacio(tmp_path):
-    crear_proyecto(tmp_path, {})
-    assert IA in redactar_metodos(tmp_path)
+    crear_proyecto(tmp_path, {})  # sin taxonomía ni depuración no se afirma que todo se aprobó (auditoría M3)
+    m = redactar_metodos(tmp_path)
+    assert FRASE_ALT in m and IA not in m
 
 
 def test_escribir_informe_sobrescribe(tmp_path):
@@ -413,3 +414,32 @@ def test_metodos_describe_base_no_silvestre(tmp_path):
     m = redactar_metodos(p)
     assert ("base_no_silvestre (fósiles o ejemplares vivos en colecciones, como zoológicos o jardines botánicos, "
             "según el basisOfRecord de GBIF: FOSSIL_SPECIMEN o LIVING_SPECIMEN; 2 registros)") in m
+
+
+def test_metodos_fuentes_sin_repetir_y_solo_crudos_usados(tmp_path):
+    # auditoría M2: "iNaturalist/NaturaLista" de la configuración y el prefijo "iNaturalist" del archivo son
+    # la misma fuente; las fechas son las de los crudos que usó la depuración (exclusiones.json["crudos"])
+    p = _limpio(tmp_path)
+    (p / "proyecto.yaml").write_text("especies: [Bufo marinus]\narea: {bbox: [-89.5, 20.5, -88.5, 21.3]}\n"
+                                     "fuentes: [GBIF, iNaturalist/NaturaLista]\n", encoding="utf-8")
+    for n in ("GBIF_2026-12-20.csv", "GBIF_2026-12-21.csv", "iNaturalist_2026-12-21.csv"):
+        (p / "00_originales" / n).write_text("x\n", encoding="utf-8")
+    m = redactar_metodos(p)  # sin la lista de crudos (proyectos de antes): todas las fechas
+    assert "GBIF (descargado el 2026-01-03, 2026-12-20, 2026-12-21); iNaturalist/NaturaLista (descargado el " \
+           "2026-12-21)." in m
+    assert m.count("iNaturalist") == 1 and m.count("GBIF (") == 1
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}, "total": 10, "conservados": 7,
+           "crudos": ["iNaturalist_2026-12-21.csv", "GBIF_2026-12-21.csv", "campo.csv"]})
+    m = redactar_metodos(p)
+    assert "GBIF (descargado el 2026-12-21); iNaturalist/NaturaLista (descargado el 2026-12-21)." in m
+
+
+def test_metodos_sin_taxonomia_o_depuracion_no_afirma_todo_aprobado(tmp_path):
+    # auditoría M3: sin nombres.csv o sin exclusiones.json no hay decisiones que respalden la frase
+    for rel in ("01_taxonomia/nombres.csv", "02_depuracion/exclusiones.json"):
+        p = _limpio(tmp_path / rel.replace("/", "_"))
+        assert IA in redactar_metodos(p)
+        (p / rel).unlink()
+        m = redactar_metodos(p)
+        assert FRASE_ALT in m and IA not in m, rel

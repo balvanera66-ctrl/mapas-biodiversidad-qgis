@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from mapasbio.descarga import COLUMNAS, EXTRAS_GBIF
+from mapasbio.proyecto import escribir_atomico
 from mapasbio.taxonomia import _limpiar
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
@@ -221,6 +222,21 @@ def _vecino_mas_cercano_km(lat: np.ndarray, lon: np.ndarray, bloque: int = 500) 
     return salida
 
 
+def _ids_unicos(df: pd.DataFrame) -> None:
+    """ValueError si un id_registro se repite (p. ej. un gbifID igual a un id de iNaturalist): una corrección
+    a mano de ese id movería o borraría los dos. No se cambian los id aquí: las correcciones guardadas los usan."""
+    ids = df["id_registro"].fillna("").astype(str).str.strip()
+    rep = df[(ids != "") & ids.duplicated(keep=False)]
+    if len(rep):
+        fuentes = rep.groupby(ids[rep.index], sort=True)["fuente"].agg(
+            lambda f: ", ".join(dict.fromkeys(f.astype(str)))) if "fuente" in rep else ids[rep.index].value_counts()
+        det = "; ".join(f"{k} ({v})" for k, v in list(fuentes.items())[:10])
+        raise ValueError(f"{fuentes.size} id_registro repetidos al unir las fuentes: {det}. Una corrección a mano de "
+                         "uno de ellos afectaría a todos. Pregunta al usuario cómo distinguirlos (p. ej. un "
+                         "prefijo de fuente en una de ellas, 'gbif-123') antes de marcar; no los cambies sin su "
+                         "aprobación ni si ya hay correcciones a mano de esos registros.")
+
+
 def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
                      umbral_incertidumbre_m: float = 10000, decimales_duplicado: int = 4,
                      umbral_atipico_km: float = 100) -> pd.DataFrame:
@@ -233,6 +249,8 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     especie (con al menos 10 registros de la especie).
     """
     out = df.copy().reset_index(drop=True)
+    if "id_registro" in out:
+        _ids_unicos(out)
     lat = pd.to_numeric(out["lat"], errors="coerce")
     lon = pd.to_numeric(out["lon"], errors="coerce")
     ok = lat.notna() & lon.notna()
@@ -290,7 +308,9 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     fdt = pd.Series(False, index=out.index)
     if fechas:
         f = pd.to_datetime(out["fecha"].astype(str).str[:10], errors="coerce", format="%Y-%m-%d")
-        fdt = f.notna() & ((f < pd.Timestamp(fechas[0])) | (f > pd.Timestamp(fechas[1])))
+        antes = f < pd.Timestamp(fechas[0]) if fechas[0] else False  # None: ese extremo queda abierto
+        despues = f > pd.Timestamp(fechas[1]) if fechas[1] else False
+        fdt = f.notna() & (antes | despues)
     m["fuera_de_fechas"] = fdt
     # columna coord_oculta de las descargas; leída de CSV y unida con campo puede ser texto o NaN
     oculta = out["coord_oculta"] if "coord_oculta" in out else pd.Series(False, index=out.index)
@@ -349,11 +369,15 @@ PARAMETROS = ("umbral_incertidumbre_m", "decimales_duplicado", "umbral_atipico_k
 
 def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
                        motivos_aprobados: list[str], ruta_proyecto: Path,
-                       parametros: dict | None = None) -> Path:
+                       parametros: dict | None = None, crudos: list[str] | None = None) -> Path:
     """parametros: umbrales con que se marcó (claves de PARAMETROS), para el párrafo de métodos;
     p. ej. {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 4, "umbral_atipico_km": 100,
-    "margen_en_mar_m": 2000, "fechas": ["2000-01-01", "2020-12-31"]}."""
+    "margen_en_mar_m": 2000, "fechas": ["2000-01-01", "2020-12-31"]}.
+    crudos: archivos de 00_originales que se unieron (CRUDOS y MANUALES del marcado); el párrafo de
+    métodos da solo sus fechas de descarga."""
     _validar(motivos_aprobados)
+    if crudos is not None and not (isinstance(crudos, (list, tuple)) and all(isinstance(c, str) for c in crudos)):
+        raise ValueError(f"crudos: {crudos!r}; usa la lista de nombres de archivo de 00_originales.")
     desconocidos = sorted(set(parametros or {}) - set(PARAMETROS))
     if desconocidos:
         raise ValueError(f"Parámetros desconocidos: {desconocidos}; los válidos son {list(PARAMETROS)}")
@@ -366,15 +390,17 @@ def guardar_depuracion(marcado: pd.DataFrame, limpio: pd.DataFrame,
             raise ValueError(f"Parámetro {k}: {v!r}; debe ser un número (no texto).")
     carpeta = Path(ruta_proyecto) / "02_depuracion"
     carpeta.mkdir(parents=True, exist_ok=True)
-    marcado.to_csv(carpeta / "registros_marcados.csv", index=False, encoding="utf-8")
+    escribir_atomico(carpeta / "registros_marcados.csv", lambda t: marcado.to_csv(t, index=False, encoding="utf-8"))
     destino = carpeta / "limpio.csv"
-    limpio.to_csv(destino, index=False, encoding="utf-8")
+    escribir_atomico(destino, lambda t: limpio.to_csv(t, index=False, encoding="utf-8"))
     datos = {"motivos": list(motivos_aprobados),
              "conteos": {k: int(_marca(marcado, k).sum()) for k in motivos_aprobados},  # se traslapan
              "total": len(marcado), "conservados": len(limpio)}
     if parametros:
         datos["parametros"] = {k: list(v) if k == "fechas" and v is not None else v
                                for k, v in parametros.items()}
-    (carpeta / "exclusiones.json").write_text(
-        json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    if crudos is not None:
+        datos["crudos"] = list(crudos)
+    escribir_atomico(carpeta / "exclusiones.json",
+                     lambda t: t.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"))
     return destino

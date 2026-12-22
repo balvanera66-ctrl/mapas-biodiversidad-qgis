@@ -304,3 +304,29 @@ def test_retry_after_mayor_de_60_s_falla_claro():
     with pytest.raises(RuntimeError, match="pide esperar 86400 s"):
         descargar_gbif("X y", BBOX, obtener=obtener, dormir=esperas.append)
     assert esperas == [] and len(llamadas) == 1
+
+
+def test_conteo_derived_dataset_usa_gbif_registros_usados(tmp_path):
+    # revisión: una consulta por registro de GBIF sin datasetKey; informes/gbif_registros_usados.csv
+    # (gbifID, datasetKey) ya tiene los pares y evita las consultas
+    from mapasbio.descarga import conteo_derived_dataset
+    limpio = pd.DataFrame({"id_registro": ["3", "4", "5"], "fuente": ["GBIF"] * 3, "datasetKey": [np.nan] * 3})
+    usados = tmp_path / "gbif_registros_usados.csv"
+    usados.write_text("gbifID,datasetKey\n3,k1\n4,k1\n", encoding="utf-8")
+    pedidas = []
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        pedidas.append(url)
+        if "/occurrence/" in url:
+            return Resp({"datasetKey": "k2"})
+        return Resp({"title": url.rsplit("/", 1)[1]})
+
+    t = conteo_derived_dataset(limpio, obtener=obtener, dormir=lambda s: None, usados=usados)
+    assert t[["datasetKey", "count"]].values.tolist() == [["k1", 2], ["k2", 1]]
+    assert [u for u in pedidas if "/occurrence/" in u] == [u for u in pedidas if u.endswith("/occurrence/5")]
+    assert len([u for u in pedidas if "/occurrence/" in u]) == 1
+    t = conteo_derived_dataset(limpio, obtener=obtener, dormir=lambda s: None, usados=tmp_path / "no.csv")
+    assert t[["datasetKey", "count"]].values.tolist() == [["k2", 3]]  # sin el archivo: consulta cada uno
+    usados.write_text("id,clave\n3,k1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="gbifID"):
+        conteo_derived_dataset(limpio, obtener=obtener, dormir=lambda s: None, usados=usados)

@@ -27,7 +27,7 @@ from qgis.PyQt.QtXml import QDomDocument
 from mapasbio import cambios
 from mapasbio.mapa_opciones import guardar_opciones, leer_opciones
 from mapasbio.mapa_textos import leer_capas
-from mapasbio.proyecto import registrar
+from mapasbio.proyecto import escribir_atomico, registrar
 from mapasbio.qgis.vivo import en_grupo_de_trabajo
 
 ARCHIVO = "05_mapas/estado/foto.json"
@@ -135,8 +135,7 @@ def _arbol_hash(grupo) -> str:
 
 def guardar_foto(proyecto: Path, foto: dict) -> Path:
     archivo = Path(proyecto) / ARCHIVO
-    archivo.parent.mkdir(parents=True, exist_ok=True)
-    archivo.write_text(json.dumps(foto, ensure_ascii=False, indent=2), encoding="utf-8")
+    escribir_atomico(archivo, lambda t: t.write_text(json.dumps(foto, ensure_ascii=False, indent=2), encoding="utf-8"))
     return archivo
 
 
@@ -195,8 +194,7 @@ def leer_foto(proyecto: Path) -> dict | None:
 
 def guardar_aplicado(proyecto: Path, datos: dict) -> Path:
     archivo = Path(proyecto) / APLICADO
-    archivo.parent.mkdir(parents=True, exist_ok=True)
-    archivo.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    escribir_atomico(archivo, lambda t: t.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"))
     return archivo
 
 
@@ -320,7 +318,6 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
         # con las opciones y los elementos manuales guardados
         difs = [d for d in difs if d["tipo"] not in ("elemento_quitado", "extension") + cambios.HUELLAS]
         lineas.append("(MANUAL) composición 'Mapa' borrada: se vuelve a armar")
-        registrar(proyecto, lineas[0])
     opciones = leer_opciones(proyecto)
     base = dict(opciones)
     if "capas" not in base:  # sin "capas" el mapa usa todas las de capas.json
@@ -344,13 +341,15 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
         elif d in pendientes and d["tipo"] not in cambios.HUELLAS:
             # leyenda, ubicación y cuadrícula se conservan al recomponer
             linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
-        registrar(proyecto, linea)
         lineas.append(linea)
     if "capas" not in opciones and nuevas["capas"] == base["capas"]:
         del nuevas["capas"]
     if nuevas != opciones:
         guardar_opciones(proyecto, nuevas)
     guardar_foto(proyecto, ahora)
+    # a la bitácora después de la foto: si algo falla a medias, la próxima corrida no repite líneas sueltas
+    for linea in lineas:
+        registrar(proyecto, linea)
     return lineas
 
 

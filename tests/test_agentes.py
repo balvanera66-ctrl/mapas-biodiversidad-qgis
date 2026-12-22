@@ -106,3 +106,11 @@ def test_en_mar_tras_remarcar_y_bbox_siempre():
     assert "vuelve a correr `NN_en_mar`" in paso2  # NN_marcado parte de los crudos y pierde marca_en_mar
     skill = SKILL.read_text(encoding="utf-8")
     assert "nunca dejes `area.bbox` vacío" in skill
+
+
+def test_fragmentos_del_depurador_sin_keyerror_ni_concat_vacio():
+    # auditoría M11: f["fin"] con solo "inicio" en proyecto.yaml; pd.concat([]) con todos los nombres omitidos
+    depurador = (RAIZ / "agents" / "depurador.md").read_text(encoding="utf-8")
+    assert 'f["fin"]' not in depurador and 'f["inicio"]' not in depurador
+    paso1 = depurador.split("## Paso 1")[1].split("## Paso 2")[0]
+    assert paso1.index("if not usar:") < paso1.index("pd.concat(gbif")

@@ -57,3 +57,11 @@ def test_registrar_capa_misma_ruta_reemplaza(tmp_path):
     datos = json.loads((tmp_path / "03_capas" / "capas.json").read_text(encoding="utf-8"))
     assert [(d["ruta"], d["crs"]) for d in datos] == [("03_capas/vector/tierra.gpkg", "EPSG:32616"),
                                                     ("03_capas/otra.gpkg", "EPSG:6372")]
+
+
+def test_src_no_afirma_que_el_area_esta_en_mexico():
+    # auditoría M9: la prueba es un rectángulo; una caja de Belice o Guatemala también cabe en él
+    _, razon = elegir_src([-92.3, 13.7, -88.2, 17.9])  # Guatemala, cruza las zonas 15 y 16
+    assert "está en México" not in razon and "rectángulo" in razon
+    _, razon = elegir_src([-100.0, 30.0, -80.0, 40.0])
+    assert "fuera de México" not in razon and "rectángulo" in razon

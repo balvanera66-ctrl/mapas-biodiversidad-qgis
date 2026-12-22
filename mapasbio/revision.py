@@ -212,6 +212,11 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     return sorted(ps, key=lambda p: _ORDEN.index(p["gravedad"]))  # sorted es estable
 
 
+def _clave_fuente(f) -> str:
+    """"iNaturalist/NaturaLista" (proyecto.yaml) y "iNaturalist" (prefijo del crudo) son la misma fuente."""
+    return str(f).split("/")[0].strip().casefold()
+
+
 def _n(n: int, sing: str, plur: str) -> str:
     return f"{n} {sing if n == 1 else plur}"
 
@@ -223,18 +228,25 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     frases = []
     pendientes = any((err_config, err_bitacora))  # entrada ilegible: no se puede afirmar que todo se aprobó
 
-    fechas = {}
+    excl, err_excl = _json(ruta / "02_depuracion" / "exclusiones.json", dict)
+    usados = (excl or {}).get("crudos")  # los crudos que unió la depuración; sin la lista (proyectos de antes): todos
+    usados = set(usados) if _lista_str(usados) else None
+    fechas = {}  # fuente ("GBIF", "iNaturalist/NaturaLista" e "inaturalist" son la misma) -> fechas
+    nombre = {}
+    fuentes = config.get("fuentes") or []
+    for f in fuentes if _lista_str(fuentes) else []:
+        nombre.setdefault(_clave_fuente(f), f)
     originales = ruta / "00_originales"
     for p in sorted(originales.glob("*.csv")) if originales.is_dir() else []:
         m = _ORIGINAL.match(p.name)
-        if m:
-            fechas.setdefault(m.group(1), [])
-            if m.group(2) not in fechas[m.group(1)]:  # varias descargas del mismo día: una sola fecha
-                fechas[m.group(1)].append(m.group(2))
-    fuentes = config.get("fuentes") or []
-    fuentes = list(dict.fromkeys((fuentes if _lista_str(fuentes) else []) + list(fechas)))
-    if fuentes:
-        partes = [f"{f} (descargado el {', '.join(fechas[f])})" if f in fechas else str(f) for f in fuentes]
+        if m and (usados is None or p.name in usados):
+            k = _clave_fuente(m.group(1))
+            nombre.setdefault(k, m.group(1))
+            if m.group(2) not in fechas.setdefault(k, []):  # varias descargas del mismo día: una sola fecha
+                fechas[k].append(m.group(2))
+    if nombre:
+        partes = [f"{f} (descargado el {', '.join(sorted(fechas[k]))})" if k in fechas else str(f)
+                  for k, f in nombre.items()]
         frases.append("Los registros de presencia se obtuvieron de " + "; ".join(partes) + ".")
 
     capas, err = _json(ruta / "03_capas" / "capas.json", list)
@@ -265,9 +277,10 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
             f += f"; {_n(pend, 'quedó pendiente', 'quedaron pendientes')} de revisión"
         frases.append(f + ".")
 
-    excl, err = _json(ruta / "02_depuracion" / "exclusiones.json", dict)
     motivos = (excl or {}).get("motivos")
-    pendientes |= err is not None or (motivos is not None and not _lista_str(motivos))
+    pendientes |= err_excl is not None or (motivos is not None and not _lista_str(motivos))
+    # sin taxonomía o sin depuración no hay decisiones que respalden "todas fueron revisadas y aprobadas"
+    pendientes |= nombres is None or excl is None
     if motivos and _lista_str(motivos):
         c = excl.get("conteos", {})
         c = c if isinstance(c, dict) else {}

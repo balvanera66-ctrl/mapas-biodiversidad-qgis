@@ -28,9 +28,10 @@ codigo, razon = (cfg["src"], "elegido por el usuario") if cfg.get("src") else el
 registrar(RUTA, f"SRC propuesto: {codigo} ({razon})")
 ```
 
-Reglas de `elegir_src`: área en una sola zona UTM → UTM WGS84 de esa zona; área en México que
-cruza zonas → EPSG:6372; fuera de México y cruzando zonas → EPSG:4326 con aviso para que el
-usuario confirme. Explica la razón en el informe. **No escribas `src` en `proyecto.yaml`**: eso lo
+Reglas de `elegir_src`: área en una sola zona UTM → UTM WGS84 de esa zona; área dentro del
+rectángulo que contiene a México que cruza zonas → EPSG:6372 (el rectángulo también abarca Belice,
+Guatemala y el sur de Texas: si el área es de otro país, pregunta); fuera de ese rectángulo y
+cruzando zonas → EPSG:4326 con aviso para que el usuario confirme. Explica la razón en el informe. **No escribas `src` en `proyecto.yaml`**: eso lo
 hace el coordinador si el usuario elige otro en la Aprobación 4.
 
 ## Paso 2 — Conseguir las capas

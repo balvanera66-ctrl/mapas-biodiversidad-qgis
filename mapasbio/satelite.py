@@ -35,6 +35,10 @@ def buscar_escenas(bbox, fechas, coleccion, max_nubes=20, cliente=None):
             query={"eo:cloud_cover": {"lt": max_nubes}}).items())
     except (OSError, ConnectionError) as e:  # requests/urllib3 errors derivan de OSError
         raise RuntimeError(f"sin conexión al catálogo STAC: {e}") from e
+    except Exception as e:  # APIError de pystac_client (401, 5xx): se traduce; un error propio, no
+        if not type(e).__module__.startswith("pystac_client"):
+            raise
+        raise RuntimeError(f"el catálogo STAC respondió con un error: {e}") from e
     escenas = [{"id": i.id, "fecha": str(i.properties["datetime"])[:10],
                 "nubes": float(i.properties["eo:cloud_cover"]), "coleccion": coleccion,
                 "baseline": i.properties.get("s2:processing_baseline"),

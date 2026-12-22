@@ -559,3 +559,36 @@ def test_leer_csv_campo_cp1252_con_puntuacion_de_excel_no_es_mezcla(tmp_path, no
     with pytest.warns(UserWarning, match="cp1252"):
         df = leer_csv_campo(p)
     assert df.loc[0, "institucion"] == nota and df.attrs["codificacion"] == "cp1252"
+
+
+def test_id_registro_repetido_entre_fuentes_se_detecta_al_unir():
+    # auditoría M4: un gbifID igual a un id de iNaturalist haría que una corrección a mano afecte a los
+    # dos; no se cambian los id (rompería las correcciones de proyectos existentes): se avisa al unir
+    df = _df([{"lat": 20.1, "lon": -89.1, "fuente": "GBIF", "id_registro": "123"},
+              {"lat": 20.5, "lon": -89.5, "fuente": "iNaturalist", "id_registro": "123"},
+              {"lat": 20.7, "lon": -89.7, "fuente": "campo", "id_registro": ""},
+              {"lat": 20.8, "lon": -89.8, "fuente": "campo", "id_registro": ""}])
+    with pytest.raises(ValueError, match=r"123 \(GBIF, iNaturalist\)"):
+        marcar_registros(df)
+    df.loc[1, "id_registro"] = "124"
+    assert len(marcar_registros(df)) == 4  # los vacíos no cuentan como repetidos
+
+
+def test_guardar_depuracion_anota_los_crudos_usados(tmp_path):
+    # auditoría M2: el párrafo de métodos solo da las fechas de los crudos que se usaron
+    crear_proyecto(tmp_path, {})
+    marcado = marcar_registros(_df([{"lat": 1.2345, "lon": 1.2345}]))
+    guardar_depuracion(marcado, marcado, [], tmp_path, crudos=["GBIF_2026-12-21.csv", "campo.csv"])
+    j = json.loads((tmp_path / "02_depuracion" / "exclusiones.json").read_text(encoding="utf-8"))
+    assert j["crudos"] == ["GBIF_2026-12-21.csv", "campo.csv"]
+    assert not list((tmp_path / "02_depuracion").glob("*.tmp"))
+    with pytest.raises(ValueError, match="crudos"):
+        guardar_depuracion(marcado, marcado, [], tmp_path, crudos="GBIF_2026-12-21.csv")
+
+
+def test_fechas_con_un_solo_extremo():
+    # auditoría M11: proyecto.yaml con solo "inicio" daba KeyError en el fragmento de agents/depurador.md
+    df = _df([{"lat": 1.2345, "lon": 1.2345, "fecha": "1990-01-01"},
+              {"lat": 1.2345, "lon": 2.2345, "fecha": "2020-01-01"}])
+    assert _motivos(df, fechas=("2000-01-01", None)) == ["fuera_de_fechas", ""]
+    assert _motivos(df, fechas=(None, "2000-01-01")) == ["", "fuera_de_fechas"]

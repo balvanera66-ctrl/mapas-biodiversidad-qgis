@@ -318,3 +318,45 @@ def test_capa_nueva_sin_estilo_guardado_revisar_a_mano(tmp_path, monkeypatch):
     monkeypatch.setattr(QgsVectorLayer, "saveNamedStyle", lambda self, *a, **k: ("sin permiso", False))
     assert estado.sincronizar_cambios(raiz, qp) == [
         "(MANUAL) revisar a mano: capa 03_capas/vector/extra.geojson agregada"]
+
+
+def test_sincronizar_anota_la_bitacora_despues_de_la_foto(tmp_path, monkeypatch):
+    # auditoría M6: si algo fallaba a mitad, quedaban líneas (MANUAL) sueltas que se repetían en la siguiente corrida
+    raiz, qp = _compuesto(tmp_path)
+    leyenda = qp.layoutManager().layoutByName("Mapa").itemById("leyenda")
+    leyenda.attemptMove(QgsLayoutPoint(12.0, 140.0, QgsUnitTypes.LayoutMillimeters))
+
+    def falla(*a, **k):
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(estado, "guardar_foto", falla)
+    with pytest.raises(OSError):
+        estado.sincronizar_cambios(raiz, qp)
+    bitacora = raiz / "bitacora.md"
+    assert not bitacora.exists() or "leyenda movida" not in bitacora.read_text(encoding="utf-8")
+    monkeypatch.undo()
+    assert estado.sincronizar_cambios(raiz, qp) == ["(MANUAL) leyenda movida a x=12.0, y=140.0"]
+    assert (raiz / "bitacora.md").read_text(encoding="utf-8").count("leyenda movida") == 1
+    assert not list((raiz / "05_mapas" / "estado").glob("*.tmp"))
+
+
+def test_capas_previas_no_resuelve_fuentes_que_no_son_registros(tmp_path, monkeypatch):
+    # revisión: Path(...).resolve() de una URI de memoria muy larga falla en Windows
+    from pathlib import Path
+
+    from qgis.core import QgsVectorLayer
+
+    raiz, qp = _compuesto(tmp_path)
+    larga = QgsVectorLayer("Point?crs=EPSG:4326" + "".join(
+        f"&field=campo{i}:string" for i in range(400)), "larga", "memory")
+    qp.addMapLayer(larga)
+    resolver = Path.resolve
+
+    def resolve(self, *a, **k):
+        if self.name != "registros.gpkg":
+            raise OSError("nombre de archivo demasiado largo")
+        return resolver(self, *a, **k)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    capas = mapa._capas_previas(qp, qp.layoutManager().layoutByName("Mapa"), raiz)
+    assert larga not in capas and qp.mapLayersByName("Registros")[0] in capas

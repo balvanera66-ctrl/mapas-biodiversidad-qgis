@@ -41,6 +41,8 @@ aprobados = nombres_aprobados(nombres.to_dict("records"), aprobaciones(RUTA))  #
 usar = set(aprobados.values())
 omitidos = [f"{f.nombre_original} ({f.estado}{', sin aprobación' if f.estado == 'SINONIMO' else ''})"
             for _, f in nombres.iterrows() if f.nombre_original not in aprobados]
+if not usar:                                # todos omitidos: no hay qué descargar; dilo en el informe
+    raise SystemExit(f"Ningún nombre aprobado para descargar; omitidos: {omitidos}")
 gbif = []
 for n in sorted(usar):
     df = descargar_gbif(n, cfg["area"]["bbox"])
@@ -135,7 +137,8 @@ aprobados = nombres_aprobados(nombres.to_dict("records"), aprobaciones(RUTA))
 todos, cambios, sin_aprobar = armonizar_especies(todos, aprobados)
 registrar(RUTA, f"nombres armonizados (Aprobación 2): {cambios or 'ninguno'}; sin nombre aprobado: {sin_aprobar or 'ninguno'}")
 f = cfg.get("fechas") or {}
-marcado = marcar_registros(todos, (f["inicio"], f["fin"]) if f.get("inicio") else None)
+# con una sola de las dos fechas (la otra None), ese extremo queda abierto
+marcado = marcar_registros(todos, (f.get("inicio"), f.get("fin")) if f.get("inicio") or f.get("fin") else None)
 ilegibles = todos[(todos.fecha != "") & pd.to_datetime(todos.fecha, errors="coerce", format="%Y-%m-%d").isna()]
 (RUTA / "02_depuracion").mkdir(exist_ok=True)
 marcado.to_csv(RUTA / "02_depuracion" / "registros_marcados.csv", index=False, encoding="utf-8")
@@ -309,7 +312,8 @@ limpio = aplicar_exclusiones(marcado, motivos)
 PARAMETROS = {"umbral_incertidumbre_m": 10000, "decimales_duplicado": 4, "umbral_atipico_km": 100,
               "margen_en_mar_m": 2000, "margen_fuera_del_area_m": 2000,
               "fechas": ["AAAA-MM-DD", "AAAA-MM-DD"]}  # inicio y fin de proyecto.yaml; quítalo si no hay
-guardar_depuracion(marcado, limpio, motivos, RUTA, parametros=PARAMETROS)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados, parametros)
+CRUDOS = [...] + list(MANUALES)  # los archivos que unió NN_marcado (cópialos de ese script): sus fechas van a métodos
+guardar_depuracion(marcado, limpio, motivos, RUTA, parametros=PARAMETROS, crudos=CRUDOS)  # registros_marcados.csv, limpio.csv, exclusiones.json (motivos, conteos, total, conservados, parametros, crudos)
 registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} registros; motivos {motivos}")
 ```
 
@@ -325,7 +329,8 @@ from mapasbio.proyecto import registrar
 
 RUTA = Path(r"<ruta del proyecto>")
 limpio = pd.read_csv(RUTA / "02_depuracion" / "limpio.csv", encoding="utf-8", dtype={"id_registro": str})
-tabla = conteo_derived_dataset(limpio)   # datasetKey, count, titulo
+# gbif_registros_usados.csv (gbifID, datasetKey) de una corrida anterior evita consultar uno por uno
+tabla = conteo_derived_dataset(limpio, usados=RUTA / "informes" / "gbif_registros_usados.csv")  # datasetKey, count, titulo
 tabla.to_csv(RUTA / "informes" / "gbif_derived_dataset.csv", index=False, encoding="utf-8")
 registrar(RUTA, f"GBIF: lista para derived dataset con {tabla['count'].sum()} registros en {len(tabla)} "
                 f"conjuntos -> informes/gbif_derived_dataset.csv; iNaturalist sin verificar (no incluidos): "
@@ -338,7 +343,7 @@ la API de iNaturalist no se incluyen** (`attrs["inat_sin_verificar"]`): GBIF sol
 ellas (licencias CC0, CC BY y CC BY-NC, con retraso) y no hay forma de saber cuáles. Dilo en el
 informe: esas observaciones se citan como iNaturalist (ver `referencias/fuentes.md`), no con el DOI.
 Campo, SNIB y UNAM tampoco cuentan. Los registros de GBIF de crudos anteriores (sin `datasetKey`)
-se consultan uno por uno; los que GBIF ya no tiene quedan en `attrs["faltan"]`: repórtalos. El registro lo hace el usuario en https://www.gbif.org/derived-dataset/register con su
+toman el de `informes/gbif_registros_usados.csv` si está ahí, y si no se consultan uno por uno; los que GBIF ya no tiene quedan en `attrs["faltan"]`: repórtalos. El registro lo hace el usuario en https://www.gbif.org/derived-dataset/register con su
 cuenta (nunca manejes sus credenciales). Vuelve a generarlo si cambia `limpio.csv`.
 
 Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. `parametros` deja en

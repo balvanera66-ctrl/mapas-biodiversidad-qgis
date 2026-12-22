@@ -123,3 +123,35 @@ def test_puntos_corregidos_deja_fuera_las_filas_sin_coordenadas_validas(tmp_path
     ("90.1", "0", False), ("0", "-180.5", False), ("nan", "0", False), ("21,5", "-89", False)])
 def test_coordenada_valida(lat, lon, valida):
     assert cor.coordenada_valida(lat, lon) is valida
+
+
+def test_id_repetido_no_corrige_dos_registros():
+    # auditoría M4: un id de GBIF igual a uno de iNaturalist; mover o borrar afectaría a los dos
+    limpio = pd.concat([_limpio(), pd.DataFrame({"id_registro": ["2"], "especie": ["Bufo marinus"], "lat": [19.0],
+                                                 "lon": [-90.0], "fuente": ["iNaturalist"]})], ignore_index=True)
+    for accion in ("mover", "borrar"):
+        with pytest.raises(ValueError, match="repetido.*2"):
+            cor.aplicar_correcciones(limpio, pd.DataFrame([_fila(id_registro="2", accion=accion, lat="1", lon="1")]))
+    res = cor.aplicar_correcciones(limpio, pd.DataFrame([_fila(id_registro="3", accion="borrar")]))
+    assert len(res) == 3  # los demás registros se corrigen igual
+
+
+def test_aprobar_escribe_todo_o_nada_y_la_bitacora_primero(tmp_path, monkeypatch):
+    # auditoría M5: si un archivo no se puede reemplazar (p. ej. abierto en Excel), no queda una corrección
+    # en manuales sin su línea (APROBADO) en la bitácora
+    import os
+    raiz = _con_pendiente(tmp_path)
+    reemplazar = os.replace
+
+    def falla_pendientes(origen, destino):
+        if str(destino).endswith("correcciones_pendientes.csv"):
+            raise PermissionError("abierto en Excel")
+        reemplazar(origen, destino)
+
+    monkeypatch.setattr(os, "replace", falla_pendientes)
+    with pytest.raises(PermissionError):
+        cor.aprobar(raiz, ["2"], "revisado")
+    if not cor.leer(raiz, cor.MANUALES).empty:
+        assert any(a.startswith("(MANUAL) corrección de registros: mover 2") for a in aprobaciones(raiz))
+    assert not list((raiz / "02_depuracion").glob("*.tmp"))
+

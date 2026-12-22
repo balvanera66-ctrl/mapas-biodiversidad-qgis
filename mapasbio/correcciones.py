@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from mapasbio.proyecto import registrar
+from mapasbio.proyecto import escribir_atomico, escribir_temporal, reemplazar, registrar
 
 COLUMNAS = ["id_registro", "accion", "lat_antes", "lon_antes", "lat", "lon", "especie", "motivo", "fecha"]
 PENDIENTES = "02_depuracion/correcciones_pendientes.csv"
@@ -29,10 +29,12 @@ def leer(proyecto: Path, relativa: str) -> pd.DataFrame:
     return pd.read_csv(archivo, dtype=str, keep_default_na=False, encoding="utf-8")
 
 
+def _csv(df: pd.DataFrame):
+    return lambda archivo: df.to_csv(archivo, index=False, encoding="utf-8")
+
+
 def _guardar(proyecto: Path, relativa: str, df: pd.DataFrame) -> None:
-    archivo = Path(proyecto) / relativa
-    archivo.parent.mkdir(parents=True, exist_ok=True)
-    df.reindex(columns=COLUMNAS).to_csv(archivo, index=False, encoding="utf-8")
+    escribir_atomico(Path(proyecto) / relativa, _csv(df.reindex(columns=COLUMNAS)))
 
 
 def aplicar_correcciones(limpio: pd.DataFrame, correcciones: pd.DataFrame) -> pd.DataFrame:
@@ -48,6 +50,11 @@ def aplicar_correcciones(limpio: pd.DataFrame, correcciones: pd.DataFrame) -> pd
         fila = df["id_registro"].astype(str) == ident if "id_registro" in df else pd.Series(False, index=df.index)
         if not fila.any():
             raise ValueError(f"Corrección '{accion}' de un registro que no existe en los puntos: {ident}")
+        if fila.sum() > 1:  # p. ej. un gbifID igual a un id de iNaturalist: no se corrigen los dos
+            fuentes = ", ".join(df.loc[fila, "fuente"].astype(str)) if "fuente" in df else "?"
+            raise ValueError(f"Corrección '{accion}' del registro {ident}: ese id_registro está repetido en los "
+                             f"puntos ({fila.sum()} registros; fuentes: {fuentes}) y no se sabe cuál corregir. "
+                             "Los id deben ser únicos: revisa la unión de fuentes del depurador.")
         if accion == "mover":
             df.loc[fila, "lat"] = float(c["lat"])
             df.loc[fila, "lon"] = float(c["lon"])
@@ -76,7 +83,7 @@ def puntos_corregidos(proyecto: Path, puntos) -> tuple[Path, int]:
         validas = pd.Series(True, index=df.index, dtype=bool)
     destino = Path(proyecto) / PUNTOS
     destino.parent.mkdir(parents=True, exist_ok=True)
-    df[validas].to_csv(destino, index=False, encoding="utf-8")
+    escribir_atomico(destino, _csv(df[validas]))
     return destino, int((~validas).sum())
 
 
@@ -87,8 +94,7 @@ def _leer_csv(archivo: Path) -> pd.DataFrame:
 def con_pendientes(proyecto: Path) -> Path:
     """Escribe en CAPA los PUNTOS con las correcciones pendientes encima y da su ruta."""
     destino = Path(proyecto) / CAPA
-    aplicar_correcciones(_leer_csv(Path(proyecto) / PUNTOS), leer(proyecto, PENDIENTES)).to_csv(
-        destino, index=False, encoding="utf-8")
+    escribir_atomico(destino, _csv(aplicar_correcciones(_leer_csv(Path(proyecto) / PUNTOS), leer(proyecto, PENDIENTES))))
     return destino
 
 
@@ -150,16 +156,27 @@ def aprobar(proyecto: Path, ids: list[str], motivo: str) -> int:
     elegidas = elegidas.assign(motivo=motivo.strip(), fecha=date.today().isoformat())
     manuales = leer(proyecto, MANUALES)
     todas = elegidas if manuales.empty else pd.concat([manuales, elegidas])
-    _guardar(proyecto, MANUALES, todas.drop_duplicates(["id_registro", "accion"], keep="last"))
-    _guardar(proyecto, PENDIENTES, resto)
+    escrituras = [(MANUALES, todas.drop_duplicates(["id_registro", "accion"], keep="last").reindex(columns=COLUMNAS)),
+                  (PENDIENTES, resto.reindex(columns=COLUMNAS))]
     puntos = Path(proyecto) / PUNTOS
     if puntos.exists():  # lo aprobado pasa a ser lo esperado: no se vuelve a detectar como cambio
         base = _leer_csv(puntos)
         existe = elegidas["id_registro"].isin(base["id_registro"]) if "id_registro" in base else False
         nuevas = elegidas[(elegidas["accion"] == "agregar") != existe]  # lo que ya está en la base no se repite
-        aplicar_correcciones(base, nuevas).to_csv(puntos, index=False, encoding="utf-8")
-    registrar(proyecto, f"(MANUAL) corrección de registros: {_detalle(elegidas)}; motivo: {motivo.strip()}",
-              aprobado=True)
+        escrituras.append((PUNTOS, aplicar_correcciones(base, nuevas)))
+    # todo a temporales primero (un error no deja nada a medias); la línea (APROBADO) va antes de reemplazar:
+    # si un archivo no se puede reemplazar (abierto en Excel), una corrección en manuales siempre tiene su línea
+    pares = []
+    try:
+        for relativa, df in escrituras:
+            pares.append((escribir_temporal(Path(proyecto) / relativa, _csv(df)), Path(proyecto) / relativa))
+        registrar(proyecto, f"(MANUAL) corrección de registros: {_detalle(elegidas)}; motivo: {motivo.strip()}",
+                  aprobado=True)
+    except BaseException:
+        for t, _ in pares:
+            t.unlink(missing_ok=True)
+        raise
+    reemplazar(pares)
     return len(elegidas)
 
 

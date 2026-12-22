@@ -21,6 +21,9 @@ def elegir_src(bbox: list[float]) -> tuple[str, str]:
             return f"EPSG:327{zona:02d}", f"El área cabe en la zona UTM {zona} sur (WGS84)."
     m_oeste, m_sur, m_este, m_norte = MEXICO
     if oeste >= m_oeste and sur >= m_sur and este <= m_este and norte <= m_norte:
-        return "EPSG:6372", "El área está en México y no cabe en una sola zona UTM: se usa la cónica conforme de Lambert de México (ITRF2008)."
-    return "EPSG:4326", ("El área está fuera de México y no cabe en una sola zona UTM: se propone "
+        # la prueba es un rectángulo: también entran Belice, Guatemala o el sur de Texas
+        return "EPSG:6372", ("El área cabe en el rectángulo que contiene a México y no en una sola zona UTM: "
+                             "se usa la cónica conforme de Lambert de México (ITRF2008); si el área es de "
+                             "otro país, confirma el SRC.")
+    return "EPSG:4326", ("El área sale del rectángulo que contiene a México y no cabe en una sola zona UTM: se propone "
                          "WGS84 geográfico (EPSG:4326); confirma o indica el SRC que prefieras.")

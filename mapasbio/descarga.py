@@ -160,7 +160,8 @@ def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
     return agregar_motivo(out, "observacion_no_vigente")
 
 
-def conteo_derived_dataset(limpio: pd.DataFrame, obtener=requests.get, dormir=time.sleep) -> pd.DataFrame:
+def conteo_derived_dataset(limpio: pd.DataFrame, obtener=requests.get, dormir=time.sleep,
+                           usados=None) -> pd.DataFrame:
     """datasetKey, count y titulo de los registros de GBIF de limpio.csv, para registrar un "derived
     dataset" con DOI en GBIF (https://www.gbif.org/derived-dataset/register). Misma forma que
     informes/gbif_derived_dataset.csv de los proyectos.
@@ -172,12 +173,24 @@ def conteo_derived_dataset(limpio: pd.DataFrame, obtener=requests.get, dormir=ti
     en attrs["inat_sin_verificar"]. Campo, SNIB y UNAM no están en GBIF. Un registro que GBIF ya no
     tiene (404) no detiene la tabla: su id queda en attrs["faltan"]. Lee limpio.csv con
     dtype={"id_registro": str}.
+
+    usados: ruta de informes/gbif_registros_usados.csv (gbifID, datasetKey) de una corrida anterior; si
+    existe, los registros que aparecen ahí toman su datasetKey sin consultar a GBIF.
     """
     fuente = limpio["fuente"].fillna("").astype(str).str.lower()
     clave = limpio["datasetKey"] if "datasetKey" in limpio else pd.Series(None, index=limpio.index, dtype=object)
     clave = clave.where(fuente == "gbif").astype(object)
+    if usados is not None and Path(usados).exists():
+        previos = pd.read_csv(usados, dtype=str, keep_default_na=False, encoding="utf-8")
+        if not {"gbifID", "datasetKey"} <= set(previos.columns):
+            raise ValueError(f"{Path(usados).name} debe tener las columnas gbifID y datasetKey; "
+                             f"tiene {list(previos.columns)}.")
+        previos = previos[previos["datasetKey"].str.strip() != ""].drop_duplicates("gbifID")
+        vacia = (fuente == "gbif") & (clave.isna() | (clave.astype(str).str.strip() == ""))
+        conocida = limpio["id_registro"].astype(str).map(previos.set_index("gbifID")["datasetKey"])
+        clave = clave.where(~(vacia & conocida.notna()), conocida)
     faltan = []
-    # shortcut: una consulta por registro de GBIF sin datasetKey; con miles conviene volver a descargar
+    # shortcut: una consulta por registro de GBIF sin datasetKey ni par en usados; con miles conviene volver a descargar
     for k in limpio.index[(fuente == "gbif") & (clave.isna() | (clave.astype(str).str.strip() == ""))]:
         idr = str(limpio.at[k, "id_registro"])
         try:
