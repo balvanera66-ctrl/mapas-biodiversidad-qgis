@@ -28,8 +28,8 @@ Tres motivos nuevos, separados porque cada uno se aprueba por su cuenta:
 
 | Registros a 1 km o menos | *Paraphidippus* (5,206) | *Rhinella* (1,282) |
 |---|---|---|
-| Capital | 16, todos de iNaturalist | 7 (4 de GBIF) |
-| Centroide | 33, todos de iNaturalist (Ciudad de México) | 0 |
+| Capital | 23, todos de iNaturalist | 7 (4 de GBIF) |
+| Centroide | 29, todos de iNaturalist (Ciudad de México) | 0 |
 | Institución | 523 (63 a 100 m) | 13 (1 a 100 m) |
 
 Hay muchos registros reales en jardines y campus; por eso la distancia a instituciones es de 100 m.
