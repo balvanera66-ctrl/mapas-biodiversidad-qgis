@@ -46,6 +46,26 @@ def test_gbif_paginacion():
     assert not df.attrs.get("truncado")
 
 
+def test_gbif_busca_y_nombra_con_el_catalogo_vigente():
+    # Accipiter cooperii pasó a Astur: el catálogo viejo daba 831 registros en México y el vigente 40447,
+    # con `species` vacía (es la del catálogo viejo) y la especie en `classifications`
+    col = "7ddf754f-d193-4cc9-b351-99906754a03b"
+    r = {**gbif_reg(1), "species": "Accipiter cooperii", "classifications": {col: {"classification": [
+        {"key": "G", "name": "Astur", "rank": "GENUS"}, {"key": "E", "name": "Astur cooperii", "rank": "SPECIES"}]}}}
+    a_genero = {**gbif_reg(2), "species": None, "scientificName": "Astur Lacépède, 1799", "classifications": {
+        col: {"classification": [{"key": "G", "name": "Astur", "rank": "GENUS"}]}}}
+    llamadas = []
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        llamadas.append(params)
+        return Resp({"results": [r, a_genero, gbif_reg(3)], "endOfRecords": True, "count": 3})
+
+    df = descargar_gbif("Astur cooperii", BBOX, obtener=obtener)
+    assert llamadas[0]["checklistKey"] == col
+    # sin classifications se usa species, y a género el nombre publicado
+    assert list(df["especie"]) == ["Astur cooperii", "Astur Lacépède, 1799", "Rhinella marina"]
+
+
 def test_gbif_truncado_si_pasa_el_tope():
     def obtener(url, params=None, headers=None, timeout=None):
         return Resp({"results": [gbif_reg(1)], "endOfRecords": False, "count": 250000})

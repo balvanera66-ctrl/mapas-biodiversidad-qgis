@@ -43,10 +43,12 @@ _INAT = [{"id": 500 + i, "taxon": {"name": "Rhinella marina"}, "observed_on": f"
 
 def _obtener(url, params=None, **kw):
     if url.endswith("/species/match"):
-        assert params["name"] == "Bufo marinus"
-        return _Resp({"matchType": "EXACT", "status": "SYNONYM", "confidence": 98,
-                      "canonicalName": "Bufo marinus", "species": "Rhinella marina",
-                      "scientificName": "Bufo marinus (Linnaeus, 1758)"})
+        assert params["scientificName"] == "Bufo marinus"
+        return _Resp({"diagnostics": {"matchType": "EXACT", "confidence": 98},
+                      "usage": {"key": "NP9Y", "canonicalName": "Bufo marinus", "status": "SYNONYM"},
+                      "acceptedUsage": {"key": "4S7NY", "canonicalName": "Rhinella marina",
+                                        "authorship": "(Linnaeus, 1758)"},
+                      "classification": [{"key": "4S7NY", "name": "Rhinella marina", "rank": "SPECIES"}]})
     if "gbif" in url:
         assert params["scientificName"] == "Rhinella marina"
         return _Resp({"results": _GBIF, "endOfRecords": True, "count": len(_GBIF)})
@@ -68,8 +70,8 @@ def test_ejemplo_fases_puras(tmp_path):
     # Fase 1: taxonomía y aprobación de sinónimo (Aprobación 2)
     filas = resolver_nombres(["Bufo marinus"], obtener=_obtener)
     guardar_tabla(filas, ruta)
-    registrar(ruta, "nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)", aprobado=True)
-    assert "nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)" in aprobaciones(ruta)
+    registrar(ruta, "nombre: Bufo marinus → Rhinella marina (Catalogue of Life eXtended Release)", aprobado=True)
+    assert "nombre: Bufo marinus → Rhinella marina (Catalogue of Life eXtended Release)" in aprobaciones(ruta)
     nombres = pd.read_csv(ruta / "01_taxonomia" / "nombres.csv", encoding="utf-8")
     assert nombres.loc[0, "estado"] == "SINONIMO" and nombres.loc[0, "nombre_aceptado"] == "Rhinella marina"
 

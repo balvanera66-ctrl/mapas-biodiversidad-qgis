@@ -75,7 +75,7 @@ def test_comando_qgis_en_bash():
 def test_aprobaciones_de_nombres_y_src():
     skill = SKILL.read_text(encoding="utf-8")
     ap2 = skill.split("## Aprobación 2 — ")[1].split("## Aprobación 3 — ")[0]
-    assert 'registrar(ruta, "nombre: <original> → <aceptado> (GBIF Backbone Taxonomy)", aprobado=True)' in ap2
+    assert 'registrar(ruta, "nombre: <original> → <aceptado> (Catalogue of Life eXtended Release)", aprobado=True)' in ap2
     ap4 = skill.split("## Aprobación 4 — ")[1].split("## Aprobación 5 — ")[0]
     assert "Vuelve a lanzar `capas`" in ap4
     assert "en paralelo" not in skill.replace("(no en paralelo)", "")

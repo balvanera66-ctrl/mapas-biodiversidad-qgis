@@ -162,9 +162,19 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 
 ## Autoridades taxonómicas
 
-### GBIF Backbone Taxonomy
-- URL: https://www.gbif.org/dataset/d7dddbf4-2cf0-4f39-9b2a-bb099caae36c ·
-  API: https://api.gbif.org/v1/species/match
+### Catalogue of Life eXtended Release (la que consulta el plugin)
+- URL: https://www.catalogueoflife.org/ · en GBIF:
+  https://www.gbif.org/dataset/7ddf754f-d193-4cc9-b351-99906754a03b ·
+  API: https://api.gbif.org/v2/species/match con `checklistKey=7ddf754f-d193-4cc9-b351-99906754a03b`
+- Es el catálogo vigente de GBIF desde 2026. Los registros de GBIF también se buscan con él.
+- Licencia: CC BY 4.0 (verificar la licencia vigente en el sitio).
+- Cómo citar: con la cita de la versión consultada que da la ficha en GBIF, p. ej. `Bánki, O.,
+  Roskov, Y., Döring, M., et al. (2026). Catalogue of Life (2026-08-26 XR). Catalogue of Life
+  Foundation, Ámsterdam, Países Bajos. https://doi.org/10.48580/dgyy9`. La versión y el DOI cambian.
+
+### GBIF Backbone Taxonomy (proyectos anteriores)
+- No se actualiza desde 2023. Cítala solo si `nombres.csv` la trae en la columna `fuente`.
+- URL: https://www.gbif.org/dataset/d7dddbf4-2cf0-4f39-9b2a-bb099caae36c
 - Licencia: CC BY 4.0 (verificar la licencia vigente en el sitio).
 - Cómo citar: `GBIF Secretariat (<año>). GBIF Backbone Taxonomy. Checklist dataset
   https://doi.org/10.15468/39omei consultado vía GBIF.org el <fecha>.`
@@ -196,11 +206,6 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - Cómo citar: `WFO (<año>). World Flora Online. http://www.worldfloraonline.org, consultado el
   <fecha>.` · `POWO (<año>). Plants of the World Online. Royal Botanic Gardens, Kew.
   https://powo.science.kew.org/, consultado el <fecha>.`
-
-### Catalogue of Life (otros grupos)
-- URL: https://www.catalogueoflife.org/
-- Licencia: verificar la licencia vigente en el sitio.
-- Cómo citar: con la cita de la versión mensual o anual que indica el sitio.
 
 ## Software
 

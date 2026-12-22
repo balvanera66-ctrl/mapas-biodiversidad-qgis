@@ -8,6 +8,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from mapasbio.taxonomia import COL_XR, nivel
+
 COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institucion", "incertidumbre_m"]
 # Las descargas agregan coord_oculta (bool): True si la fuente publicó coordenadas desplazadas a
 # propósito (iNaturalist obscurecido/privado). No está en COLUMNAS porque el CSV de campo no la trae.
@@ -62,13 +64,16 @@ def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get
         pagina += 1
         limite = min(300, _TOPE_GBIF - offset)
         datos = _pedir(obtener, URL_GBIF, {
-            "scientificName": nombre_aceptado, "hasCoordinate": "true",
+            "scientificName": nombre_aceptado, "checklistKey": COL_XR, "hasCoordinate": "true",
             "occurrenceStatus": "PRESENT",  # sin esto GBIF también devuelve registros de ausencia
             "decimalLongitude": f"{oeste},{este}", "decimalLatitude": f"{sur},{norte}",
             "limit": limite, "offset": offset}, f"GBIF, página {pagina}", dormir)
         for r in datos.get("results", []):
+            # `species` es la del Backbone viejo; la del catálogo vigente viene en classifications
+            taxones = ((r.get("classifications") or {}).get(COL_XR) or {}).get("classification") or []
             filas.append({"id_registro": r.get("gbifID", r.get("key")),
-                          "especie": r.get("species") or r.get("scientificName"),
+                          "especie": nivel(taxones, "SPECIES").get("name") or r.get("species")
+                          or r.get("scientificName"),
                           "lat": r.get("decimalLatitude"), "lon": r.get("decimalLongitude"),
                           "fecha": r.get("eventDate"), "fuente": "GBIF",
                           "institucion": r.get("institutionCode"),

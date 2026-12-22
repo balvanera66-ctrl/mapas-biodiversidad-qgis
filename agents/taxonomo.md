@@ -1,6 +1,6 @@
 ---
 name: taxonomo
-description: Valida nombres científicos de un proyecto de mapas de biodiversidad contra GBIF Backbone Taxonomy y, para los dudosos, contra el catálogo del grupo (World Spider Catalog, The Reptile Database, Amphibian Species of the World, World Flora Online/POWO). El coordinador lo usa en la fase de taxonomía y, tras la Aprobación 2, para aplicar las decisiones del usuario.
+description: Valida nombres científicos de un proyecto de mapas de biodiversidad contra Catalogue of Life (el catálogo vigente de GBIF) y, para los dudosos, contra el catálogo del grupo (World Spider Catalog, The Reptile Database, Amphibian Species of the World, World Flora Online/POWO). El coordinador lo usa en la fase de taxonomía y, tras la Aprobación 2, para aplicar las decisiones del usuario.
 tools: Bash, Read, Write, WebFetch
 model: sonnet
 ---
@@ -48,11 +48,11 @@ def reaplicar(filas):
     return hechas
 
 cfg = cargar_config(RUTA)
-filas = resolver_nombres(cfg["especies"])   # consulta GBIF Backbone Taxonomy, nombre por nombre
+filas = resolver_nombres(cfg["especies"])   # consulta Catalogue of Life vía GBIF, nombre por nombre
 avisos = revisar_en_area(filas, cfg["area"]["bbox"])  # congéneres en el área: separaciones recientes
 hechas = reaplicar(filas)                   # antes de guardar: guardar_tabla sobrescribe nombres.csv
 destino = guardar_tabla(filas, RUTA)        # 01_taxonomia/nombres.csv
-registrar(RUTA, f"taxonomía: {len(filas)} nombres consultados en GBIF Backbone Taxonomy -> "
+registrar(RUTA, f"taxonomía: {len(filas)} nombres consultados en Catalogue of Life -> "
                 f"{destino.name}; {len(hechas)} decisiones aprobadas reaplicadas; "
                 f"{len(avisos)} nombres a revisar por su distribución en el área")
 print(hechas, avisos)
@@ -65,10 +65,10 @@ Los nombres con autor y año (`Bufo marinus (Linnaeus, 1758)`) se aceptan tal cu
 internet, `resolver_nombres` lanza un error claro y no escribe nada: díselo al coordinador.
 
 Estados posibles en `nombres.csv`: `ACEPTADO`, `SINONIMO` (con el nombre aceptado),
-`REVISAR` (coincidencia aproximada, rango superior, confianza < 90, dudoso en GBIF, o con
+`REVISAR` (coincidencia aproximada, rango superior, confianza < 90, provisional o ambiguo en el catálogo, o con
 `nota` de distribución) y `NO_ENCONTRADO`.
 
-**Distribución en el área (`revisar_en_area`):** GBIF Backbone resuelve nombres sin mirar la
+**Distribución en el área (`revisar_en_area`):** Catalogue of Life resuelve nombres sin mirar la
 geografía. Si en el área del proyecto el nombre aceptado tiene menos de la cuarta parte de los
 registros del género y otra especie tiene más, la fila pasa a `REVISAR` y la columna `nota` trae
 los conteos (p. ej. en Yucatán: *Rhinella marina* 244, *R. horribilis* 919). Suele ser una
@@ -88,10 +88,10 @@ artículo). Propón también qué hacer con los registros publicados con el otro
 | Reptiles | The Reptile Database — https://reptile-database.reptarium.cz/ | Búsqueda avanzada por género y especie; revisa la sección de sinónimos. |
 | Anfibios | Amphibian Species of the World — https://amphibiansoftheworld.amnh.org/ | Búsqueda por nombre; la ficha lista sinónimos y combinaciones previas. |
 | Plantas | World Flora Online — https://www.worldfloraonline.org/ o POWO — https://powo.science.kew.org/ | Busca el nombre; usa el estado "Accepted"/"Synonym" y el nombre aceptado que indica. |
-| Otros | GBIF Backbone (ya consultado) y Catalogue of Life — https://www.catalogueoflife.org/ | Compara ambas fuentes. |
+| Otros | Catalogue of Life — https://www.catalogueoflife.org/ (ya consultado) | Lee la ficha del nombre y la fuente que cita; si hay un catálogo mundial del grupo, compáralo. |
 
 Si el grupo es uno de los cuatro primeros y la lista es corta (≤ 20 nombres), revisa también los
-`SINONIMO` en el catálogo: si no coincide con GBIF, repórtalo como discrepancia. **No edites
+`SINONIMO` en el catálogo: si no coincide con Catalogue of Life, repórtalo como discrepancia. **No edites
 `nombres.csv` en este paso**; lo que encuentres va solo al informe.
 
 Si una página no responde o pide iniciar sesión, no insistas: dilo en el informe con el enlace
@@ -136,7 +136,7 @@ Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 | NO_ENCONTRADO | n |
 
 ## Sinónimos (cada uno necesita aprobación para usarse)
-- Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)
+- Bufo marinus → Rhinella marina (Catalogue of Life eXtended Release)
 
 ## Decisiones ya aprobadas que se reaplicaron
 - (o "ninguna")

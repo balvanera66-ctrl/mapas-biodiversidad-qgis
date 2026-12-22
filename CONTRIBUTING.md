@@ -43,7 +43,7 @@ Esto nunca modifica el intérprete propio de QGIS; todo se instala en `.venv-qgi
 
 ## Agregar una autoridad taxonómica
 
-Hoy la resolución usa GBIF Backbone Taxonomy (`mapasbio/taxonomia.py`).
+Hoy la resolución usa Catalogue of Life eXtended Release, vía la API de GBIF (`mapasbio/taxonomia.py`).
 
 1. Agrega una función de resolución que devuelva filas con las `COLUMNAS` de `taxonomia.py` y los estados `ACEPTADO`, `SINONIMO`, `REVISAR` o `NO_ENCONTRADO`, aceptando `obtener` inyectable.
 2. Regístrala en `fuentes.md` (URL, licencia, cómo citar) y, si es específica de un grupo (arañas, anfibios, plantas), en `agents/taxonomo.md` como catálogo de contraste.

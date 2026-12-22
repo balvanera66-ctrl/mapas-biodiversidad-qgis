@@ -9,7 +9,7 @@ Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, dep
 | Fase | Qué pasa |
 |---|---|
 | 0. Entrevista | Especies, área, tipo de mapa, destino, SRC, fuentes. Crea la carpeta del proyecto. |
-| 1. Taxonomía | Valida los nombres contra GBIF Backbone Taxonomy y detecta sinónimos. |
+| 1. Taxonomía | Valida los nombres contra Catalogue of Life (el catálogo vigente de GBIF) y detecta sinónimos. |
 | 2. Descarga y depuración | Descarga GBIF e iNaturalist/NaturaLista; marca registros dudosos (duplicados, coordenadas vacías o en 0,0, atípicos, en el mar, etc.). |
 | 3. Capas y SRC | Elige el sistema de referencia, reproyecta y recorta capas. |
 | 4. Satélite (opcional) | Escenas Landsat/Sentinel con poca nubosidad. |

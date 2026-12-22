@@ -3,17 +3,29 @@ import pytest
 
 from mapasbio.taxonomia import guardar_tabla, resolver_nombres, revisar_en_area
 
-BUFO = {"scientificName": "Bufo marinus (Linnaeus, 1758)", "canonicalName": "Bufo marinus",
-        "rank": "SPECIES", "status": "SYNONYM", "confidence": 98, "matchType": "EXACT",
-        "species": "Rhinella marina"}
-FUZZY = {"scientificName": "Bufo marinis", "canonicalName": "Bufo marinis", "rank": "SPECIES",
-         "status": "SYNONYM", "confidence": 94, "matchType": "FUZZY", "species": "Rhinella marina"}
-NADA = {"confidence": 100, "matchType": "NONE"}
-ACEPTADO = {"scientificName": "Rhinella marina (Linnaeus, 1758)", "canonicalName": "Rhinella marina",
-            "rank": "SPECIES", "status": "ACCEPTED", "confidence": 99, "matchType": "EXACT",
-            "species": "Rhinella marina"}
-GENERO = {"scientificName": "Bufo", "canonicalName": "Bufo", "rank": "GENUS", "status": "ACCEPTED",
-          "confidence": 95, "matchType": "HIGHERRANK"}
+COL_XR = "7ddf754f-d193-4cc9-b351-99906754a03b"
+
+
+def match(usado, tipo="EXACT", confianza=98, aceptado=None, clasificacion=()):
+    """Respuesta de /v2/species/match: `usado` y `aceptado` = (clave, nombre, autoría, rango, estado)."""
+    def uso(u):
+        clave, nombre, autoria, rango, estado = u
+        return {"key": clave, "name": f"{nombre} {autoria}".strip(), "canonicalName": nombre,
+                "authorship": autoria, "rank": rango, "status": estado}
+    r = {"usage": uso(usado), "diagnostics": {"matchType": tipo, "confidence": confianza},
+         "classification": [{"key": k, "name": n, "rank": g} for k, n, g in clasificacion]}
+    if aceptado:
+        r["acceptedUsage"] = uso(aceptado)
+    return r
+
+
+CLASIF = [("78MK", "Rhinella", "GENUS"), ("4S7NY", "Rhinella marina", "SPECIES")]
+MARINA = ("4S7NY", "Rhinella marina", "(Linnaeus, 1758)", "SPECIES", "ACCEPTED")
+BUFO = match(("NP9Y", "Bufo marinus", "(Linnaeus, 1758)", "SPECIES", "SYNONYM"), aceptado=MARINA, clasificacion=CLASIF)
+FUZZY = match(("NP9X", "Bufo marinis", "", "SPECIES", "SYNONYM"), "FUZZY", 94, MARINA, CLASIF)
+NADA = {"diagnostics": {"matchType": "NONE"}, "synonym": False, "classification": []}  # sin confidence ni usage
+ACEPTADO = match(MARINA, confianza=99, clasificacion=CLASIF)
+GENERO = match(("78MK", "Rhinella", "Fitzinger, 1826", "GENUS", "ACCEPTED"), "HIGHERRANK", 95, clasificacion=CLASIF[:1])
 
 
 class Resp:
@@ -30,7 +42,7 @@ class Resp:
 def falso(datos, consultas=None):
     def obtener(url, params=None, timeout=None):
         if consultas is not None:
-            consultas.append(params["name"])
+            consultas.append(params["scientificName"])
         return Resp(datos)
     return obtener
 
@@ -38,7 +50,8 @@ def falso(datos, consultas=None):
 def test_sinonimo():
     f = resolver_nombres(["Bufo marinus"], falso(BUFO))[0]
     assert f["estado"] == "SINONIMO" and f["nombre_aceptado"] == "Rhinella marina"
-    assert f["nombre_original"] == "Bufo marinus" and f["fuente"] == "GBIF Backbone Taxonomy"
+    assert f["nombre_original"] == "Bufo marinus" and f["fuente"] == "Catalogue of Life eXtended Release"
+    assert f["autoridad"] == "(Linnaeus, 1758)"  # la del aceptado: la columna quedaba vacía en la primera corrida
 
 
 def test_aceptado_con_autoridad():
@@ -81,14 +94,39 @@ def test_error_de_red_no_escribe(tmp_path):
     assert not (tmp_path / "01_taxonomia" / "nombres.csv").exists()
 
 
+def test_consulta_el_catalogo_vigente():
+    # GBIF Backbone no se actualiza desde 2023: "Astur cooperii" daba una planta (Ericameria cooperi)
+    vistas = []
+
+    def obtener(url, params=None, timeout=None):
+        vistas.append((url, params))
+        return Resp(ACEPTADO)
+    resolver_nombres(["Rhinella marina"], obtener)
+    assert vistas == [("https://api.gbif.org/v2/species/match",
+                       {"scientificName": "Rhinella marina", "checklistKey": COL_XR})]
+
+
 def test_subespecie_aceptada_conserva_trinomio():
-    r = {"scientificName": "Canis lupus baileyi Nelson & Goldman, 1929", "canonicalName": "Canis lupus baileyi",
-         "rank": "SUBSPECIES", "status": "ACCEPTED", "confidence": 97, "matchType": "EXACT",
-         "species": "Canis lupus"}
+    r = match(("S", "Canis lupus baileyi", "Nelson & Goldman, 1929", "SUBSPECIES", "ACCEPTED"), confianza=97,
+              clasificacion=[("G", "Canis", "GENUS"), ("E", "Canis lupus", "SPECIES")])
     f = resolver_nombres(["Canis lupus baileyi"], falso(r))[0]
     assert f["estado"] == "ACEPTADO"
     assert f["nombre_aceptado"] == "Canis lupus baileyi"
     assert f["autoridad"] == "Nelson & Goldman, 1929"
+
+
+def test_sinonimo_de_subespecie_sube_a_especie_sin_autoridad_ajena():
+    r = match(("X", "Lupus baileyi", "", "SPECIES", "SYNONYM"),
+              aceptado=("S", "Canis lupus baileyi", "Nelson & Goldman, 1929", "SUBSPECIES", "ACCEPTED"),
+              clasificacion=[("G", "Canis", "GENUS"), ("E", "Canis lupus", "SPECIES")])
+    f = resolver_nombres(["Lupus baileyi"], falso(r))[0]
+    assert f["nombre_aceptado"] == "Canis lupus" and f["autoridad"] == ""
+
+
+@pytest.mark.parametrize("estado", ["PROVISIONALLY_ACCEPTED", "AMBIGUOUS_SYNONYM", "MISAPPLIED"])
+def test_estados_dudosos_de_col_a_revisar(estado):
+    r = match(("X", "Bufo marinus", "", "SPECIES", estado), aceptado=MARINA, clasificacion=CLASIF)
+    assert resolver_nombres(["Bufo marinus"], falso(r))[0]["estado"] == "REVISAR"
 
 
 def por_url(respuestas):
@@ -101,20 +139,15 @@ def por_url(respuestas):
     return obtener
 
 
-def test_sinonimo_trae_autoridad_del_aceptado():
-    # primera corrida real: la columna autoridad quedaba vacía para los sinónimos
-    obtener = por_url({"/match": {**BUFO, "acceptedUsageKey": 5216933},
-                       "/species/5216933": {"canonicalName": "Rhinella marina", "authorship": "(Linnaeus, 1758)"}})
-    f = resolver_nombres(["Bufo marinus"], obtener)[0]
-    assert f["estado"] == "SINONIMO" and f["autoridad"] == "(Linnaeus, 1758)"
-
-
 def _gbif_area(conteos):
-    return por_url({
-        "/match": {"usageKey": 1, "speciesKey": 1, "genusKey": 10, "canonicalName": "Rhinella marina"},
-        "/occurrence/search": {"count": sum(conteos.values()), "facets": [
-            {"field": "SPECIES_KEY", "counts": [{"name": k, "count": n} for k, n in conteos.items()]}]},
-        "/species/2": {"canonicalName": "Rhinella horribilis"}})
+    otra = match(("4S7NB", "Rhinella horribilis", "(Wiegmann, 1833)", "SPECIES", "ACCEPTED"))
+
+    def ocurrencias(params):
+        assert params["checklistKey"] == COL_XR and params["genusKey"] == "78MK"  # claves de COL, no números
+        return {"count": sum(conteos.values()), "facets": [
+            {"field": "SPECIES_KEY", "counts": [{"name": k, "count": n} for k, n in conteos.items()]}]}
+    return por_url({"/v2/species/match": lambda p: otra if p.get("usageKey") == "4S7NB" else ACEPTADO,
+                    "/occurrence/search": ocurrencias})
 
 
 def _fila_sinonimo():
@@ -125,14 +158,14 @@ def _fila_sinonimo():
 def test_revisar_en_area_detecta_separacion():
     # primera corrida real: en Yucatán GBIF tenía 244 registros de R. marina y 919 de R. horribilis
     filas = [_fila_sinonimo()]
-    avisos = revisar_en_area(filas, [-92.5, 17.8, -86.7, 21.7], _gbif_area({"2": 919, "1": 244}))
+    avisos = revisar_en_area(filas, [-92.5, 17.8, -86.7, 21.7], _gbif_area({"4S7NB": 919, "4S7NY": 244}))
     assert filas[0]["estado"] == "REVISAR" and len(avisos) == 1
     assert "Rhinella horribilis: 919" in filas[0]["nota"] and "Rhinella marina: 244" in filas[0]["nota"]
 
 
 def test_revisar_en_area_sin_problema():
     filas = [_fila_sinonimo()]
-    assert revisar_en_area(filas, [-92.5, 17.8, -86.7, 21.7], _gbif_area({"1": 900, "2": 30})) == []
+    assert revisar_en_area(filas, [-92.5, 17.8, -86.7, 21.7], _gbif_area({"4S7NY": 900, "4S7NB": 30})) == []
     assert filas[0]["estado"] == "SINONIMO"
 
 

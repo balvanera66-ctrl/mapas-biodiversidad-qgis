@@ -210,7 +210,7 @@ enlace). Muestra también, aparte, cada `SINONIMO` (original → aceptado): **ca
 su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen en un conteo.
 
 - Por cada `SINONIMO` que el usuario acepte:
-  `registrar(ruta, "nombre: <original> → <aceptado> (GBIF Backbone Taxonomy)", aprobado=True)`.
+  `registrar(ruta, "nombre: <original> → <aceptado> (Catalogue of Life eXtended Release)", aprobado=True)`.
 - Por cada decisión sobre un `REVISAR` o `NO_ENCONTRADO`:
   `registrar(ruta, "nombre: <original> → <aceptado> (<fuente>)", aprobado=True)`.
 
