@@ -25,6 +25,10 @@ el conector QGIS MCP 0.16.2, en Windows 11.
 5. Sin ventana, GDAL imprime `ERROR 6: The PNG driver does not support update access to existing
    datasets.` al exportar. El PNG sale bien; es ruido.
 
+Dos detalles menores **corregidos** después: una expresión de coordenadas editada a mano que se
+reescribe deja su línea `(MANUAL) revisar a mano`, y un elemento manual sin nombre que se mueve o
+cambia de texto se nombra por su tipo, no por su uuid.
+
 ## Lo que salió bien
 
 - Fases a la vista en QGIS: "02 Depuración" (2367 registros marcados, color por motivo),

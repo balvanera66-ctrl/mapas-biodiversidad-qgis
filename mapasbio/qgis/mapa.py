@@ -158,19 +158,23 @@ def _flecha_norte() -> str | None:
     return None
 
 
-def _anotaciones(grid: QgsLayoutItemMapGrid, paso: float, hemisferios: str) -> None:
+def _expresion(paso: float, hemisferios: str) -> str:
     """Grados (enteros, o grados y minutos si el intervalo es menor que 1°) con sufijo de hemisferio. Los
     formatos de QGIS traducen el sufijo según su idioma ("O" en español, "W" sin ventana): por eso expresión."""
     oeste = "O" if hemisferios == "es" else "W"
     valor = ("to_string(round(abs(@grid_number))) || '°'" if paso >= 1
              else "to_dm(abs(@grid_number), @grid_axis, 0)")
-    grid.setAnnotationFormat(QgsLayoutItemMapGrid.CustomFormat)
     # sin sufijo en 0° ni en el meridiano 180 (ambiguos), como QGIS
-    grid.setAnnotationExpression(
+    return (
         f"with_variable('g', {valor}, @g || CASE "
         "WHEN regexp_match(@g, '^0°(0+′)?$') OR (@grid_axis = 'x' AND regexp_match(@g, '^180°(0+′)?$')) THEN '' "
         f"WHEN @grid_axis = 'x' THEN if(@grid_number < 0, '{oeste}', 'E') "
         "ELSE if(@grid_number < 0, 'S', 'N') END)")
+
+
+def _anotaciones(grid: QgsLayoutItemMapGrid, paso: float, hemisferios: str) -> None:
+    grid.setAnnotationFormat(QgsLayoutItemMapGrid.CustomFormat)
+    grid.setAnnotationExpression(_expresion(paso, hemisferios))
 
 
 def _cuadricula(mapa: QgsLayoutItemMap, extension_grados: QgsRectangle, hemisferios: str = "en") -> None:
@@ -487,6 +491,16 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     actual = foto(qp, proyecto)
     hechas_a_mano = {k for k in escrito if k in HUELLAS and not iguales(actual.get(k), escrito[k])}
     reescritos = set()
+
+    def anotar(grid, paso: float) -> None:
+        """Reescribe las coordenadas; si la expresión no es una de las que escribe el código, avisa."""
+        antes = aplicado["opciones"].get("hemisferios", "en")
+        nuestras = {_expresion(p, h) for p in (grid.intervalX(), escrito.get("cuadricula"))
+                    if p is not None for h in (antes, hemisferios)}
+        avisar(grid.annotationFormat() != QgsLayoutItemMapGrid.CustomFormat
+               or grid.annotationExpression() not in nuestras, "expresión de coordenadas de la cuadrícula")
+        _anotaciones(grid, paso, hemisferios)
+
     def_capas = json.loads(json.dumps([pedidas, opciones.get("contexto")], default=str))
     previas = {k: [qp.mapLayer(i) for i in v] for k, v in aplicado["ids"].items()} if aplicado else {}
     capas_cambian = (aplicado is None or aplicado["capas"] != def_capas
@@ -628,16 +642,16 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                 for grid in mapa.grids().asList():
                     if grid.name() == "cuadricula" and grid.intervalX() != paso:
                         avisar("cuadricula" in hechas_a_mano, "intervalo de la cuadrícula recalculado por cambio de extensión")
+                        if grid.annotationFormat() == QgsLayoutItemMapGrid.CustomFormat:
+                            anotar(grid, paso)  # el paso puede cruzar 1°; antes de cambiar el intervalo
                         grid.setIntervalX(paso)
                         grid.setIntervalY(paso)
-                        if grid.annotationFormat() == QgsLayoutItemMapGrid.CustomFormat:
-                            _anotaciones(grid, paso, hemisferios)  # el paso puede cruzar 1°
                         reescritos.add("cuadricula")
                 mapa.updateBoundingRect()
             if cambio("hemisferios") and isinstance(mapa, QgsLayoutItemMap):
                 for grid in mapa.grids().asList():
                     if grid.name() == "cuadricula":
-                        _anotaciones(grid, grid.intervalX(), hemisferios)
+                        anotar(grid, grid.intervalX())
                 mapa.updateBoundingRect()
             if (ext_cambia or capas_cambian) and layout.itemById("mapa_ubicacion") is not None:
                 avisar("ubicacion" in hechas_a_mano, "mapa de ubicación rehecho por cambio de extensión o de capas")

@@ -58,9 +58,9 @@ def diferencias(antes: dict, ahora: dict) -> list[dict]:
     for uid in ea.keys() & eb.keys():
         a, b = ea[uid], eb[uid]
         if not _igual_pos(a["pos"], b["pos"]):
-            out.append(_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")))
+            out.append({**_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")), "elemento": b})
         if a.get("texto") != b.get("texto"):
-            out.append(_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")))
+            out.append({**_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")), "elemento": b})
     for clave in ("extension",) + HUELLAS:
         if clave != "extension" and clave not in antes:
             continue  # foto vieja sin esta huella
@@ -120,18 +120,23 @@ def aplicar_diferencias(opciones: dict, difs: list[dict]) -> tuple[dict, list[di
 
 _TIPOS = {"Shape": "forma", "Label": "etiqueta", "Picture": "imagen", "Polyline": "flecha", "Polygon": "polígono",
           "Map": "mapa", "Legend": "leyenda", "ScaleBar": "escala", "Group": "grupo"}
+_FEMENINOS = {"forma", "etiqueta", "imagen", "flecha", "leyenda", "escala", "tabla", "elipse"}
+
+
+def _tipo_de(e: dict) -> str:
+    clase = e.get("tipo", "")
+    # las tablas quedan en la composición como marcos (QgsLayoutFrame)
+    return e.get("forma") or ("tabla" if clase == "QgsLayoutFrame"
+                              else _TIPOS.get(clase.removeprefix("QgsLayoutItem"), "elemento"))
+
+
+def _en(e: dict) -> str:
+    return f"{_tipo_de(e)} en x={e['pos'][0]:.1f}, y={e['pos'][1]:.1f}"
 
 
 def _elemento(dif: dict) -> str:
     """El id del elemento o, si no tiene, su tipo y posición."""
-    if dif["id"]:
-        return dif["id"]
-    e = dif["ahora"] or dif["antes"]
-    clase = e.get("tipo", "")
-    # las tablas quedan en la composición como marcos (QgsLayoutFrame)
-    nombre = e.get("forma") or ("tabla" if clase == "QgsLayoutFrame"
-                                else _TIPOS.get(clase.removeprefix("QgsLayoutItem"), "elemento"))
-    return f"{nombre} en x={e['pos'][0]:.1f}, y={e['pos'][1]:.1f}"
+    return dif["id"] or _en(dif["ahora"] or dif["antes"])
 
 
 def linea_bitacora(dif: dict) -> str:
@@ -139,9 +144,13 @@ def linea_bitacora(dif: dict) -> str:
     nombre = dif.get("id") or dif["clave"]
     tipo, ahora = dif["tipo"], dif["ahora"]
     if tipo == "posicion":
-        texto = f"{nombre} movida a x={ahora[0]:.1f}, y={ahora[1]:.1f}"
+        quien, movido = dif.get("id"), "movida"
+        if not quien:
+            quien = _tipo_de(dif["elemento"])
+            movido = "movida" if quien in _FEMENINOS else "movido"
+        texto = f"{quien} {movido} a x={ahora[0]:.1f}, y={ahora[1]:.1f}"
     elif tipo == "texto":
-        texto = f"texto de {nombre} cambiado a «{ahora}»"
+        texto = f"texto de {_elemento({**dif, 'ahora': dif.get('elemento')})} cambiado a «{ahora}»"
     elif tipo == "elemento_nuevo":
         texto = f"elemento nuevo: {_elemento(dif)}"
     elif tipo == "elemento_quitado":

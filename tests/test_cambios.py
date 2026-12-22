@@ -187,6 +187,17 @@ def test_linea_bitacora_de_elemento_sin_nombre_dice_tipo_y_posicion():
             f"(MANUAL) elemento quitado: {nombre} en x=12.0, y=140.0"
 
 
+def test_linea_bitacora_de_elemento_sin_nombre_movido_o_editado_dice_el_tipo():
+    for extra, movido in (({"tipo": "QgsLayoutItemShape", "forma": "rectángulo"}, "rectángulo movido"),
+                          ({"tipo": "QgsLayoutItemLabel"}, "etiqueta movida")):
+        a, b = _foto(), _foto()
+        a["elementos"]["{2c09}"] = {"id": "", "pos": [1.0, 2.0, 3.0, 4.0], "texto": "x", **extra}
+        b["elementos"]["{2c09}"] = {"id": "", "pos": [12.0, 140.0, 3.0, 4.0], "texto": "y", **extra}
+        assert [cambios.linea_bitacora(d) for d in cambios.diferencias(a, b)] == [
+            f"(MANUAL) {movido} a x=12.0, y=140.0",
+            f"(MANUAL) texto de {movido.split()[0]} en x=12.0, y=140.0 cambiado a «y»"]
+
+
 def test_linea_bitacora_de_elemento_con_nombre():
     a, b = _foto(), _foto()
     del b["elementos"]["u3"]

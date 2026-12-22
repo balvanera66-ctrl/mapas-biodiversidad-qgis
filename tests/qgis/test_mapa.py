@@ -696,8 +696,13 @@ def test_cambiar_hemisferios_se_aplica_y_sin_cambio_no_se_toca(tmp_path):
     p, layout = _layout(mapa.componer_mapa(raiz, exportar=False)["qgz"])
     assert _rejilla(layout).annotationExpression() == "'a mano'"
     _editar_opciones(raiz, hemisferios="es")
-    p, layout = _layout(mapa.componer_mapa(raiz, exportar=False)["qgz"])
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert "(MANUAL) revisar a mano: expresión de coordenadas de la cuadrícula" in res["manuales"]
+    p, layout = _layout(res["qgz"])
     assert _anotacion(_rejilla(layout), -92, "x") == "92°O"
+    _editar_opciones(raiz, hemisferios="en", extension=[-92.6, 17.4, -92.4, 17.6])  # ambos a la vez, sin mano
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert not any("expresión de coordenadas" in m for m in res["manuales"])
 
 
 def test_hemisferios_no_valido_rechaza(tmp_path):
