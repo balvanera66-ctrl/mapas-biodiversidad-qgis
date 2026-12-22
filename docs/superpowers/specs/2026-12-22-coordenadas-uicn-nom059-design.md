@@ -80,7 +80,10 @@ que tendrá con la nueva.
 | Lista | Fuente | Estado |
 |---|---|---|
 | 2026 | [DOF, 21/12/2026](https://dof.gob.mx/nota_detalle.php?codigo=5808289&fecha=21/12/2026) | leída; se convierte a CSV |
-| 2010, modificada en 2019 | [dataMares, UC San Diego](https://doi.org/10.6075/J0CN72FQ), XLSX, CC BY 4.0 | sin abrir; se coteja con el DOF y se aplica la fe de erratas (tres especies) |
+| 2010, modificada en 2019 | [DOF, 14/11/2019](https://dof.gob.mx/nota_detalle_popup.php?codigo=5578808) (lista completa) y [fe de erratas, 04/03/2020](https://sidof.segob.gob.mx/notas/getDoc/5588344) | leída; 2,678 filas (1,183 Pr, 912 A, 535 P, 48 E) |
+
+El diseño aprobado proponía la copia de dataMares (UC San Diego) cotejada con el DOF. Su página bloquea programas
+automáticos, así que se usó directamente el DOF, que era la fuente que mandaba.
 
 EncicloVida queda descartada: respondió "en mantenimiento" al consultarla.
 

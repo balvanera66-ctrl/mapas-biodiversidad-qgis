@@ -108,7 +108,7 @@ def test_repetir_no_duplica_y_sin_coordenada_no_falla():
   ejemplos. `fuentes.md` agrega GRSciColl ("verificar la licencia vigente en el sitio").
 - [ ] **Step 6: Correr todo.** `python -m pytest -q` → sin fallas.
 - [ ] **Step 7: Medir en los dos mapas, solo lectura.** Aplicar la función a los `limpio.csv` en memoria y
-  comparar con el diseño: *Paraphidippus* baja de 16 y 33 a 0 en capital y centroide.
+  comparar con el diseño: *Paraphidippus* baja de 23 y 29 a 0 en capital y centroide.
 - [ ] **Step 8: Commit.** `feat(depuracion): marcas de capital, centroide e institución`
 
 ### Task 2: Áreas UICN
@@ -124,7 +124,7 @@ def test_repetir_no_duplica_y_sin_coordenada_no_falla():
 - Produces:
   - `aoo_km2(x: np.ndarray, y: np.ndarray) -> int` (metros; celda de 2000 m; mínimo de 10 × 10 orígenes cada 200 m)
   - `eoo_km2(x: np.ndarray, y: np.ndarray) -> float` (polígono convexo; 0 con menos de tres puntos o alineados)
-  - `calcular_areas(df: pd.DataFrame) -> pd.DataFrame`, columnas `especie, registros, localidades, ocultos,
+  - `calcular_areas(df: pd.DataFrame) -> pd.DataFrame`, columnas `especie, registros, coordenadas_distintas, ocultos,
     aoo_km2, eoo_km2, eoo_igualada`
   - `guardar_areas(ruta: Path) -> Path` → `informes/areas_uicn.csv`
 
@@ -193,6 +193,9 @@ def test_todos_ocultos_deja_aoo_vacia():
 
 - [ ] **Step 1: Generar `nom059_2026.csv`** desde la tabla del DOF (código 5808289). Comprobar 2,759 filas:
   1,170 Pr, 943 A, 599 P, 47 E.
+> Cambio al ejecutar: dataMares bloquea programas automáticos; la lista de 2010 salió del DOF
+> (código 5578808) con su fe de erratas (código 5588344).
+
 - [ ] **Step 2: Generar `nom059_2010.csv`** desde el XLSX de dataMares (169 KB, CC BY 4.0,
   https://doi.org/10.6075/J0CN72FQ), aplicar la fe de erratas del 2020-03-04 y cotejar nombres y categorías con la
   modificación del DOF del 2019-11-14. Donde difieran manda el DOF. **Si no se puede cotejar, parar y decírselo
