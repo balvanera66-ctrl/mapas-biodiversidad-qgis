@@ -155,3 +155,14 @@ def test_lo_hallado_directo_en_las_dos_listas_no_cambia():
 def test_no_hallada_se_dice_de_los_nombres_buscados():
     assert "con los nombres buscados" in consultar(["Rhinella marina"])["detalle"]
     assert "2010: no está en la lista con los nombres buscados" in consultar(["Phylloporus guzmanii"])["detalle"]
+
+
+@pytest.mark.parametrize("n, lista, cat", [
+    ("Ariocarpus fissuratus", "2026", "P"),  # A. bravoanus (P), además de A. kotschoubeyanus (Pr)
+    ("Peromyscus gambelii", "2010", "E"),  # P. maniculatus cineritius (E), además de las subespecies A
+    ("Tillandsia malzinei", "2010", "A"),  # hallada solo por una variedad de Vriesea malzinei
+])
+def test_por_alias_cuentan_todos_los_resultados_y_quedan_por_confirmar(n, lista, cat):
+    r = consultar([n], date(2026, 12, 22))
+    assert (r[f"categoria_{lista}"], r[f"coincidencia_{lista}"]) == (cat, "sinónimo por confirmar")
+    assert r["coincidencia"] in ("sinónimo por confirmar", "solo subespecie")  # la otra lista manda si es más débil

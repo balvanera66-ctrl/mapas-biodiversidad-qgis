@@ -120,15 +120,16 @@ def _mejores(hallado: list) -> tuple[int, list]:
 def _por_la_otra_lista(halla: list, cual: str, otra: str) -> list:
     """Busca en `cual` con el nombre y los sinónimos de las filas halladas en `otra`. Un solo salto.
 
-    Siempre es "sinónimo por confirmar", nunca "nombre": la especie pudo haberse separado.
+    Cuentan todos los resultados, no solo el mejor: el nivel de uno no dice nada de los demás. La certeza es
+    siempre "sinónimo por confirmar" (la especie pudo haberse separado).
     """
-    salida = {}  # filas halladas -> primer alias que las halló, para no repetirlas en `detalle`
+    salida = {}  # filas y categorías halladas -> primer alias que las halló, para no repetirlas en `detalle`
     for alias in dict.fromkeys(a for h in halla for n in h[3] for a in [n, *_sinonimos_de(otra)[n]]):
         nivel, textos, categorias, nombres = _buscar(alias, cual)
         # una subespecie solo vale si es esa: que la lista tenga otra subespecie no dice nada de este alias
         if nivel >= 2 or (nivel == 1 and not _partes(alias)[1]):
-            salida.setdefault(tuple(nombres), (nivel, [f"por «{alias}», de la lista de {otra}: {', '.join(textos)}"],
-                                               categorias, nombres))
+            salida.setdefault((*nombres, *categorias), (
+                nivel, [f"por «{alias}», de la lista de {otra}: {', '.join(textos)}"], categorias, nombres))
     return list(salida.values())
 
 
@@ -146,8 +147,8 @@ def consultar(nombres: list[str], hoy: date | None = None) -> dict:
     for cual, otra in zip(LISTAS, LISTAS[::-1]):
         nivel, halla = directo[cual]
         if not nivel and directo[otra][0]:  # parte de lo directo, así que no se encadena
-            nivel, halla = _mejores(_por_la_otra_lista(directo[otra][1], cual, otra))
-            nivel = min(nivel, _NIVELES.index("sinónimo por confirmar"))
+            halla = _por_la_otra_lista(directo[otra][1], cual, otra)
+            nivel = _NIVELES.index("sinónimo por confirmar") if halla else 0
         salida[f"categoria_{cual}"] = mayor_riesgo(c for h in halla for c in h[2])
         salida[f"coincidencia_{cual}"] = _NIVELES[nivel]
         que = ", ".join(dict.fromkeys(t for h in halla for t in h[1]))

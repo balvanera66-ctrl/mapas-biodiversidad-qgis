@@ -292,12 +292,13 @@ métodos. Pregunta **cuáles se corrigen**. Por cada problema "NOM-059", pregunt
 especie se publican tal como están (el aviso no mueve ni oculta puntos) y, solo con el sí, registra la línea
 exacta que da el problema:
 `registrar(ruta, "localidades: <especie> se publican (NOM-059: <categoría>)", aprobado=True)`.
-Si la respuesta es no, **no registres esa línea**. Dile que `05_mapas/mapa.png`, `mapa.pdf`, `mapa.qgz`, la capa
-"Registros" (`05_mapas/registros.gpkg`) y los CSV del proyecto contienen las localidades y no deben compartirse
-así. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
+Si la respuesta es no, **no registres esa línea**. Dile que toda la carpeta del proyecto contiene localidades y
+no debe compartirse así; lo más fácil de compartir por error es `05_mapas/mapa.png`, `mapa.pdf`, `mapa.qgz`, la
+capa "Registros" (`05_mapas/registros.gpkg`), los CSV, `informes/` y `bitacora.md`. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
 "Registros" y aprueba esos borrados con `mapasbio.correcciones.aprobar` (ver «Modo en vivo»); después vuelve a
-componer el mapa y corre `guardar_areas`. Eso la saca del mapa, la capa y las áreas, pero `00_originales/`,
-`02_depuracion/` y `05_mapas/estado/` conservan sus localidades. Publicar las localidades con menos precisión
+componer el mapa y corre `guardar_areas`. Eso la saca del mapa, la capa y las áreas, no del resto de la
+carpeta. Si es la única especie del mapa no se puede quitar (`componer_mapa` lanza "No hay puntos que mapear" y
+los mapas ya exportados quedan como estaban): la opción es no compartir el mapa. Publicar las localidades con menos precisión
 todavía no está disponible. El aviso seguirá en la revisión.
 
 Con las respuestas, registra la decisión:
