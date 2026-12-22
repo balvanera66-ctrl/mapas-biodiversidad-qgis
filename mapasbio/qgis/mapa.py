@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -232,6 +233,19 @@ def _validar_estilo(opciones: dict, proyecto: Path) -> None:
     for clave in ("texto_registros", "autor_extra"):
         if opciones.get(clave) is not None and not isinstance(opciones[clave], str):
             mal(clave, "texto")
+    pos = opciones.get("posiciones")
+    if pos is not None and not isinstance(pos, dict):
+        mal("posiciones", "objeto {id: [x, y, ancho, alto]} en mm")
+    for ident, v in (pos or {}).items():
+        # x, y pueden ser negativos (un elemento movido a mano más allá del borde de la hoja)
+        if not (isinstance(v, (list, tuple)) and len(v) == 4 and num(v[0], -math.inf) and num(v[1], -math.inf)
+                and ((v[2] is None and v[3] is None) or (num(v[2]) and num(v[3])))):
+            raise ValueError(f"Opción 'posiciones' no válida en '{ident}': {v!r} ([x, y, ancho, alto] en mm; "
+                             "ancho y alto, números ≥ 0 o los dos null para conservar el tamaño).")
+    ext = opciones.get("extension")
+    if ext and not (isinstance(ext, (list, tuple)) and len(ext) == 4 and all(num(x, -math.inf) for x in ext)
+                    and ext[0] < ext[2] and ext[1] < ext[3]):
+        mal("extension", "[xmin, ymin, xmax, ymax] en el SRC del mapa, con xmin < xmax y ymin < ymax")
     for c in opciones.get("capas") or []:
         o = c.get("opacidad") if isinstance(c, dict) else None
         if o is not None and not (num(o) and 0 <= o <= 1):
@@ -492,13 +506,22 @@ def _recargar(capa: QgsVectorLayer) -> None:
     capa.updateExtents()
 
 
+def _sin_cambios_sin_guardar(qp: QgsProject, que: str) -> None:
+    """En vivo, con cambios sin guardar: un error a medias releería mapa.qgz y la sincronización ya habría
+    fotografiado lo no guardado (lo perdido saldría luego como un cambio "(MANUAL)" que deshace la edición)."""
+    if en_vivo() and qp.isDirty():
+        raise ValueError(f"El proyecto abierto en QGIS tiene cambios sin guardar: guárdalo (save_project) antes de "
+                         f"{que}.")
+
+
 def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
     """Rehace la capa "Registros" (registros.gpkg) sin rehacer el mapa: lo rechazado vuelve a como estaba.
 
     Antes guarda como pendiente cualquier otro cambio en la capa (también sin sincronizar o sin guardar),
     y la capa queda con los puntos, las correcciones aprobadas y las pendientes. La foto queda con los
-    puntos nuevos."""
+    puntos nuevos. En vivo, el proyecto abierto debe estar guardado."""
     proyecto = Path(proyecto)
+    _sin_cambios_sin_guardar(qp, "rehacer la capa Registros")
     opciones = leer_opciones(proyecto)
     capas, puntos = qp.mapLayersByName("Registros"), opciones.get("puntos")
     if not capas or not puntos:
@@ -519,7 +542,8 @@ def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
 def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: bool = True) -> dict:
     """Arma o actualiza la composición "Mapa" de 05_mapas/mapa.qgz y exporta mapa.{png,pdf} y mapa.json.
 
-    En vivo trabaja sobre el proyecto abierto en QGIS (debe ser mapa.qgz); sin ventana, sobre mapa.qgz.
+    En vivo trabaja sobre el proyecto abierto en QGIS (debe ser mapa.qgz y estar guardado); sin ventana,
+    sobre mapa.qgz. Antes de reescribir mapa.qgz deja una copia en 05_mapas/estado/mapa_anterior.qgz.
     Si mapa.qgz existe, primero copia lo hecho a mano (sincronizar_cambios). Si la composición ya
     existe, la actualiza sin tocar los elementos que agregó el usuario; si no, la arma y pone los
     elementos manuales guardados. Las opciones viven en 05_mapas/opciones_mapa.json: con None se leen
@@ -538,6 +562,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                          f"{ARCHIVO_OPCIONES} o con elementos puestos a mano en QGIS antes de volver a correrlo.")
     habia_qgz = qgz.exists()
     qp = proyecto_destino(qgz)
+    if habia_qgz:  # sin mapa.qgz no hay a qué volver si falla: nada se pierde
+        _sin_cambios_sin_guardar(qp, "rehacer el mapa")
     editadas = leer_opciones(proyecto)  # antes de sincronizar: lo que anote la sincronización no se repite
     manuales = sincronizar_cambios(proyecto, qp) if habia_qgz else []  # antes de reescribir nada
     _sin_pendientes(proyecto)
@@ -836,26 +862,30 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         posiciones = opciones.get("posiciones") or {}
         _aplicar_posiciones(layout, posiciones)
         mapa = layout.itemById("mapa")
+        escala_puesta = nuevo or ext_cambia  # zoomToExtent (al armar o arriba) ya fijó la escala del mapa
         if "mapa" in posiciones and mapa is not None and (nuevo or ext_cambia or cambio("posiciones")):
             mapa.zoomToExtent(extension)  # al cambiar el tamaño del mapa, vuelve a la extensión
+            escala_puesta = True
         if isinstance(mapa, QgsLayoutItemMap) and (nuevo or ext_cambia or cambio("escala_fija", "posiciones")):
             antes, nuestra = estilo_actual.get("opc_escala_fija"), escrito.get("opc_escala_fija")
             avisar(bool(opciones.get("escala_fija")) and antes is not None and nuestra is not None
                    and abs(antes - nuestra) > 1e-6 * nuestra, "escala fija reaplicada sobre el encuadre hecho a mano")
-            reescritos.add("opc_escala_fija")
             if opciones.get("escala_fija"):
                 mapa.setScale(float(opciones["escala_fija"]))  # después de la extensión: escala redonda
+                escala_puesta = True
             elif cambio("escala_fija") and not nuevo:
                 mapa.zoomToExtent(extension)
+                escala_puesta = True
             mapa.updateBoundingRect()
+        if escala_puesta:  # si no, una escala puesta a mano no pasa a ser "la que escribió el código"
+            reescritos.add("opc_escala_fija")
         for ident in opciones.get("quitados") or []:
             item = layout.itemById(ident)
             if item is not None:
                 layout.removeLayoutItem(item)
 
         faltantes = verificar_layout(layout)
-        if not qp.write(str(qgz)):
-            raise RuntimeError(f"No se pudo guardar el proyecto QGIS: {qgz}")
+        _guardar_qgz(qp, qgz)
     except Exception:
         if en_vivo() and qgz.exists():
             # el proyecto abierto vuelve a lo guardado: a medias le faltarían capas del mapa y la
@@ -896,6 +926,24 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     resultado = {"qgz": qgz, "png": png, "pdf": pdf, "faltantes": faltantes}
     guardar_resultado(proyecto, resultado)
     return {**resultado, "manuales": manuales}
+
+
+def _guardar_qgz(qp: QgsProject, qgz: Path) -> None:
+    """Escribe mapa.qgz; antes copia el anterior a estado/mapa_anterior.qgz y, si la escritura falla, lo repone:
+    un guardado a medias nunca deja al usuario sin un proyecto que abra."""
+    anterior = qgz.parent / "estado" / "mapa_anterior.qgz"
+    habia = qgz.exists()
+    if habia:
+        anterior.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(qgz, anterior)
+    if qp.write(str(qgz)):
+        return
+    if habia:
+        shutil.copy2(anterior, qgz)
+    else:
+        qgz.unlink(missing_ok=True)  # recién creado a medias: no había nada del usuario
+    raise RuntimeError(f"No se pudo guardar el proyecto QGIS: {qgz}"
+                       + (f" (quedó el anterior, copia en {anterior})" if habia else ""))
 
 
 def _armar_layout(qp, proyecto: Path, tamano: str, titulo: str, crs, cfg: dict, fuentes: str) -> QgsPrintLayout:

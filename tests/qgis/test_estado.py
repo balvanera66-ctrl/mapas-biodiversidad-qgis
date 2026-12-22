@@ -291,3 +291,30 @@ def test_huella_de_estilo_no_depende_del_orden_de_atributos():
     # Qt escribe los atributos en otro orden en cada proceso: la segunda corrida veía estilos "cambiados"
     assert estado._sha1_xml('<!DOCTYPE qgis><qgis a="1" b="2"><x c="3" d="4"/></qgis>') \
         == estado._sha1_xml('<!DOCTYPE qgis><qgis b="2" a="1"><x d="4" c="3"/></qgis>')
+
+
+def test_cambios_en_registros_usa_el_contexto_del_proyecto_de_la_capa(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    esperado = pd.read_csv(raiz / correcciones.PUNTOS, dtype=str, keep_default_na=False)
+
+    def global_(*a):
+        raise AssertionError("usó QgsProject.instance(), no el proyecto de la capa")
+
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(global_))
+    assert estado.cambios_en_registros(qp.mapLayersByName("Registros")[0], esperado).empty
+
+
+def test_capa_nueva_sin_estilo_guardado_revisar_a_mano(tmp_path, monkeypatch):
+    from qgis.core import QgsVectorLayer
+
+    raiz, qp = _compuesto(tmp_path)
+    otra = raiz / "03_capas" / "vector" / "extra.geojson"
+    otra.write_text((raiz / "03_capas" / "vector" / "tierra.geojson").read_text(encoding="utf-8"), encoding="utf-8")
+    qp.addMapLayer(QgsVectorLayer(str(otra), "extra", "ogr"))  # a mano, en la raíz
+    monkeypatch.setattr(QgsVectorLayer, "saveNamedStyle", lambda self, *a, **k: ("sin permiso", False))
+    assert estado.sincronizar_cambios(raiz, qp) == [
+        "(MANUAL) revisar a mano: capa 03_capas/vector/extra.geojson agregada"]

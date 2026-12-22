@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover
 import pandas as pd
 import yaml
 
+from mapasbio.correcciones import aplicar_correcciones
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.proyecto import aprobaciones, cargar_config
 from mapasbio.src import elegir_src
@@ -296,6 +297,12 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
             if a in c]
         frases.append("Después de la depuración se corrigieron a mano, con aprobación y motivo de los autores: "
                       + ", ".join(partes) + " (detalle en 02_depuracion/correcciones_manuales.csv).")
+        try:  # limpio.csv + aprobadas, como los arma el mapa; si no cuadran (registro inexistente), no se afirma
+            final = len(aplicar_correcciones(limpio, man)) if limpio is not None else None
+        except (ValueError, KeyError):
+            final = None
+        if final is not None:
+            frases.append(f"Quedaron {_n(final, 'registro', 'registros')} en el mapa final.")
 
     src = _src_proyecto(config)
     if src:

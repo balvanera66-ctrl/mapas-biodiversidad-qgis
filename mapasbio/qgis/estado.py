@@ -140,9 +140,56 @@ def guardar_foto(proyecto: Path, foto: dict) -> Path:
     return archivo
 
 
+# qué pasa si el usuario borra el archivo dañado (se dice en el error: no se toma por ausente)
+_SI_SE_BORRA = {
+    ARCHIVO: "la próxima composición empieza una foto nueva y se pierde la detección de los cambios hechos a "
+             "mano en QGIS desde la última composición (revísalos antes)",
+    APLICADO: "la próxima composición rehace 'Mapa' entera (copia en 05_mapas/estado/mapa_v1.qgz) y se pierden "
+              "los ajustes hechos a mano que las opciones no describen",
+}
+
+
+def _leer_estado(proyecto: Path, relativa: str, falta) -> dict | None:
+    """JSON de 05_mapas/estado/; ValueError claro si está dañado o le falta algo (falta(datos) -> qué)."""
+    archivo = Path(proyecto) / relativa
+    if not archivo.exists():
+        return None
+    try:
+        datos = json.loads(archivo.read_text(encoding="utf-8"))
+        problema = "no es un objeto JSON" if not isinstance(datos, dict) else falta(datos)
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        problema = f"no se puede leer: {type(e).__name__}"
+    if problema:
+        raise ValueError(f"{relativa} está dañado o se editó a mano ({problema}). Bórralo para seguir: "
+                         f"{_SI_SE_BORRA[relativa]}.")
+    return datos
+
+
+def _falta_en_foto(f: dict) -> str | None:
+    if not isinstance(f.get("capas"), dict) or not all(isinstance(c, dict) for c in f["capas"].values()):
+        return "'capas' no es un objeto de capas"
+    if not isinstance(f.get("elementos"), dict) or not all(
+            isinstance(e, dict) and isinstance(e.get("pos"), list) and len(e["pos"]) == 4
+            for e in f["elementos"].values()):
+        return "'elementos' no es un objeto de elementos con 'pos' de 4 valores"
+    return None
+
+
+def _falta_en_aplicado(a: dict) -> str | None:
+    for clave, tipo in (("opciones", dict), ("capas", list), ("extension", list), ("fuentes", str), ("ids", dict)):
+        if not isinstance(a.get(clave), tipo):
+            return f"falta '{clave}' o no es del tipo esperado"
+    if len(a["extension"]) != 4 or not all(cambios._numero(x) for x in a["extension"]):
+        return "'extension' no son 4 números"
+    if not all(isinstance(a["ids"].get(k), list) for k in ("extras", "contexto")):
+        return "'ids' sin 'extras' o 'contexto'"
+    if not isinstance(a.get("escrito", {}), dict):
+        return "'escrito' no es un objeto"
+    return None
+
+
 def leer_foto(proyecto: Path) -> dict | None:
-    archivo = Path(proyecto) / ARCHIVO
-    return json.loads(archivo.read_text(encoding="utf-8")) if archivo.exists() else None
+    return _leer_estado(proyecto, ARCHIVO, _falta_en_foto)
 
 
 def guardar_aplicado(proyecto: Path, datos: dict) -> Path:
@@ -153,8 +200,7 @@ def guardar_aplicado(proyecto: Path, datos: dict) -> Path:
 
 
 def leer_aplicado(proyecto: Path) -> dict | None:
-    archivo = Path(proyecto) / APLICADO
-    return json.loads(archivo.read_text(encoding="utf-8")) if archivo.exists() else None
+    return _leer_estado(proyecto, APLICADO, _falta_en_aplicado)
 
 
 def _guardar_xml(item, archivo: Path) -> None:
@@ -201,7 +247,7 @@ def cambios_en_registros(capa: QgsVectorLayer, esperado):
     from mapasbio.correcciones import COLUMNAS, TOLERANCIA
 
     a_grados = QgsCoordinateTransform(capa.crs(), QgsCoordinateReferenceSystem("EPSG:4326"),
-                                      QgsProject.instance().transformContext())
+                                      capa.transformContext())  # el del proyecto de la capa, no el global
     antes = {str(e["id_registro"]): e for e in esperado.to_dict("records")}
     i_id, i_esp = capa.fields().indexOf("id_registro"), capa.fields().indexOf("especie")
     filas, nuevos, vistos = [], [], set()
@@ -284,7 +330,7 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
             if n is not None:
                 linea = f"(MANUAL) cambios en registros pendientes de aprobación: {n}"
         elif d["tipo"] in ("estilo", "capa_nueva"):
-            if not _guardar_estilo(qp, proyecto, nuevas, d) and d["tipo"] == "estilo":
+            if not _guardar_estilo(qp, proyecto, nuevas, d):  # capa nueva adoptada sin su estilo: también
                 linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
         elif manual and d["tipo"] == "elemento_quitado":
             (proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml").unlink(missing_ok=True)

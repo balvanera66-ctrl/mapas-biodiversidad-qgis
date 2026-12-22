@@ -110,6 +110,9 @@ script.
       cerrar_qgis(app)
   ```
 
+  En vivo, `componer_mapa` y `restaurar_registros` se niegan a correr si el proyecto abierto tiene
+  cambios sin guardar ("guárdalo (save_project) antes de …"): llama a `save_project` (con la misma
+  regla de arriba) y vuelve a correr el script.
   Muestra al usuario las líneas `(MANUAL)`. Las que dicen `revisar a mano` no se pudieron copiar
   tal cual: enséñaselas y acuerden qué hacer antes de seguir.
 - **Correcciones de registros.** Si el usuario movió, borró o agregó puntos en la capa

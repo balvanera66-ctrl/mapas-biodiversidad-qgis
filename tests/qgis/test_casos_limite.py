@@ -264,3 +264,105 @@ def test_script_viejo_que_retoca_no_bloquea_al_reescrito(tmp_path, monkeypatch):
     assert not any("17_mapa.py" in m for m in res["manuales"])
     mapa.componer_mapa(raiz, dict(OPC), exportar=False)  # no se bloquea
     assert "17_mapa.py" not in _bitacora(raiz)
+
+
+# Ronda de estabilidad (2026-12-22)
+
+
+def test_en_vivo_con_cambios_sin_guardar_no_compone_ni_restaura(tmp_path, monkeypatch):
+    from qgis.core import QgsLayoutPoint, QgsUnitTypes
+
+    raiz = _proyecto(tmp_path / "proy")
+    abierto = _en_vivo(monkeypatch)
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    leyenda = abierto.layoutManager().layoutByName("Mapa").itemById("leyenda")
+    leyenda.attemptMove(QgsLayoutPoint(12.0, 140.0, QgsUnitTypes.LayoutMillimeters))
+    abierto.setDirty(True)  # el usuario movió la leyenda en QGIS y no guardó
+    foto = (raiz / estado.ARCHIVO).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match=r"cambios sin guardar: guárdalo \(save_project\) antes de rehacer el mapa"):
+        mapa.componer_mapa(raiz, exportar=False)
+    with pytest.raises(ValueError, match=r"cambios sin guardar: guárdalo \(save_project\) antes de rehacer la capa"):
+        mapa.restaurar_registros(raiz, abierto)
+    assert (raiz / estado.ARCHIVO).read_text(encoding="utf-8") == foto  # nada sincronizado
+    assert "leyenda movida" not in _bitacora(raiz)
+    pos = abierto.layoutManager().layoutByName("Mapa").itemById("leyenda").positionWithUnits()
+    assert (pos.x(), pos.y()) == (12.0, 140.0)  # la edición sin guardar sigue ahí
+    assert abierto.write(str(raiz / "05_mapas" / "mapa.qgz"))  # save_project del protocolo
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert "(MANUAL) leyenda movida a x=12.0, y=140.0" in res["manuales"]
+
+
+def test_guardado_fallido_repone_el_qgz_anterior(tmp_path, monkeypatch):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    bueno = qgz.read_bytes()
+    _editar_opciones(raiz, titulo="Otro título")
+
+    def trunca(self, *args):
+        qgz.write_bytes(bueno[:50])  # se corta a medias
+        return False
+
+    monkeypatch.setattr(QgsProject, "write", trunca)
+    with pytest.raises(RuntimeError, match="mapa.qgz"):
+        mapa.componer_mapa(raiz, exportar=False)
+    monkeypatch.undo()
+    assert qgz.read_bytes() == bueno
+    assert (raiz / "05_mapas" / "estado" / "mapa_anterior.qgz").read_bytes() == bueno
+    assert _leer(qgz).layoutManager().layoutByName("Mapa").itemById("titulo").text() == "T"
+    res = mapa.componer_mapa(raiz, exportar=False)  # con el guardado sano, sigue como si nada
+    assert _leer(res["qgz"]).layoutManager().layoutByName("Mapa").itemById("titulo").text() == "Otro título"
+
+
+@pytest.mark.parametrize("extra, clave", [
+    ({"posiciones": {"leyenda": [30, 40]}}, "leyenda"),
+    ({"posiciones": {"leyenda": [30, 40, 50, None]}}, "leyenda"),
+    ({"posiciones": {"leyenda": ["30", 40, None, None]}}, "leyenda"),
+    ({"posiciones": [[30, 40, None, None]]}, "posiciones"),
+    ({"extension": [-90.0, 20.0, -88.0]}, "extension"),
+    ({"extension": [-88.0, 20.0, -90.0, 22.0]}, "extension"),
+    ({"extension": [-90.0, 22.0, -88.0, 22.0]}, "extension"),
+    ({"extension": ["-90", 20.0, -88.0, 22.0]}, "extension"),
+])
+def test_posiciones_o_extension_mal_formadas_rechaza_sin_tocar_nada(tmp_path, extra, clave):
+    raiz = _proyecto(tmp_path / "proy")
+    with pytest.raises(ValueError, match=f"'{clave}'"):
+        mapa.componer_mapa(raiz, {**OPC, **extra}, exportar=False)
+    assert not (raiz / "05_mapas" / "opciones_mapa.json").exists()
+    assert not (raiz / "05_mapas" / "mapa.qgz").exists()
+
+
+def test_posiciones_fuera_de_la_hoja_y_sin_tamano_valen(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, {**OPC, "posiciones": {"leyenda": [-5.5, 40, None, None], "norte": [10, 10, 12, 16]}},
+                       exportar=False)
+
+
+@pytest.mark.parametrize("archivo, contenido", [
+    (estado.ARCHIVO, "{ esto no es json"),
+    (estado.ARCHIVO, '{"capas": {}}'),
+    (estado.ARCHIVO, '{"capas": {}, "elementos": {"{x}": {"id": "leyenda"}}}'),
+    (estado.APLICADO, "[1, 2"),
+    (estado.APLICADO, '{"opciones": {}}'),
+])
+def test_foto_o_aplicado_danados_dan_error_claro(tmp_path, archivo, contenido):
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    (raiz / archivo).write_text(contenido, encoding="utf-8")
+    with pytest.raises(ValueError, match=f"{archivo}.*Bórralo"):
+        mapa.componer_mapa(raiz, exportar=False)
+    assert (raiz / archivo).read_text(encoding="utf-8") == contenido  # no se toma por ausente ni se pisa
+
+
+def test_cambio_solo_de_posiciones_no_adopta_la_escala_como_propia(tmp_path):
+    import json
+
+    raiz = _proyecto(tmp_path / "proy")
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    archivo = raiz / estado.APLICADO
+    aplicado = json.loads(archivo.read_text(encoding="utf-8"))
+    aplicado["escrito"]["opc_escala_fija"] = 123.0  # la última escala que escribió el código
+    archivo.write_text(json.dumps(aplicado), encoding="utf-8")
+    _editar_opciones(raiz, posiciones={"leyenda": [30, 40, None, None]})  # ni escala_fija ni "mapa"
+    mapa.componer_mapa(raiz, exportar=False)
+    assert json.loads(archivo.read_text(encoding="utf-8"))["escrito"]["opc_escala_fija"] == 123.0

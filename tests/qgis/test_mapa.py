@@ -391,6 +391,7 @@ def test_en_vivo_edita_el_proyecto_abierto(tmp_path, monkeypatch):
     _recuadro(layout)
     with open(raiz / "02_depuracion" / "limpio.csv", "a", encoding="utf-8") as f:
         f.write("Bufo marinus,20.9,-89.1\n")
+    assert abierto.write(str(raiz / "05_mapas" / "mapa.qgz"))  # save_project del protocolo (sin guardar se niega)
     mapa.componer_mapa(raiz, exportar=False)
     assert abierto.layoutManager().layoutByName("Mapa") is layout  # la misma composición, editada
     assert len(_formas(layout)) == 1

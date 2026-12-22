@@ -43,3 +43,24 @@ cambia de texto se nombra por su tipo, no por su uuid.
   en el original (salvo el sufijo de las coordenadas, punto 3).
 - El revisor no da problemas ALTA en el original ni en la copia; el párrafo de métodos menciona
   "1 registro movido" con aprobación y motivo.
+
+## Ronda de estabilidad (2026-12-22)
+
+Hallazgos pendientes de revisiones anteriores, cada uno con su prueba:
+
+- **Componer en vivo con cambios sin guardar.** Si fallaba, se releía `mapa.qgz` y se perdían las
+  ediciones a mano no guardadas (y la siguiente sincronización las daba por deshechas a mano). Ahora
+  `componer_mapa` (con `mapa.qgz` ya existente) y `restaurar_registros` se niegan en vivo: "guárdalo
+  (save_project) antes de …". La skill lo dice en "Modo en vivo".
+- **`mapa.qgz` a medio escribir.** Antes de reescribirlo se copia a `05_mapas/estado/mapa_anterior.qgz`
+  (una sola copia, se reemplaza cada vez); si la escritura falla, se repone y se lanza el error.
+- **Opciones mal formadas.** `posiciones` (no 4 valores, ancho sin alto, no números) y `extension` (no 4
+  números, mínimo ≥ máximo) dan un `ValueError` que nombra la clave, antes de tocar el proyecto.
+- **`foto.json` o `aplicado.json` dañados o editados a mano.** Error claro que nombra el archivo y dice
+  qué se pierde si se borra; no se toman por ausentes.
+- **Contexto de transformación.** `cambios_en_registros` usa el de la capa (su proyecto), no el global.
+- **Párrafo de métodos.** Con correcciones aprobadas dice cuántos registros quedan en el mapa final
+  (`limpio.csv` + aprobadas); si no cuadran, no lo afirma.
+- **Capa agregada a mano cuyo estilo no se puede guardar.** Su línea dice `(MANUAL) revisar a mano`.
+- **Referencia de `escala_fija`.** Un cambio solo de `posiciones` (sin `escala_fija` ni "mapa") ya no
+  toma la escala actual como la que escribió el código.
