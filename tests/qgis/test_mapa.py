@@ -472,3 +472,37 @@ def test_cambiar_capas_con_leyenda_editada_avisa(tmp_path):
         (raiz / "bitacora.md").read_text(encoding="utf-8")
     p, layout = _layout(res["qgz"])
     assert "Tierra firme" in [c.name() for c in layout.itemById("leyenda").model().rootGroup().findLayers()]
+
+
+def test_aviso_tras_varias_actualizaciones(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p, layout = _componer(raiz)
+    _leyenda_renombrada(layout)
+    m = layout.itemById("mapa")
+    grid = [g for g in m.grids().asList() if g.name() == "cuadricula"][0]
+    grid.setIntervalX(0.123)
+    grid.setIntervalY(0.123)
+    m.setLayers(p.mapLayersByName("Registros"))  # el mapa principal solo con los puntos
+    u = layout.itemById("mapa_ubicacion")
+    e = u.extent()
+    e.scale(0.5)
+    u.zoomToExtent(e)
+    u.setLayers(p.mapLayersByName("Registros"))
+    assert p.write(str(qgz))
+    _editar_opciones(raiz, tamano_punto=4.0)  # cambio que no toca nada de eso
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert not any("revisar a mano" in m for m in res["manuales"])
+    p, layout = _layout(qgz)
+    assert "RENOMBRADA" in _nombres_leyenda(layout)
+    assert [c.name() for c in layout.itemById("mapa").layers()] == ["Registros"]
+    _editar_opciones(raiz, tamano_punto=3.0)  # otra actualización sin relación
+    assert not any("revisar a mano" in m for m in mapa.componer_mapa(raiz, exportar=False)["manuales"])
+    # cambio que obliga a rehacer todo: cada edición a mano pisada queda en la bitácora
+    _editar_opciones(raiz, capas=[{"ruta": "03_capas/vector/tierra.geojson", "nombre": "Tierra firme"}],
+                     extension=[-95.0, 15.0, -85.0, 25.0])
+    res = mapa.componer_mapa(raiz, exportar=False)
+    for que in ("leyenda rehecha por cambio de capas", "capas del mapa mapa", "capas del mapa mapa_ubicacion",
+                "intervalo de la cuadrícula recalculado por cambio de extensión",
+                "mapa de ubicación rehecho por cambio de extensión o de capas"):
+        assert f"(MANUAL) revisar a mano: {que}" in res["manuales"]

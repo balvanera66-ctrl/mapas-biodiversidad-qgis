@@ -50,7 +50,7 @@ from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se ree
     texto_src,
 )
 from mapasbio.mapa_opciones import ARCHIVO as ARCHIVO_OPCIONES, guardar_opciones, leer_opciones
-from mapasbio.cambios import diferencias
+from mapasbio.cambios import HUELLAS, iguales
 from mapasbio.proyecto import cargar_config, registrar
 from mapasbio.qgis.capas import _abrir, cargar_puntos
 from mapasbio.qgis.estado import (
@@ -349,8 +349,12 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             registrar(proyecto, linea)
             manuales.append(linea)
 
-    hechas_a_mano = ({d["tipo"] for d in diferencias(aplicado["foto"], foto(qp, proyecto))}
-                     if aplicado is not None else set())
+    # "hecho a mano" = distinto de lo que el código escribió por última vez en ese elemento (no de la
+    # última foto: lo que el usuario conservó en una actualización intermedia no pasa a ser "nuestro")
+    escrito = (aplicado or {}).get("escrito") or {}
+    actual = foto(qp, proyecto)
+    hechas_a_mano = {k for k in escrito if k in HUELLAS and not iguales(actual.get(k), escrito[k])}
+    reescritos = set()
     def_capas = json.loads(json.dumps([pedidas, opciones.get("contexto")], default=str))
     previas = {k: [qp.mapLayer(i) for i in v] for k, v in aplicado["ids"].items()} if aplicado else {}
     capas_cambian = (aplicado is None or aplicado["capas"] != def_capas
@@ -422,9 +426,10 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         else etiquetas
     if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n") \
             or actuales != etiquetas:
-        avisar(not nueva_capa and _estilo_hash(puntos) != aplicado["foto"]["capas"].get(
-            _clave_capa(puntos, proyecto), {}).get("estilo_hash"), "simbología de Registros rehecha desde las opciones")
+        avisar(not nueva_capa and "registros" in escrito and _estilo_hash(puntos) != escrito["registros"],
+               "simbología de Registros rehecha desde las opciones")
         puntos.setRenderer(temporal.renderer().clone())
+        reescritos.add("registros")
     if nueva_capa:
         qp.addMapLayer(puntos, False)
         raiz.insertLayer(0, puntos)  # arriba de todo en el árbol (y en la leyenda)
@@ -472,7 +477,11 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             fuentes_item.setText(fuentes)
         mapa = layout.itemById("mapa")
         if capas_cambian:
+            for huella, ident in (("capas_mapa", "mapa"), ("capas_ubicacion", "mapa_ubicacion")):
+                if layout.itemById(ident) is not None:
+                    avisar(huella in hechas_a_mano, f"capas del mapa {ident}")
             _capas_de_mapas(layout, crs, puntos, extras, contexto)
+            reescritos |= {"capas_mapa", "capas_ubicacion", "leyenda"}
             leyenda = layout.itemById("leyenda")
             if isinstance(leyenda, QgsLayoutItemLegend):
                 avisar("leyenda" in hechas_a_mano, "leyenda rehecha por cambio de capas")
@@ -486,10 +495,12 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                     avisar("cuadricula" in hechas_a_mano, "intervalo de la cuadrícula recalculado por cambio de extensión")
                     grid.setIntervalX(paso)
                     grid.setIntervalY(paso)
+                    reescritos.add("cuadricula")
             mapa.updateBoundingRect()
         if (ext_cambia or capas_cambian) and layout.itemById("mapa_ubicacion") is not None:
             avisar("ubicacion" in hechas_a_mano, "mapa de ubicación rehecho por cambio de extensión o de capas")
             _zoom_ubicacion(layout, qp, crs, contexto, extension)
+            reescritos.add("ubicacion")
 
     posiciones = opciones.get("posiciones") or {}
     _aplicar_posiciones(layout, posiciones)
@@ -507,8 +518,11 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         guardar_opciones(proyecto, opciones)
     final = foto(qp, proyecto)
     guardar_foto(proyecto, final)  # lo que sigue se compara contra este estado
+    hechas = {**{k: final.get(k) for k in HUELLAS}, "registros": _estilo_hash(puntos)}
+    if not (nuevo or aplicado is None):  # lo que esta corrida no reescribió conserva su referencia anterior
+        hechas.update({k: escrito[k] for k in escrito if k not in reescritos})
     guardar_aplicado(proyecto, {
-        "opciones": opc_json, "capas": def_capas, "extension": ext_lista, "fuentes": fuentes, "foto": final,
+        "opciones": opc_json, "capas": def_capas, "extension": ext_lista, "fuentes": fuentes, "escrito": hechas,
         "ids": {"registros": [puntos.id()], "extras": [c.id() for c in extras],
                 "contexto": [c.id() for c in contexto]}})
     if not exportar:

@@ -17,10 +17,18 @@ def _igual_pos(a, b) -> bool:
     return all((x is None) == (y is None) and (x is None or abs(x - y) <= TOLERANCIA_MM) for x, y in zip(a, b))
 
 
-def _iguales(a, b) -> bool:
-    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+HUELLAS = ("leyenda", "ubicacion", "cuadricula", "capas_mapa", "capas_ubicacion")  # lo que las opciones no describen
+
+
+def _numero(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def iguales(a, b) -> bool:
+    """a == b, con tolerancia en números y listas de números (extensiones)."""
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b) and all(map(_numero, a + b)):
         return all(abs(p - q) < 1e-9 for p, q in zip(a, b))
-    if isinstance(a, float) and isinstance(b, float):
+    if _numero(a) and _numero(b):
         return abs(a - b) < 1e-9
     return a == b
 
@@ -53,11 +61,11 @@ def diferencias(antes: dict, ahora: dict) -> list[dict]:
             out.append(_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")))
         if a.get("texto") != b.get("texto"):
             out.append(_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")))
-    for clave in ("extension", "leyenda", "ubicacion", "cuadricula"):
+    for clave in ("extension",) + HUELLAS:
         if clave != "extension" and clave not in antes:
             continue  # foto vieja sin esta huella
         xa, xb = antes.get(clave) or None, ahora.get(clave) or None
-        if not _iguales(xa, xb):
+        if not iguales(xa, xb):
             out.append(_dif(clave, clave, xa, xb))
     if antes.get("puntos_hash") != ahora.get("puntos_hash"):
         out.append(_dif("puntos", "puntos", antes.get("puntos_hash"), ahora.get("puntos_hash")))
@@ -128,6 +136,8 @@ def linea_bitacora(dif: dict) -> str:
         texto = "extensión del mapa de ubicación cambiada"
     elif tipo == "cuadricula":
         texto = "intervalo de la cuadrícula cambiado"
+    elif tipo in ("capas_mapa", "capas_ubicacion"):
+        texto = f"capas del mapa {'mapa' if tipo == 'capas_mapa' else 'mapa_ubicacion'} cambiadas a mano"
     elif tipo == "puntos":
         texto = "puntos editados"
     elif tipo == "capa_nueva":

@@ -82,8 +82,11 @@ def foto(qp: QgsProject, proyecto: Path) -> dict:
                                   "pos": [pos.x(), pos.y(), tam.width(), tam.height()]}
         if isinstance(item, QgsLayoutItemLabel):
             elementos[item.uuid()]["texto"] = item.text()
-    huellas = {"leyenda": None, "ubicacion": None, "cuadricula": None}  # lo que las opciones no describen
+    huellas = dict.fromkeys(cambios.HUELLAS)  # lo que las opciones no describen
     for item in (layout.items() if layout else []):
+        if isinstance(item, QgsLayoutItemMap) and item.id() in ("mapa", "mapa_ubicacion"):
+            huellas["capas_mapa" if item.id() == "mapa" else "capas_ubicacion"] = (
+                [c.id() for c in item.layers()] if item.keepLayerSet() else "proyecto")
         if isinstance(item, QgsLayoutItemMap) and item.id() == "mapa":
             e = item.extent()
             extension = [e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()]
@@ -176,8 +179,7 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
     if layout is None and antes["elementos"]:
         # composición borrada (p. ej. para cambiar la hoja): no es quitar cada elemento; se vuelve a armar
         # con las opciones y los elementos manuales guardados
-        difs = [d for d in difs if d["tipo"] not in ("elemento_quitado", "extension", "leyenda", "ubicacion",
-                                                      "cuadricula")]
+        difs = [d for d in difs if d["tipo"] not in ("elemento_quitado", "extension") + cambios.HUELLAS]
         lineas.append("(MANUAL) composición 'Mapa' borrada: se vuelve a armar")
         registrar(proyecto, lineas[0])
     opciones = leer_opciones(proyecto)
@@ -196,7 +198,7 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
             (proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml").unlink(missing_ok=True)
         elif manual and layout is not None and layout.itemByUuid(d["clave"]) is not None:
             _guardar_xml(layout.itemByUuid(d["clave"]), proyecto / MANUALES / f"{d['clave'].strip('{}')}.xml")
-        elif d in pendientes and d["tipo"] not in ("puntos", "leyenda", "ubicacion", "cuadricula"):
+        elif d in pendientes and d["tipo"] not in ("puntos",) + cambios.HUELLAS:
             # los puntos los revisa quien aprueba; leyenda, ubicación y cuadrícula se conservan al recomponer
             linea = linea.replace("(MANUAL) ", "(MANUAL) revisar a mano: ", 1)
         registrar(proyecto, linea)
