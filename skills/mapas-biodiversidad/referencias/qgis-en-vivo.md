@@ -20,8 +20,10 @@ código: se instala aparte. Probado el 2026-12-21 con **QGIS 3.44.16 LTR en Wind
    `AppData` uv no puede crear el enlace de versión ("Missing expected target directory for Python
    minor version link"), así que se le da la ruta directa:
 
-       claude mcp add -s user qgis -- uvx --python "<ruta>/cpython-3.12.16-windows-x86_64-none/python.exe" --from https://github.com/nkarasiak/qgis-mcp/archive/refs/tags/v0.16.2.zip qgis-mcp-server
+       claude mcp add -s user qgis -- "<ruta>/uvx.exe" --python "<ruta>/cpython-3.12.16-windows-x86_64-none/python.exe" --from https://github.com/nkarasiak/qgis-mcp/archive/refs/tags/v0.16.2.zip qgis-mcp-server
 
+   Con la ruta completa de `uvx.exe` (con winget: `%LOCALAPPDATA%\Microsoft\WinGet\Packages\astral-sh.uv_…\uvx.exe`):
+   la app de Claude lee el PATH solo al arrancar, y si uv se instaló después no encuentra `uvx`.
    En Windows PowerShell 5.1 el `--` se pierde al llamar a `claude`; ahí se escribe
    `claude --% mcp add …`. `claude mcp list` debe decir `qgis … ✔ Connected`. Reiniciar la app de
    Claude para que la conversación cargue las herramientas.

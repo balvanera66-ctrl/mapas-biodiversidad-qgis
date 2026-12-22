@@ -59,22 +59,22 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   herramienta y de las de lectura/guardar/captura, y el límite de tiempo de ejecución. Las tareas
   2 y 8 usan estos nombres.
 
-- [ ] **Step 1:** Con el usuario: instalar "QGIS MCP" 0.16.2 desde el administrador de
+- [x] **Step 1:** Con el usuario: instalar "QGIS MCP" 0.16.2 desde el administrador de
   complementos; definir `QGIS_MCP_TOKEN` como variable de entorno de usuario de Windows (el
   usuario la escribe, Claude no la ve); pulsar "Start Server".
-- [ ] **Step 2:** Con el usuario: `claude mcp add -s user qgis -- uvx --from <zip del tag v0.16.2> qgis-mcp-server`
+- [x] **Step 2:** Con el usuario: `claude mcp add -s user qgis -- uvx --from <zip del tag v0.16.2> qgis-mcp-server`
   (el token se toma de la misma variable de entorno). Reiniciar Claude Code.
-- [ ] **Step 3:** Comprobar, anotando el resultado de cada uno: `ping`/diagnóstico responde; la
+- [x] **Step 3:** Comprobar, anotando el resultado de cada uno: `ping`/diagnóstico responde; la
   herramienta de correr código ejecuta
   `import runpy; runpy.run_path(r"<ruta con espacios>/prueba.py", run_name="__main__")` y el
   script ve `qgis.utils.iface` distinto de `None` y `QgsProject.instance()`; `save_project` guarda;
   información de composición y captura funcionan; sin token el servidor rechaza la conexión.
   Medir el límite de tiempo con un script que duerme 30 s, 60 s, 120 s.
-- [ ] **Step 4:** Si correr código no puede ejecutar un archivo, **detenerse** y volver con el
+- [x] **Step 4:** Si correr código no puede ejecutar un archivo, **detenerse** y volver con el
   usuario (el diseño depende de eso).
-- [ ] **Step 5:** Escribir `referencias/qgis-en-vivo.md`: instalación (pasos 1–2), nombres reales
+- [x] **Step 5:** Escribir `referencias/qgis-en-vivo.md`: instalación (pasos 1–2), nombres reales
   de las herramientas permitidas, límite de tiempo medido, versión probada 0.16.2 y QGIS 3.44.16.
-- [ ] **Step 6:** Commit `docs: instalación y comprobación del conector QGIS MCP`.
+- [x] **Step 6:** Commit `docs: instalación y comprobación del conector QGIS MCP`.
 
 ### Task 2: Modo en vivo y `correr_script`
 
@@ -97,7 +97,7 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   - `iniciar_qgis()` devuelve `QgsApplication.instance()` sin crear otra si `en_vivo()`;
     `cerrar_qgis(app)` no hace nada si `en_vivo()`.
 
-- [ ] **Step 1: Pruebas que fallan.** `tests/test_vivo.py`: `test_linea_correr_tiene_ruta_con_espacios`
+- [x] **Step 1: Pruebas que fallan.** `tests/test_vivo.py`: `test_linea_correr_tiene_ruta_con_espacios`
   (la línea contiene `correr_script(r"` y la ruta exacta con espacios, y compila con `compile`);
   `test_correr_script_fuera_de_scripts_rechaza` (archivo en `tmp_path/otro/x.py` → `ValueError`);
   `test_correr_script_corre` (proyecto con `proyecto.yaml` y `scripts/01.py` que escribe un archivo
@@ -105,13 +105,13 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   `test_proyecto_destino_otro_abierto_rechaza` y `test_proyecto_destino_sucio_rechaza` (con
   `monkeypatch` de `qgis.utils.iface` y `QgsProject.instance()` apuntando a otro archivo / con
   `setDirty(True)`); `test_iniciar_qgis_en_vivo_reusa_instancia`.
-- [ ] **Step 2:** `pytest tests/test_vivo.py -v` → FAIL; QGIS:
+- [x] **Step 2:** `pytest tests/test_vivo.py -v` → FAIL; QGIS:
   `"<QGIS>/bin/python-qgis-ltr.bat" "<RAIZ>/correr_en_qgis.py" -m pytest tests/qgis/test_vivo.py -q` → FAIL.
-- [ ] **Step 3:** Implementar en `mapasbio/qgis/vivo.py` (importa `qgis` solo dentro de las
+- [x] **Step 3:** Implementar en `mapasbio/qgis/vivo.py` (importa `qgis` solo dentro de las
   funciones que lo necesitan, para que `linea_correr` y `correr_script` se prueben sin QGIS) y en
   `correr.py`.
-- [ ] **Step 4:** Las dos corridas → PASS; `pytest -q` sin regresiones.
-- [ ] **Step 5:** Commit `feat(vivo): correr scripts dentro del QGIS abierto`.
+- [x] **Step 4:** Las dos corridas → PASS; `pytest -q` sin regresiones.
+- [x] **Step 5:** Commit `feat(vivo): correr scripts dentro del QGIS abierto`.
 
 ### Task 3: `opciones_mapa.json`
 
@@ -137,17 +137,17 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   autor) son el valor por omisión; `posiciones[id]` las reemplaza. `extension` reemplaza el cálculo
   por los puntos. `filtro` → `setSubsetString`; `estilo` → `loadNamedStyle`.
 
-- [ ] **Step 1: Pruebas que fallan.** `test_leer_opciones_sin_archivo` (`{}`);
+- [x] **Step 1: Pruebas que fallan.** `test_leer_opciones_sin_archivo` (`{}`);
   `test_guardar_y_leer_utf8` (`"Península"` ida y vuelta); `test_leer_opciones_no_objeto` (`[]` →
   `ValueError`). QGIS: `test_componer_con_dict_crea_archivo`;
   `test_componer_con_dict_y_archivo_distinto_rechaza`; `test_posicion_de_leyenda`
   (`posiciones={"leyenda": [30, 40, None, None]}` → `positionWithUnits()` x=30, y=40);
   `test_extension_fija`; `test_filtro_de_capa` (`"fuente = 'GBIF'"` → `subsetString()` igual).
-- [ ] **Step 2:** Correr → FAIL.
-- [ ] **Step 3:** Implementar. `_colocar` recibe el id y busca `opciones["posiciones"].get(id)`.
-- [ ] **Step 4:** Correr → PASS; `tests/qgis -q` completo sin regresiones (las pruebas viejas
+- [x] **Step 2:** Correr → FAIL.
+- [x] **Step 3:** Implementar. `_colocar` recibe el id y busca `opciones["posiciones"].get(id)`.
+- [x] **Step 4:** Correr → PASS; `tests/qgis -q` completo sin regresiones (las pruebas viejas
   pasan su dict y no tienen archivo).
-- [ ] **Step 5:** Commit `feat(mapa): opciones del mapa en opciones_mapa.json`.
+- [x] **Step 5:** Commit `feat(mapa): opciones del mapa en opciones_mapa.json`.
 
 ### Task 4: Foto del proyecto y diferencias
 
@@ -179,7 +179,7 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   - `estilo_hash` = sha1 del QML que da `exportNamedStyle`; `puntos_hash` = sha1 de las
     geometrías y `id_registro` de la capa "Registros" ordenadas.
 
-- [ ] **Step 1: Pruebas que fallan.** `test_sin_cambios` (`diferencias(f, f) == []`);
+- [x] **Step 1: Pruebas que fallan.** `test_sin_cambios` (`diferencias(f, f) == []`);
   `test_movimiento_bajo_tolerancia` (0.05 mm → `[]`); `test_leyenda_movida` (→ `posicion` y
   `aplicar_diferencias` pone `posiciones["leyenda"]`); `test_titulo_editado`;
   `test_elemento_nuevo_no_descrito` (queda en la segunda lista); `test_escala_quitada`
@@ -187,8 +187,8 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   `test_linea_bitacora_manual`. QGIS: `test_foto_detecta_leyenda_movida` (componer, guardar foto,
   mover la leyenda, nueva foto → una diferencia `posicion` con clave del uuid de la leyenda e id
   `leyenda`).
-- [ ] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr → PASS.
-- [ ] **Step 5:** Commit `feat(cambios): foto del proyecto y diferencias`.
+- [x] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr → PASS.
+- [x] **Step 5:** Commit `feat(cambios): foto del proyecto y diferencias`.
 
 ### Task 5: Sincronizar cambios manuales y editar el proyecto abierto
 
@@ -219,7 +219,7 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
     si `exportar`, y guarda la foto.
   - Los ids de `quitados` no se crean; `verificar_layout` los sigue dando como faltantes.
 
-- [ ] **Step 1: Pruebas que fallan.** `test_sincronizar_sin_foto` (`[]` y crea `foto.json`);
+- [x] **Step 1: Pruebas que fallan.** `test_sincronizar_sin_foto` (`[]` y crea `foto.json`);
   `test_sincronizar_leyenda_movida` (opciones con la posición nueva y una línea `(MANUAL)` en la
   bitácora); `test_recuadro_manual_sobrevive_regeneracion` (agregar un `QgsLayoutItemShape` sin id,
   guardar, `componer_mapa` sin ventana desde cero en otra carpeta copiando `opciones_mapa.json` y
@@ -227,8 +227,8 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   `test_xml_corrupto_no_detiene` (Review Focus 4); `test_actualizar_no_borra_elemento_manual`
   (segunda llamada a `componer_mapa` con `tamano_punto` distinto → el recuadro manual sigue y el
   tamaño cambió); `test_cambiar_hoja_con_mapa_rechaza`; `test_quitado_sigue_faltante`.
-- [ ] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr `tests/qgis -q` → PASS.
-- [ ] **Step 5:** Commit `feat(vivo): copiar cambios manuales y editar el mapa sin rehacerlo`.
+- [x] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr `tests/qgis -q` → PASS.
+- [x] **Step 5:** Commit `feat(vivo): copiar cambios manuales y editar el mapa sin rehacerlo`.
 
 ### Task 6: Correcciones de registros con aprobación
 
@@ -261,15 +261,15 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   ("N cambios manuales sin aprobar"). `redactar_metodos`: si hay correcciones aprobadas, una frase
   con N por acción y que se aprobaron con motivo (detalle en `02_depuracion/correcciones_manuales.csv`).
 
-- [ ] **Step 1: Pruebas que fallan.** `test_mover`, `test_borrar`, `test_agregar_id_manual`,
+- [x] **Step 1: Pruebas que fallan.** `test_mover`, `test_borrar`, `test_agregar_id_manual`,
   `test_id_inexistente_rechaza`, `test_aprobar_sin_motivo_rechaza`,
   `test_aprobar_mueve_y_registra`, `test_rechazar_no_deja_rastro_en_manuales`;
   `test_revision_pendientes_es_alta`, `test_metodos_menciona_correcciones`. QGIS:
   `test_detecta_punto_movido`, `test_rechazo_restaura_punto` (Review Focus 5: mover, sincronizar,
   `rechazar`, `restaurar_registros` → coordenadas originales y `correcciones_manuales.csv` vacío o
   inexistente).
-- [ ] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr las dos suites → PASS.
-- [ ] **Step 5:** Commit `feat(depuracion): correcciones manuales de registros con aprobación`.
+- [x] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr las dos suites → PASS.
+- [x] **Step 5:** Commit `feat(depuracion): correcciones manuales de registros con aprobación`.
 
 ### Task 7: Cada fase carga sus capas en el proyecto
 
@@ -287,10 +287,10 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
     marcados" en el grupo de depuración, categorizada por `motivos` (vacío = "conservado").
   - `componer_mapa` pone las capas del mapa en el grupo "05 Mapa".
 
-- [ ] **Step 1: Pruebas que fallan.** `test_cargar_dos_veces_no_duplica`, `test_fase_invalida`,
+- [x] **Step 1: Pruebas que fallan.** `test_cargar_dos_veces_no_duplica`, `test_fase_invalida`,
   `test_marcados_por_motivo` (CSV con dos motivos y una fila sin motivo → 3 categorías).
-- [ ] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr → PASS.
-- [ ] **Step 5:** Commit `feat(vivo): grupos por fase en el proyecto`.
+- [x] **Step 2:** Correr → FAIL. **Step 3:** Implementar. **Step 4:** Correr → PASS.
+- [x] **Step 5:** Commit `feat(vivo): grupos por fase en el proyecto`.
 
 ### Task 8: Skill y subagentes
 
@@ -302,12 +302,12 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
 **Interfaces:**
 - Consumes: nombres de herramientas y límite de tiempo de Task 1; funciones de Tasks 2–7.
 
-- [ ] **Step 1: Prueba que falla.** `test_skill_modo_en_vivo`: `SKILL.md` tiene un encabezado
+- [x] **Step 1: Prueba que falla.** `test_skill_modo_en_vivo`: `SKILL.md` tiene un encabezado
   `## Modo en vivo` y menciona `linea_correr`, `sincronizar_cambios`, `correcciones_pendientes`,
   `QGIS_MCP_TOKEN` y `referencias/qgis-en-vivo.md`; cada uno de los 4 agentes menciona
   `cargar_en_grupo` o `componer_mapa` en su sección de vivo.
-- [ ] **Step 2:** `pytest tests/test_agentes.py -v` → FAIL.
-- [ ] **Step 3:** Escribir. `## Modo en vivo` en `SKILL.md`: cómo saber si hay conexión; la regla
+- [x] **Step 2:** `pytest tests/test_agentes.py -v` → FAIL.
+- [x] **Step 3:** Escribir. `## Modo en vivo` en `SKILL.md`: cómo saber si hay conexión; la regla
   (escribir `scripts/NN_*.py`, correrlo con `linea_correr`, nunca pegar otro código); herramientas
   permitidas (Global Constraints); `save_project` y `sincronizar_cambios` antes de cada cambio de
   Claude y después de cada aprobación; mostrar las líneas `(MANUAL)` al usuario; correcciones
@@ -315,18 +315,18 @@ detectar los cambios manuales antes de cada cambio de Claude y después de cada 
   `restaurar_registros`); captura antes de las aprobaciones 3, 4 y 5; otro proyecto abierto →
   preguntar; sin conexión → modo v1. Cada agente: un párrafo "En vivo" con la función que carga su
   resultado. README: sección corta que remite a `referencias/qgis-en-vivo.md`.
-- [ ] **Step 4:** `pytest -q` → PASS.
-- [ ] **Step 5:** Commit `docs(skill): modo en vivo`.
+- [x] **Step 4:** `pytest -q` → PASS.
+- [x] **Step 5:** Commit `docs(skill): modo en vivo`.
 
 ### Task 9: Prueba de punta a punta (manual, con el usuario)
 
-- [ ] **Step 1:** Copia de `mapas/Mapa Rhinella marina Yucatan` a una carpeta de prueba dentro
+- [x] **Step 1:** Copia de `mapas/Mapa Rhinella marina Yucatan` a una carpeta de prueba dentro
   de `mapas/` (la original no se toca). QGIS abierto con el conector.
-- [ ] **Step 2:** Desde la depuración: ver los grupos aparecer; en la composición, mover la
+- [x] **Step 2:** Desde la depuración: ver los grupos aparecer; en la composición, mover la
   leyenda y dibujar un recuadro a mano; mover un punto de registro y aprobar la corrección; mover
   otro y rechazarla.
-- [ ] **Step 3:** Pedir un cambio a Claude ("puntos más chicos") → el recuadro y la leyenda siguen.
-- [ ] **Step 4:** Cerrar QGIS, regenerar sin ventana con los scripts en una tercera carpeta →
+- [x] **Step 3:** Pedir un cambio a Claude ("puntos más chicos") → el recuadro y la leyenda siguen.
+- [x] **Step 4:** Cerrar QGIS, regenerar sin ventana con los scripts en una tercera carpeta →
   comparar `mapa.png` a la vista con el usuario; bitácora con las líneas `(MANUAL)`; revisor sin
   ALTA nuevos.
-- [ ] **Step 5:** Anotar lo encontrado en `docs/correcciones-v2-en-vivo.md` y hacer commit.
+- [x] **Step 5:** Anotar lo encontrado en `docs/correcciones-v2-en-vivo.md` y hacer commit.
