@@ -67,7 +67,7 @@ from mapasbio.qgis.estado import (
     poner_elementos_manuales,
     sincronizar_cambios,
 )
-from mapasbio.qgis.vivo import GRUPOS, grupo_de_fase, poner_en_grupo, proyecto_destino
+from mapasbio.qgis.vivo import GRUPOS, en_grupo_de_trabajo, grupo_de_fase, poner_en_grupo, proyecto_destino
 from mapasbio.src import elegir_src
 
 FUENTE = "Arial" if sys.platform == "win32" else "DejaVu Sans"
@@ -478,7 +478,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     if capas_cambian:
         nuevas = {_clave_capa(c, proyecto) for c in extras + contexto}
         quitar += [c for c in previas.get("extras", []) + previas.get("contexto", []) if c is not None]
-        quitar += [c for c in qp.mapLayers().values() if _clave_capa(c, proyecto) in nuevas]
+        # las copias de trabajo (02-04) de esas mismas capas se quedan: el mapa usa sus propios objetos
+        quitar += [c for c in qp.mapLayers().values()
+                   if _clave_capa(c, proyecto) in nuevas and not en_grupo_de_trabajo(qp, c)]
     _quitar_capas(qp, [c for c in quitar if c is not puntos])
     # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
     gpkg = _escribir_registros(qp, proyecto, temporal)

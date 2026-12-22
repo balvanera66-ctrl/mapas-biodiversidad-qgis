@@ -600,7 +600,8 @@ def test_capas_de_trabajo_no_pasan_al_mapa_final(tmp_path, monkeypatch):
     assert conjuntos() == antes and "CAPA_TRABAJO" not in antes[0] + antes[2]
     assert [c.name() for c in abierto.layerTreeRoot().children()] == \
         ["02 Depuración", "03 Capas", "04 Satélite", "05 Mapa"]  # en el orden de las fases
-    assert "capas" not in leer_opciones_de(raiz) or "CAPA_TRABAJO" not in json.dumps(leer_opciones_de(raiz))
+    assert "CAPA_TRABAJO" not in json.dumps(leer_opciones_de(raiz)) and "extra.geojson" not in \
+        json.dumps(leer_opciones_de(raiz))
     # en el panel, la capa marcada sigue mostrando sus categorías por motivo
     modelo = QgsLayerTreeModel(abierto.layerTreeRoot())
     assert len(modelo.layerLegendNodes(abierto.layerTreeRoot().findLayer(marcados.id()))) == 3
@@ -622,3 +623,24 @@ def test_capa_agregada_en_la_raiz_se_adopta(tmp_path):
     assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
     res = mapa.componer_mapa(raiz, exportar=False)
     assert any("extra.geojson" in m for m in res["manuales"])
+
+
+def test_copia_de_trabajo_de_una_capa_del_mapa_sobrevive_al_cambio_de_capas(tmp_path):
+    from qgis.core import QgsSingleSymbolRenderer, QgsFillSymbol
+    from mapasbio.qgis import vivo
+
+    raiz = _proyecto(tmp_path / "proy")
+    p, _ = _componer(raiz)
+    tierra = raiz / "03_capas" / "vector" / "tierra.geojson"
+    copia = vivo.cargar_en_grupo(p, "capas", [(tierra, "tierra (trabajo)")])[0]
+    copia.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol.createSimple({"color": "#ff0000"})))
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    _editar_opciones(raiz, capas=[{"ruta": "03_capas/vector/tierra.geojson", "nombre": "Tierra firme"}])
+    res = mapa.componer_mapa(raiz, exportar=False)
+    p, _ = _layout(res["qgz"])
+    raiz_arbol = p.layerTreeRoot()
+    trabajo = [n.layer() for n in raiz_arbol.findGroup("03 Capas").findLayers()]
+    assert [c.name() for c in trabajo] == ["tierra (trabajo)"]
+    assert trabajo[0].renderer().symbol().color().name() == "#ff0000"
+    en_mapa = [n.layer() for n in raiz_arbol.findGroup("05 Mapa").findLayers()]
+    assert [c.name() for c in en_mapa] == ["Registros", "Tierra firme"] and en_mapa[1].id() != trabajo[0].id()
