@@ -89,6 +89,9 @@ Para agregar una silueta a una composición ya armada existe
 `mapasbio.qgis.mapa.agregar_silueta(layout, imagen, credito)`, pero lo normal es pasarlas en
 `opciones["siluetas"]`. Al actualizar una composición existente no se agregan siluetas nuevas: hay
 que borrar la composición en QGIS para que se arme otra vez (pide permiso al coordinador).
+**Cuidado:** al actualizar, el crédito de una silueta nueva sí entra en "fuentes" aunque su imagen
+no, y el mapa acreditaría una silueta que no se ve. Rehaz la composición, o que el usuario la
+agregue a mano y se sincronice.
 
 ## Paso 3 — Revisar la vista previa
 
@@ -101,7 +104,8 @@ te lo pida**. Cada ajuste pedido es una corrida nueva con su propio script numer
 
 Si el coordinador dice que es modo en vivo, escribe el mismo `scripts/NN_mapa.py` pero **no lo
 corras** (no tienes el conector y el proyecto está abierto en QGIS): el coordinador lo corre ahí,
-donde `componer_mapa` trabaja sobre el proyecto abierto. Después haz el paso 3 con el PNG.
+donde `componer_mapa` trabaja sobre el proyecto abierto. El PNG aún no existe cuando entregas: el
+paso 3 lo hace el coordinador, o te vuelve a lanzar para revisarlo.
 
 ## Qué escribes
 

@@ -90,8 +90,10 @@ script.
   `correr_en_qgis.py` ningún script que lo escriba. Si `proyecto_destino` falla porque hay otro
   proyecto abierto, pregunta al usuario antes de cambiarlo; si tiene cambios sin guardar, díselo y
   no lo cierres.
-- **Copiar lo hecho a mano:** antes de cada cambio tuyo y después de cada aprobación, llama a
-  `save_project` y corre este script:
+- **Copiar lo hecho a mano:** antes de cada cambio tuyo y después de cada aprobación, mira primero
+  con `get_project_info` qué proyecto está abierto. Solo si es `05_mapas/mapa.qgz` de este estudio,
+  llama a `save_project`. Si es otro, **no lo guardes**: pregunta al usuario. Si no hay ninguno
+  abierto, no llames a `save_project`. Después corre este script:
 
   ```python
   from pathlib import Path

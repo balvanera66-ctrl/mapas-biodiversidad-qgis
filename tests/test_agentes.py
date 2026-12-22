@@ -90,6 +90,9 @@ def test_skill_modo_en_vivo():
     for texto in ("linea_correr", "sincronizar_cambios", "correcciones_pendientes",
                   "QGIS_MCP_TOKEN", "referencias/qgis-en-vivo.md"):
         assert texto in vivo, f"SKILL.md (Modo en vivo) no menciona {texto}"
+    copiar = vivo.split("**Copiar lo hecho a mano:**")[1]
+    # guardar sin mirar escribiría en el archivo de otro proyecto del usuario
+    assert -1 < copiar.find("get_project_info") < copiar.find("save_project")
     for agente, funcion in (("depurador", "cargar_marcados"), ("capas", "cargar_en_grupo"),
                             ("percepcion-remota", "cargar_en_grupo"), ("cartografo", "componer_mapa")):
         texto = (RAIZ / "agents" / f"{agente}.md").read_text(encoding="utf-8")
