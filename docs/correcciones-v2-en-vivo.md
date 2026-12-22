@@ -133,3 +133,31 @@ Tres hallazgos de corrección científica, cada uno con su prueba:
   Si el original no tiene coordenada utilizable (vacía, 0,0 o fuera de rango), su copia no se marca
   como duplicado: es la única ubicación que queda. `leer_csv_campo(..., fuente=)` sirve para SNIB y
   UNAM (fuente real, id con su prefijo, conserva `url_origen`).
+
+## Auditoría 2026-12-22, tanda B2
+
+Lectura de los CSV que de verdad usan los biólogos y descargas que no se caen:
+
+- **CSV de Excel en ANSI (I2).** `leer_csv_campo` lee UTF-8 y, si no lo es, cp1252 (el "CSV" de
+  Excel en español), con un `UserWarning` y `attrs["codificacion"]` para que el agente lo diga.
+  Ninguna otra codificación se adivina: error claro que pide guardarlo como «CSV UTF-8».
+- **`NA`, `NaN`, `null` y notación científica (I3).** Cuentan como vacíos (`coord_vacia`) en vez
+  de rechazarse como grados-minutos-segundos; `1e-3` se lee como número. GMS solo se detecta con
+  `°`, `º`, `'`, `"` o una letra de hemisferio pegada a un número (`20.5N`, `N 20.5`).
+- **Descarga oficial de GBIF (I4).** Se detecta el tabulador (sin comillas, como la exporta GBIF) y
+  se reconocen `gbifID`, `coordinateUncertaintyInMeters` e `institutionCode`. Se lee con
+  `fuente="GBIF"`: el `gbifID` queda como `id_registro`.
+- **Reintentos (I5).** `_pedir` reintenta 3 veces (1, 2, 4 s, o `Retry-After`) ante timeout,
+  caída de conexión, 429 y 5xx; un 4xx no se reintenta. 1 s de pausa entre páginas de
+  iNaturalist. El error final nombra la página. La espera se inyecta (`dormir=`) en las pruebas.
+- **Fósiles y ejemplares vivos (I6).** La descarga de GBIF guarda `basisOfRecord` y
+  `marcar_registros` marca `base_no_silvestre` (`FOSSIL_SPECIMEN`, `LIVING_SPECIMEN`). Es una
+  marca para la Aprobación 3, nunca una exclusión automática; sin la columna nadie se marca. El
+  párrafo de métodos explica el criterio.
+- **DOI de GBIF (I7).** La descarga guarda `datasetKey` y `license`, y
+  `descarga.conteo_derived_dataset(limpio)` da `datasetKey,count,titulo` (la forma de
+  `informes/gbif_derived_dataset.csv` de los proyectos) para registrar el derived dataset.
+- **Revisión de la tanda B1.** Con la fuente por omisión (`"campo"`) ya no se conserva
+  `url_origen`: el registro del usuario no puede volverse copia de una observación. Un CSV sin
+  columna de especie da error en vez de dejar `especie` vacía. El depurador avisa que los id se
+  numeran por archivo.

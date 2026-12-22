@@ -1,6 +1,7 @@
 """Descarga de registros de GBIF e iNaturalist."""
 from __future__ import annotations
 
+import time
 from datetime import date
 from pathlib import Path
 
@@ -11,64 +12,87 @@ COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "instituc
 # Las descargas agregan coord_oculta (bool): True si la fuente publicó coordenadas desplazadas a
 # propósito (iNaturalist obscurecido/privado). No está en COLUMNAS porque el CSV de campo no la trae.
 _OCULTA = "coord_oculta"
+# GBIF agrega sus columnas Darwin Core tal cual: basisOfRecord (fósiles y ejemplares vivos se marcan
+# base_no_silvestre), datasetKey y license (para el derived dataset con DOI, ver conteo_derived_dataset).
+EXTRAS_GBIF = ["basisOfRecord", "datasetKey", "license"]
 URL_GBIF = "https://api.gbif.org/v1/occurrence/search"
 URL_INAT = "https://api.inaturalist.org/v1/observations"
 _TOPE_GBIF = 100000  # la API de búsqueda de GBIF no pagina más allá de offset+limit = 100000
+URL_GBIF_DATASET = "https://api.gbif.org/v1/dataset/"
+URL_GBIF_REGISTRO = "https://api.gbif.org/v1/occurrence/"
+# GBIF publica las observaciones de grado de investigación de iNaturalist en este conjunto
+INAT_EN_GBIF = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
 _CABECERAS = {"User-Agent": "mapas-biodiversidad-qgis/0.1"}
+_REINTENTOS = 3  # esperas de 1, 2 y 4 s (o lo que pida Retry-After)
 
 
-def _pedir(obtener, url, params, fuente):
-    try:
-        resp = obtener(url, params=params, headers=_CABECERAS, timeout=30)
-        resp.raise_for_status()
-        return resp.json()
-    except requests.RequestException as e:
-        raise RuntimeError(f"sin conexión o error del servicio {fuente}: {e}") from e
+def _pedir(obtener, url, params, fuente, dormir=time.sleep):
+    """JSON de una petición; reintenta timeouts, caídas de conexión, 429 y 5xx. `fuente` nombra la página."""
+    for intento in range(_REINTENTOS + 1):
+        try:
+            resp = obtener(url, params=params, headers=_CABECERAS, timeout=30)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException as e:
+            codigo = getattr(e.response, "status_code", None)
+            pasajero = isinstance(e, (requests.Timeout, requests.ConnectionError)) or codigo == 429 or \
+                (codigo or 0) >= 500
+            if not pasajero or intento == _REINTENTOS:
+                raise RuntimeError(f"sin conexión o error del servicio {fuente} tras {intento + 1} "
+                                   f"{'intento' if intento == 0 else 'intentos'}: {e}") from e
+            pide = str(getattr(e.response, "headers", {}).get("Retry-After", ""))
+            dormir(max(2 ** intento, int(pide)) if pide.isdigit() else 2 ** intento)
 
 
-def _tabla(filas: list[dict]) -> pd.DataFrame:
-    df = pd.DataFrame(filas, columns=COLUMNAS + [_OCULTA])
+def _tabla(filas: list[dict], extras: tuple = ()) -> pd.DataFrame:
+    df = pd.DataFrame(filas, columns=COLUMNAS + [_OCULTA] + list(extras))
     df[_OCULTA] = df[_OCULTA].astype(bool)
     return df
 
 
-def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get) -> pd.DataFrame:
+def descargar_gbif(nombre_aceptado: str, bbox: list[float], obtener=requests.get,
+                   dormir=time.sleep) -> pd.DataFrame:
     oeste, sur, este, norte = bbox
-    filas, offset, truncado = [], 0, False
+    filas, offset, truncado, pagina = [], 0, False, 0
     while True:
+        pagina += 1
         limite = min(300, _TOPE_GBIF - offset)
         datos = _pedir(obtener, URL_GBIF, {
             "scientificName": nombre_aceptado, "hasCoordinate": "true",
             "occurrenceStatus": "PRESENT",  # sin esto GBIF también devuelve registros de ausencia
             "decimalLongitude": f"{oeste},{este}", "decimalLatitude": f"{sur},{norte}",
-            "limit": limite, "offset": offset}, "GBIF")
+            "limit": limite, "offset": offset}, f"GBIF, página {pagina}", dormir)
         for r in datos.get("results", []):
             filas.append({"id_registro": r.get("gbifID", r.get("key")),
                           "especie": r.get("species") or r.get("scientificName"),
                           "lat": r.get("decimalLatitude"), "lon": r.get("decimalLongitude"),
                           "fecha": r.get("eventDate"), "fuente": "GBIF",
                           "institucion": r.get("institutionCode"),
-                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters"), _OCULTA: False})
+                          "incertidumbre_m": r.get("coordinateUncertaintyInMeters"), _OCULTA: False,
+                          **{k: r.get(k) for k in EXTRAS_GBIF}})
         offset += limite
         if datos.get("endOfRecords", True) or not datos.get("results"):
             break
         if offset >= _TOPE_GBIF:
             truncado = datos.get("count", 0) > _TOPE_GBIF
             break
-    df = _tabla(filas)
+    df = _tabla(filas, EXTRAS_GBIF)
     df.attrs["truncado"] = truncado  # si es True, recomendar la descarga oficial de GBIF con DOI
     return df
 
 
 def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=requests.get,
-                          por_pagina: int = 200) -> pd.DataFrame:
+                          por_pagina: int = 200, dormir=time.sleep) -> pd.DataFrame:
     oeste, sur, este, norte = bbox
-    filas, ultimo = [], 0
+    filas, ultimo, pagina = [], 0, 0
     while True:
+        if pagina:
+            dormir(1)  # iNaturalist pide no más de una petición por segundo
+        pagina += 1
         datos = _pedir(obtener, URL_INAT, {
             "taxon_name": nombre_aceptado, "swlat": sur, "swlng": oeste, "nelat": norte,
             "nelng": este, "quality_grade": "research", "per_page": por_pagina,
-            "order_by": "id", "order": "asc", "id_above": ultimo}, "iNaturalist")
+            "order_by": "id", "order": "asc", "id_above": ultimo}, f"iNaturalist, página {pagina}", dormir)
         res = datos.get("results", [])
         for r in res:
             # sin ubicación: lat/lon NaN. Obscurecidos: coordenadas al azar dentro de una celda de
@@ -91,7 +115,7 @@ def descargar_inaturalist(nombre_aceptado: str, bbox: list[float], obtener=reque
 
 
 def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
-                              aprobados: dict[str, str] | None = None) -> pd.DataFrame:
+                              aprobados: dict[str, str] | None = None, dormir=time.sleep) -> pd.DataFrame:
     """Marca las copias (p. ej. de SNIB) de observaciones de iNaturalist que ya no sostienen el registro.
 
     Para cada fila con `url_origen` a una observación de iNaturalist que no está en la descarga de
@@ -119,7 +143,10 @@ def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
         pendientes = sorted(set(obs[revisar]), key=int)
         vigentes = {}
         for i in range(0, len(pendientes), 200):
-            datos = _pedir(obtener, URL_INAT, {"id": ",".join(pendientes[i:i + 200]), "per_page": 200}, "iNaturalist")
+            if i:
+                dormir(1)  # iNaturalist pide no más de una petición por segundo
+            datos = _pedir(obtener, URL_INAT, {"id": ",".join(pendientes[i:i + 200]), "per_page": 200},
+                           f"iNaturalist, página {i // 200 + 1}", dormir)
             for o in datos.get("results", []):
                 vigentes[str(o["id"])] = (o.get("quality_grade"), (o.get("taxon") or {}).get("name"))
         for k in out.index[revisar]:
@@ -127,6 +154,32 @@ def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
             marca[k] = not (grado == "research" and taxon and especie(taxon) == especie(out.at[k, "especie"]))
     out["marca_observacion_no_vigente"] = marca.astype(bool)
     return agregar_motivo(out, "observacion_no_vigente")
+
+
+def conteo_derived_dataset(limpio: pd.DataFrame, obtener=requests.get, dormir=time.sleep) -> pd.DataFrame:
+    """datasetKey, count y titulo de los registros de limpio.csv, para registrar un "derived dataset" con
+    DOI en GBIF (https://www.gbif.org/derived-dataset/register). Misma forma que
+    informes/gbif_derived_dataset.csv de los proyectos.
+
+    GBIF cuenta en su `datasetKey`; si falta (crudos de antes de guardarlo) se consulta por su id.
+    iNaturalist cuenta en INAT_EN_GBIF (GBIF publica ahí sus observaciones de grado de investigación).
+    Las demás fuentes (campo, SNIB, UNAM) no están en GBIF y no cuentan. Lee limpio.csv con
+    dtype={"id_registro": str}.
+    """
+    fuente = limpio["fuente"].fillna("").astype(str).str.lower()
+    clave = limpio["datasetKey"] if "datasetKey" in limpio else pd.Series(None, index=limpio.index, dtype=object)
+    clave = clave.where(fuente == "gbif").astype(object)
+    clave[fuente == "inaturalist"] = INAT_EN_GBIF
+    # shortcut: una consulta por registro de GBIF sin datasetKey; con miles conviene volver a descargar
+    for k in limpio.index[(fuente == "gbif") & (clave.isna() | (clave.astype(str).str.strip() == ""))]:
+        idr = str(limpio.at[k, "id_registro"])
+        clave[k] = _pedir(obtener, URL_GBIF_REGISTRO + idr, {}, f"GBIF, registro {idr}", dormir)["datasetKey"]
+    conteo = clave.dropna().groupby(clave.dropna()).size()
+    tabla = pd.DataFrame({"datasetKey": conteo.index, "count": conteo.values})
+    tabla = tabla.sort_values("count", ascending=False, kind="stable").reset_index(drop=True)
+    tabla["titulo"] = [_pedir(obtener, URL_GBIF_DATASET + k, {}, f"GBIF, conjunto {k}", dormir).get("title", "")
+                       for k in tabla["datasetKey"]]
+    return tabla
 
 
 def guardar_crudo(df: pd.DataFrame, ruta_proyecto, fuente: str) -> Path:

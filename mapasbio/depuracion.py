@@ -1,19 +1,23 @@
 """Lectura del CSV de campo y depuración de registros (marcar, aprobar, excluir)."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 import unicodedata
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from mapasbio.descarga import COLUMNAS
+from mapasbio.descarga import COLUMNAS, EXTRAS_GBIF
 from mapasbio.taxonomia import _limpiar
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
-           "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta")
+           "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta",
+           "base_no_silvestre")
 # en_mar y fuera_del_area los marca el Python de QGIS (mapasbio.qgis.capas), no marcar_registros.
 # observacion_no_vigente la marca mapasbio.descarga.marcar_copias_no_vigentes (consulta iNaturalist).
 MOTIVOS_EXCLUIBLES = MOTIVOS + ("en_mar", "fuera_del_area", "observacion_no_vigente")
@@ -22,11 +26,13 @@ _SINONIMOS = {
     "lon": {"lon", "longitud", "longitude", "decimallongitude", "lng"},
     "especie": {"especie", "species", "scientificname", "nombrecientifico"},
     "fecha": {"fecha", "eventdate", "date"},
-    "id_registro": {"idregistro"},
-    "institucion": {"institucion"},
-    "incertidumbre_m": {"incertidumbrem"},
+    "id_registro": {"idregistro", "gbifid"},
+    "institucion": {"institucion", "institutioncode"},
+    "incertidumbre_m": {"incertidumbrem", "coordinateuncertaintyinmeters"},
 }
-_DMS = re.compile(r"[°'\"]|[NSEWOnsewo]")
+# símbolos de grados/minutos/segundos o una letra de hemisferio pegada a un número ("20.5N", "N 20.5")
+_DMS = re.compile(r"[°º'\"]|\d\s*[NSEWOnsewo]\s*$|^\s*[NSEWOnsewo]\s*\d")
+_VACIOS = {"na", "nan", "null"}  # write.csv de R escribe NA; pandas, NaN
 
 
 def _norm_texto(nombre: str) -> str:
@@ -40,6 +46,7 @@ def _norm(nombre: str) -> str:
 
 def _numero(serie: pd.Series, nombre: str) -> pd.Series:
     serie = serie.str.strip()
+    serie = serie.mask(serie.str.lower().isin(_VACIOS), "")
     if serie.str.contains(_DMS).any():
         raise ValueError(f"La columna {nombre} parece estar en grados, minutos y segundos; "
                          "conviértela a grados decimales antes de importarla.")
@@ -53,13 +60,29 @@ def _numero(serie: pd.Series, nombre: str) -> pd.Series:
 def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     """CSV del usuario o de una fuente descargada a mano (SNIB-CONABIO, UNAM...) a las columnas de las descargas.
 
-    `fuente` queda en la columna fuente y como prefijo de los id que falten ("snib-conabio-1"). Si el
-    CSV trae `url_origen` (enlace al registro original, p. ej. SNIB -> NaturaLista) se conserva.
+    `fuente` queda en la columna fuente y como prefijo de los id que falten ("snib-conabio-1"); los id se
+    numeran por archivo. Si el CSV trae `url_origen` (enlace al registro original, p. ej. SNIB ->
+    NaturaLista) se conserva, salvo con fuente="campo" (el registro del usuario no es copia de nadie).
+    La descarga oficial de GBIF (tabuladores, gbifID...) se lee con fuente="GBIF" y conserva
+    basisOfRecord, datasetKey y license. Lee UTF-8; si no lo es, ANSI de Windows (cp1252, el "CSV" de
+    Excel) con un aviso y attrs["codificacion"] = "cp1252"; nada más se adivina.
     """
-    texto = Path(ruta).read_text(encoding="utf-8-sig")
+    datos = Path(ruta).read_bytes()
+    try:
+        texto, codificacion = datos.decode("utf-8-sig"), "utf-8"
+    except UnicodeDecodeError:
+        try:
+            texto, codificacion = datos.decode("cp1252"), "cp1252"
+        except UnicodeDecodeError as e:
+            raise ValueError(f"{Path(ruta).name} no está en UTF-8 ni en ANSI de Windows (cp1252); guárdalo "
+                             "desde Excel como «CSV UTF-8 (delimitado por comas)».") from e
+        warnings.warn(f"{Path(ruta).name} no está en UTF-8: se leyó como ANSI de Windows (cp1252). "
+                      "Revisa acentos y ñ, y dile al usuario.", UserWarning, stacklevel=2)
     cab = texto.splitlines()[0] if texto else ""
-    sep = ";" if cab.count(";") > cab.count(",") else ","
-    crudo = pd.read_csv(Path(ruta), sep=sep, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    sep = max((",", ";", "\t"), key=cab.count)  # empate: coma
+    # la descarga de GBIF (tabuladores) no usa comillas: una " suelta en una localidad juntaría filas
+    crudo = pd.read_csv(io.StringIO(texto), sep=sep, dtype=str, keep_default_na=False,
+                        quoting=csv.QUOTE_NONE if sep == "\t" else csv.QUOTE_MINIMAL)
     col = {}
     for c in crudo.columns:
         for destino, nombres in _SINONIMOS.items():
@@ -68,6 +91,9 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     for obligatoria in ("lat", "lon"):
         if obligatoria not in col:
             raise ValueError(f"El CSV no tiene columna de {'latitud' if obligatoria == 'lat' else 'longitud'}.")
+    if "especie" not in col:
+        raise ValueError("El CSV no tiene columna de especie (especie, species, scientificName o "
+                         f"nombre científico); columnas: {list(crudo.columns)}.")
     n = len(crudo)
     vacio = pd.Series([""] * n, index=crudo.index)
     out = pd.DataFrame({d: crudo[col[d]] if d in col else vacio for d in COLUMNAS})
@@ -77,11 +103,15 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     prefijo = re.sub(r"[^a-z0-9]+", "-", _norm_texto(fuente)).strip("-") or "campo"
     out.loc[sin_id, "id_registro"] = [f"{prefijo}-{i + 1}" for i in np.flatnonzero(sin_id)]
     out["fuente"] = fuente
-    url = next((c for c in crudo.columns if _norm(c) == "urlorigen"), None)
-    columnas = COLUMNAS + (["url_origen"] if url else [])
-    if url:
-        out["url_origen"] = crudo[url]
-    return out[columnas].reset_index(drop=True)
+    extras = {"url_origen": "urlorigen"} if prefijo != "campo" else {}
+    extras.update({k: _norm(k) for k in EXTRAS_GBIF})
+    for nombre, norm in extras.items():
+        c = next((c for c in crudo.columns if _norm(c) == norm), None)
+        if c is not None:
+            out[nombre] = crudo[c]
+    out = out[[c for c in out.columns if c in COLUMNAS or c in extras]].reset_index(drop=True)
+    out.attrs["codificacion"] = codificacion
+    return out
 
 
 def _clave(nombre) -> str:
@@ -255,6 +285,9 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     incert = pd.to_numeric(out["incertidumbre_m"], errors="coerce") if "incertidumbre_m" in out \
         else pd.Series(np.nan, index=out.index)
     m["incertidumbre_alta"] = ok & (incert >= umbral_incertidumbre_m)
+    base = out["basisOfRecord"] if "basisOfRecord" in out else pd.Series("", index=out.index)
+    m["base_no_silvestre"] = base.fillna("").astype(str).str.strip().str.upper().isin(
+        ["FOSSIL_SPECIMEN", "LIVING_SPECIMEN"])  # fósiles; zoológicos y jardines botánicos
     for k in MOTIVOS:
         out[f"marca_{k}"] = m[k].astype(bool)
     marcas = pd.DataFrame({k: _marca(out, k) for k in MOTIVOS_EXCLUIBLES})  # conserva las marcas previas de QGIS

@@ -402,3 +402,14 @@ def test_revision_avisa_cadena_de_nombres_aprobados(tmp_path):
     registrar(p, "nombre: Rhinella marina → Rhinella horribilis (ASW)", aprobado=True)
     r = [x for x in revisar_proyecto(p) if x["gravedad"] == "MEDIA"]
     assert len(r) == 1 and "Bufo marinus → Rhinella marina" in r[0]["detalle"]
+
+
+def test_metodos_describe_base_no_silvestre(tmp_path):
+    # auditoría 2026-12-22, tanda B2 (I6): el criterio se explica aunque exclusiones.json no traiga parametros
+    p = _limpio(tmp_path)
+    registrar(p, "exclusión: base_no_silvestre", aprobado=True)
+    _json(p / "02_depuracion" / "exclusiones.json",
+          {"motivos": ["base_no_silvestre"], "conteos": {"base_no_silvestre": 2}})
+    m = redactar_metodos(p)
+    assert ("base_no_silvestre (fósiles o ejemplares vivos en colecciones, como zoológicos o jardines botánicos "
+            "(basisOfRecord FOSSIL_SPECIMEN o LIVING_SPECIMEN de GBIF); 2 registros)") in m

@@ -80,10 +80,25 @@ print(destino.name, omitidos)
 
   `leer_csv_campo(..., fuente=)` pone esa fuente en cada fila, numera los id que falten con su
   prefijo (`snib-conabio-1`) y conserva `url_origen` si el archivo la trae (la usan los duplicados
-  y `observacion_no_vigente`). En el paso 2, el archivo que imprime va en `CRUDOS`, no en
-  `MANUALES`. Si un archivo no se lee (p. ej. la descarga oficial de GBIF viene separada por
-  tabuladores), pregunta al coordinador.
-- Sin internet, las funciones lanzan un error claro y no escriben nada: repórtalo.
+  y `observacion_no_vigente`; con la fuente por omisión, `"campo"`, no se conserva: el registro del
+  usuario no es copia de nadie). En el paso 2, el archivo que imprime va en `CRUDOS`, no en
+  `MANUALES`. **Los id se numeran por archivo**: dos archivos de la misma fuente darían
+  `snib-conabio-1` dos veces. Únelos en un solo CSV antes de convertirlos o dale a cada uno su
+  fuente (`"SNIB-CONABIO 2025"`, `"SNIB-CONABIO 2026"`).
+- **Descarga oficial de GBIF** (la del DOI; el usuario la deja descomprimida en `00_originales/`):
+  el mismo script con `FUENTE = "GBIF"`. Se lee aunque venga separada por tabuladores; conserva
+  `gbifID` como `id_registro`, la incertidumbre, la institución, `basisOfRecord`, `datasetKey` y
+  `license`. Anota en la bitácora su DOI y no la mezcles con una descarga de la API de la misma
+  especie (serían los mismos registros dos veces).
+- **Codificación:** `leer_csv_campo` lee UTF-8; si el archivo es el "CSV" de Excel en ANSI, lo lee
+  como cp1252, avisa (`UserWarning`) y deja `d.attrs["codificacion"] == "cp1252"`: dilo en el
+  informe para que el usuario revise acentos y ñ. Si tampoco es cp1252, da un error claro: pide al
+  usuario guardarlo como «CSV UTF-8». `NA`, `NaN` y `null` en latitud o longitud cuentan como vacíos
+  (`coord_vacia`), y la notación científica (`1e-3`) se lee como número.
+- Ante un timeout, una caída de conexión, un 429 o un 5xx, cada página se reintenta 3 veces
+  (esperas de 1, 2 y 4 s, o lo que pida el servicio) y entre páginas de iNaturalist hay 1 s de pausa.
+  Si aun así falla (o sin internet), lanzan un error claro que nombra la página y no escriben nada:
+  repórtalo.
 
 ## Paso 2 — Unir y marcar (script propio, no depende del paso 1)
 
@@ -162,6 +177,12 @@ Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéric
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.
 
 Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórtalas aparte.
+
+La descarga de GBIF trae además `basisOfRecord`, `datasetKey` y `license` (columnas Darwin Core
+tal cual). `marcar_registros` marca `base_no_silvestre` los `FOSSIL_SPECIMEN` (fósiles) y
+`LIVING_SPECIMEN` (ejemplares vivos de zoológicos, jardines botánicos o acuarios, a menudo fuera
+de su área natural). Es una marca para la Aprobación 3, no una exclusión. Los crudos de antes,
+sin `basisOfRecord`, no marcan a nadie (dilo en el informe: "no evaluado").
 
 Las descargas traen además la columna `coord_oculta` (True = iNaturalist publicó coordenadas
 obscurecidas o privadas; su `incertidumbre_m` es la precisión pública). `marcar_registros` la
@@ -289,6 +310,29 @@ guardar_depuracion(marcado, limpio, motivos, RUTA, parametros=PARAMETROS)  # reg
 registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} registros; motivos {motivos}")
 ```
 
+**Lista para el DOI de GBIF (derived dataset).** Con datos de la API no hay DOI de descarga; GBIF
+asigna uno si el usuario registra un "derived dataset" con cuántos registros de `limpio.csv` vienen
+de cada `datasetKey`. Script `scripts/NN_gbif_derived_dataset.py` (Python normal, consulta GBIF):
+
+```python
+import pandas as pd
+from pathlib import Path
+from mapasbio.descarga import conteo_derived_dataset
+from mapasbio.proyecto import registrar
+
+RUTA = Path(r"<ruta del proyecto>")
+limpio = pd.read_csv(RUTA / "02_depuracion" / "limpio.csv", encoding="utf-8", dtype={"id_registro": str})
+tabla = conteo_derived_dataset(limpio)   # datasetKey, count, titulo
+tabla.to_csv(RUTA / "informes" / "gbif_derived_dataset.csv", index=False, encoding="utf-8")
+registrar(RUTA, f"GBIF: lista para derived dataset con {tabla['count'].sum()} registros en {len(tabla)} "
+                "conjuntos -> informes/gbif_derived_dataset.csv")
+```
+
+iNaturalist cuenta en el conjunto "iNaturalist Research-grade Observations" de GBIF; campo, SNIB
+y UNAM no cuentan. Los registros de GBIF de crudos anteriores (sin `datasetKey`) se consultan uno
+por uno. El registro lo hace el usuario en https://www.gbif.org/derived-dataset/register con su
+cuenta (nunca manejes sus credenciales). Vuelve a generarlo si cambia `limpio.csv`.
+
 Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. `parametros` deja en
 `exclusiones.json` el umbral de cada criterio; el párrafo de métodos lo reporta junto al criterio
 (una clave desconocida da `ValueError`). Nunca registres
@@ -323,6 +367,7 @@ finally:
 
 - `00_originales/<fuente>_<fecha>.csv` (solo archivos nuevos, vía `guardar_crudo`).
 - `02_depuracion/registros_marcados.csv`, y tras la aprobación `limpio.csv` y `exclusiones.json`.
+- `informes/gbif_derived_dataset.csv` (lista para el DOI de GBIF), si hay registros de GBIF o iNaturalist.
 - `scripts/NN_*.py` numerados, `informes/NN_depuracion.md` y líneas `(ACCIÓN)` en la bitácora.
 
 ## Formato del informe
@@ -338,6 +383,7 @@ finally:
 ## Nombres sin aprobación en los registros (se dejaron tal cual): `sin_aprobar`
 ## Descarga GBIF truncada: sí/no (si sí: recomendar descarga oficial con DOI)
 ## Fechas que no se pudieron leer: n (ejemplos: ...)
+## Codificación de los CSV: los leídos como cp1252 (o "todos UTF-8")
 
 ## Marcas por motivo
 | Motivo | Registros | Ejemplos (id, especie, lat, lon, fecha) |
@@ -348,5 +394,7 @@ finally:
 ## Necesita aprobación
 Qué motivos se excluyen. Recomendación con su razón (p. ej. precision_baja es una aproximación:
 revisar ejemplos antes de excluir; coord_oculta son observaciones de iNaturalist con coordenadas
-desplazadas a propósito dentro de una celda de ~0.2°, unos 20 km: no sirven para mapas finos).
+desplazadas a propósito dentro de una celda de ~0.2°, unos 20 km: no sirven para mapas finos;
+base_no_silvestre son fósiles o ejemplares vivos en colecciones: para un mapa de distribución actual
+suele convenir excluirlos, pero lo decide el usuario).
 ```

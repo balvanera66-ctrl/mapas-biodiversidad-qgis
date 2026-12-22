@@ -226,8 +226,10 @@ dejan tal cual y se listan en su informe para que los decida el usuario.
 
 Muestra la tabla del `depurador`: cuántos registros hay por fuente, cuántos se marcaron por cada
 motivo (`coord_vacia`, `fuera_de_rango`, `coord_cero`, `precision_baja`, `duplicado`,
-`atipico_geografico`, `fuera_de_fechas`, `coord_oculta`, `incertidumbre_alta`, `en_mar`, `fuera_del_area`, `observacion_no_vigente`) con 2–3 ejemplos cada uno, fechas que no se
-pudieron leer y si la descarga de GBIF quedó truncada. El usuario elige **qué motivos** se
+`atipico_geografico`, `fuera_de_fechas`, `coord_oculta`, `incertidumbre_alta`, `base_no_silvestre`, `en_mar`, `fuera_del_area`, `observacion_no_vigente`) con 2–3 ejemplos cada uno, fechas que no se
+pudieron leer y si la descarga de GBIF quedó truncada. `base_no_silvestre` son fósiles o ejemplares
+vivos de zoológicos y jardines botánicos según GBIF (`basisOfRecord`): es una marca, no se excluye
+sin que el usuario lo apruebe. Si algún CSV se leyó como ANSI (cp1252), dilo para que revise acentos. El usuario elige **qué motivos** se
 excluyen. Por cada motivo aprobado, una llamada con este texto exacto y nada más:
 `registrar(ruta, "exclusión: <motivo>", aprobado=True)` (p. ej. `"exclusión: duplicado"`).
 Luego pide al `depurador` que genere el CSV limpio con esos motivos.

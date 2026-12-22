@@ -424,3 +424,102 @@ def test_copia_no_es_duplicado_si_el_original_no_tiene_coordenada_utilizable():
             assert m.loc[0, motivo] and not m.loc[1, "marca_duplicado"], motivo
         else:
             assert list(m["marca_duplicado"]) == [False, True]  # con coordenada utilizable se marca la copia
+
+
+# --- Auditoría 2026-12-22, tanda B2 ---
+
+def test_leer_csv_campo_excel_ansi_se_lee_como_cp1252_y_avisa(tmp_path):
+    # I2: Excel en español guarda "CSV (delimitado por comas)" en ANSI; antes daba UnicodeDecodeError crudo
+    p = tmp_path / "ansi.csv"
+    p.write_bytes("especie;latitud;longitud;institucion\nBufo marinus;20,5;-89,1;Museo de Mérida\n".encode("cp1252"))
+    with pytest.warns(UserWarning, match="cp1252"):
+        df = leer_csv_campo(p)
+    assert df.loc[0, "institucion"] == "Museo de Mérida" and df.loc[0, "lat"] == 20.5
+    assert df.attrs["codificacion"] == "cp1252"
+    utf = tmp_path / "utf.csv"
+    utf.write_text("especie,lat,lon\nBufo marinus,20.5,-89.1\n", encoding="utf-8-sig")
+    assert leer_csv_campo(utf).attrs["codificacion"] == "utf-8"
+
+
+def test_leer_csv_campo_ni_utf8_ni_cp1252_error_claro(tmp_path):
+    p = tmp_path / "raro.csv"
+    p.write_bytes(b"especie,lat,lon\nA \x81b,20.5,-89.1\n")  # 0x81 no existe en cp1252: no se adivina otra
+    with pytest.raises(ValueError, match="UTF-8"):
+        leer_csv_campo(p)
+
+
+def test_leer_csv_campo_na_nan_null_son_vacios(tmp_path):
+    # I3: write.csv de R escribe NA y pandas NaN; antes se rechazaban como grados, minutos y segundos
+    p = tmp_path / "na.csv"
+    p.write_text("especie,lat,lon\nA b,20.5,-89.1\nA b,NA,NA\nA b,NaN,nan\nA b,null,NULL\n", encoding="utf-8")
+    df = leer_csv_campo(p)
+    assert df["lat"].isna().tolist() == [False, True, True, True]
+    assert df["lon"].isna().tolist() == [False, True, True, True]
+
+
+def test_leer_csv_campo_notacion_cientifica(tmp_path):
+    p = tmp_path / "sci.csv"
+    p.write_text("especie,lat,lon\nA b,1e-3,-8.91E+01\n", encoding="utf-8")
+    df = leer_csv_campo(p)
+    assert df.loc[0, "lat"] == 0.001 and df.loc[0, "lon"] == -89.1
+
+
+@pytest.mark.parametrize("valor", ["20.5N", "20.5 N", "N20.5", "89.1 W", "19º25.9"])
+def test_leer_csv_campo_hemisferio_pegado_a_numero_es_gms(tmp_path, valor):
+    p = tmp_path / "c.csv"
+    p.write_text(f"especie,lat,lon\nA b,{valor},-89.1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="grados, minutos y segundos"):
+        leer_csv_campo(p)
+
+
+def test_leer_csv_campo_descarga_oficial_de_gbif_tsv(tmp_path):
+    # I4: la descarga "simple" de GBIF es TSV sin comillas y con nombres Darwin Core
+    p = tmp_path / "0001234-261222.csv"
+    cab = ["gbifID", "datasetKey", "species", "scientificName", "locality", "decimalLatitude", "decimalLongitude",
+           "coordinateUncertaintyInMeters", "eventDate", "basisOfRecord", "institutionCode", "license"]
+    filas = [["123", "50c9509d", "Rhinella marina", "Rhinella marina (Linnaeus, 1758)", '5 km N de "El Cielo',
+              "20.5", "-89.1", "30", "2020-01-01T00:00", "HUMAN_OBSERVATION", "iNaturalist", "CC_BY_NC_4_0"],
+             ["124", "8a9b", "Rhinella marina", "Rhinella marina", "Mérida", "20.6", "-89.2", "", "2021-02-02",
+              "PRESERVED_SPECIMEN", "UNAM", "CC0_1_0"]]
+    p.write_text("\n".join("\t".join(f) for f in [cab] + filas) + "\n", encoding="utf-8")
+    df = leer_csv_campo(p, fuente="GBIF")
+    assert len(df) == 2
+    assert list(df["id_registro"]) == ["123", "124"] and set(df["fuente"]) == {"GBIF"}
+    assert list(df["especie"]) == ["Rhinella marina", "Rhinella marina"]
+    assert list(df["incertidumbre_m"]) == ["30", ""] and list(df["institucion"]) == ["iNaturalist", "UNAM"]
+    assert list(df["datasetKey"]) == ["50c9509d", "8a9b"]
+    assert list(df["basisOfRecord"]) == ["HUMAN_OBSERVATION", "PRESERVED_SPECIMEN"]
+    assert list(df["license"]) == ["CC_BY_NC_4_0", "CC0_1_0"]
+
+
+def test_leer_csv_campo_del_usuario_no_conserva_url_origen(tmp_path):
+    # revisión de la tanda B1: el registro de campo del usuario no debe volverse copia de una observación de iNat
+    p = tmp_path / "campo.csv"
+    p.write_text("especie,lat,lon,url_origen\nA b,20.5,-89.1,https://www.inaturalist.org/observations/5\n",
+                 encoding="utf-8")
+    assert list(leer_csv_campo(p).columns) == COLUMNAS
+    assert "url_origen" in leer_csv_campo(p, fuente="SNIB-CONABIO")
+
+
+def test_leer_csv_campo_sin_columna_de_especie_error(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("taxon,lat,lon\nA b,20.5,-89.1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="especie"):
+        leer_csv_campo(p)
+
+
+def test_marca_base_no_silvestre_sin_excluir():
+    # I6: fósiles y ejemplares vivos (zoológicos, jardines botánicos) de GBIF; es una marca, no una exclusión
+    df = _df([{"lat": 20.1234 + i, "lon": -89.1234} for i in range(5)])
+    df["basisOfRecord"] = ["FOSSIL_SPECIMEN", "LIVING_SPECIMEN", "PRESERVED_SPECIMEN", np.nan, " living_specimen "]
+    out = marcar_registros(df)
+    assert len(out) == 5
+    assert list(out["marca_base_no_silvestre"]) == [True, True, False, False, True]
+    assert list(out["motivos"]) == ["base_no_silvestre", "base_no_silvestre", "", "", "base_no_silvestre"]
+    assert resumen(out)["base_no_silvestre"] == 3
+    assert len(aplicar_exclusiones(out, ["base_no_silvestre"])) == 2
+
+
+def test_sin_columna_basis_of_record_nadie_marcado():
+    out = marcar_registros(_df([{"lat": 20.1234, "lon": -89.1234}]))
+    assert list(out["marca_base_no_silvestre"]) == [False]

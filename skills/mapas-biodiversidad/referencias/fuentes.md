@@ -14,8 +14,17 @@ vigente en el sitio", no estamos seguros de los términos actuales.
   https://doi.org/10.15468/dl.xxxxxx`. El DOI solo se obtiene con la descarga oficial desde
   gbif.org con la cuenta del usuario (el plugin nunca maneja sus credenciales).
 - Límite: la API de búsqueda de ocurrencias no pagina más allá de 100 000 registros; si
-  `descargar_gbif` marca `truncado`, usa la descarga oficial. Para datos obtenidos por la API sin
-  DOI, GBIF permite registrar un "derived dataset" que asigna un DOI citable (ver gbif.org).
+  `descargar_gbif` marca `truncado`, usa la descarga oficial (TSV; se convierte con
+  `leer_csv_campo(..., fuente="GBIF")`).
+- **DOI con datos de la API ("derived dataset"):** GBIF asigna un DOI citable si el usuario registra
+  en https://www.gbif.org/derived-dataset/register la lista de `datasetKey` con cuántos registros
+  usó de cada uno. `descargar_gbif` guarda `datasetKey` y `license` de cada registro, y
+  `mapasbio.descarga.conteo_derived_dataset(limpio)` da esa lista (`datasetKey,count,titulo`, como
+  `informes/gbif_derived_dataset.csv`); las observaciones de iNaturalist cuentan en "iNaturalist
+  Research-grade Observations" (`50c9509d-22c7-4a22-a47d-8c48425ef4a7`). Cita:
+  `GBIF.org (<fecha>) Filtered export of GBIF occurrence data https://doi.org/10.15468/dd.xxxxxx`.
+- La licencia más restrictiva de los datos usados se lee en la columna `license` de los registros
+  de GBIF que quedaron en `limpio.csv`.
 
 ### iNaturalist / NaturaLista
 - URL: https://www.inaturalist.org/ · NaturaLista (México, CONABIO): https://www.naturalista.mx/

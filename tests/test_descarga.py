@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 import requests
@@ -35,7 +36,7 @@ def test_gbif_paginacion():
 
     df = descargar_gbif("Rhinella marina", BBOX, obtener=obtener)
     assert len(df) == 3
-    assert list(df.columns) == COLUMNAS + ["coord_oculta"]
+    assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license"]
     assert df.loc[0, "fuente"] == "GBIF"
     assert llamadas[0]["decimalLongitude"] == "-100.0,-90.0"
     assert llamadas[0]["decimalLatitude"] == "15.0,25.0"
@@ -97,7 +98,7 @@ def test_inat_pagina_con_id_above():
         llamadas.append(dict(params))
         return Resp(pags[len(llamadas) - 1])
 
-    df = descargar_inaturalist("X y", BBOX, obtener=obtener, por_pagina=2)
+    df = descargar_inaturalist("X y", BBOX, obtener=obtener, por_pagina=2, dormir=lambda s: None)
     assert len(df) == 3
     assert llamadas[0]["id_above"] == 0 and llamadas[1]["id_above"] == 2
 
@@ -108,7 +109,7 @@ def test_sin_resultados():
 
     for f in (descargar_gbif, descargar_inaturalist):
         df = f("X y", BBOX, obtener=obtener)
-        assert df.empty and list(df.columns) == COLUMNAS + ["coord_oculta"]
+        assert df.empty and list(df.columns)[:len(COLUMNAS) + 1] == COLUMNAS + ["coord_oculta"]
 
 
 def test_error_de_red_no_escribe(tmp_path):
@@ -117,7 +118,7 @@ def test_error_de_red_no_escribe(tmp_path):
 
     for f in (descargar_gbif, descargar_inaturalist):
         with pytest.raises(RuntimeError, match="sin conexión"):
-            f("X y", BBOX, obtener=obtener)
+            f("X y", BBOX, obtener=obtener, dormir=lambda s: None)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -173,3 +174,113 @@ def test_no_vigentes_agrega_motivo_y_compara_a_rango_de_especie():
     otra_vez = marcar_copias_no_vigentes(sin_aprobados, obtener=obtener,
                                          aprobados={"Rhinella marina": "Rhinella horribilis"})
     assert otra_vez["motivos"].tolist() == ["", "", "observacion_no_vigente", ""]  # sin repetir ni dejar la vieja
+
+
+# --- Auditoría 2026-12-22, tanda B2 ---
+
+class RespHttp(Resp):
+    def __init__(self, codigo, cabeceras=None):
+        super().__init__({})
+        self.status_code, self.headers = codigo, cabeceras or {}
+
+    def raise_for_status(self):
+        raise requests.HTTPError(f"{self.status_code} Error", response=self)
+
+
+def _falla_y_luego(errores):
+    """obtener que devuelve/lanza cada elemento de `errores` y después una página buena de GBIF."""
+    llamadas = []
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        llamadas.append(params)
+        if len(llamadas) <= len(errores):
+            e = errores[len(llamadas) - 1]
+            if isinstance(e, Exception):
+                raise e
+            return e
+        return Resp({"results": [gbif_reg(1)], "endOfRecords": True, "count": 1})
+    return obtener, llamadas
+
+
+def test_reintenta_ante_timeout_y_conexion_con_espera_exponencial():
+    # I5: un fallo pasajero en la página 150 perdía toda la descarga
+    obtener, llamadas = _falla_y_luego([requests.Timeout("lento"), requests.ConnectionError("caído")])
+    esperas = []
+    df = descargar_gbif("X y", BBOX, obtener=obtener, dormir=esperas.append)
+    assert len(df) == 1 and len(llamadas) == 3
+    assert esperas == [1, 2]
+
+
+def test_reintenta_429_y_5xx_y_respeta_retry_after():
+    obtener, _ = _falla_y_luego([RespHttp(429, {"Retry-After": "7"}), RespHttp(503)])
+    esperas = []
+    assert len(descargar_gbif("X y", BBOX, obtener=obtener, dormir=esperas.append)) == 1
+    assert esperas == [7, 2]
+
+
+def test_error_400_no_se_reintenta():
+    obtener, llamadas = _falla_y_luego([RespHttp(400)])
+    with pytest.raises(RuntimeError, match="sin conexión o error del servicio"):
+        descargar_gbif("X y", BBOX, obtener=obtener, dormir=lambda s: None)
+    assert len(llamadas) == 1
+
+
+def test_siempre_falla_error_claro_con_la_pagina():
+    paginas = [{"results": [gbif_reg(1)], "endOfRecords": False, "count": 900}]
+    llamadas = []
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        llamadas.append(params)
+        if len(llamadas) == 1:
+            return Resp(paginas[0])
+        raise requests.Timeout("lento")
+
+    esperas = []
+    with pytest.raises(RuntimeError, match=r"GBIF, página 2.*4 intentos"):
+        descargar_gbif("X y", BBOX, obtener=obtener, dormir=esperas.append)
+    assert len(llamadas) == 5 and esperas == [1, 2, 4]
+
+
+def test_inat_pausa_entre_paginas():
+    pags = [{"results": [{"id": 1}, {"id": 2}]}, {"results": [{"id": 3}, {"id": 4}]}, {"results": []}]
+    llamadas, esperas = [], []
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        llamadas.append(params)
+        return Resp(pags[len(llamadas) - 1])
+
+    descargar_inaturalist("X y", BBOX, obtener=obtener, por_pagina=2, dormir=esperas.append)
+    assert len(llamadas) == 3 and esperas == [1, 1]  # iNaturalist pide ≤ 1 petición por segundo
+
+
+def test_gbif_conserva_base_dataset_y_licencia():
+    # I6 e I7: basisOfRecord para base_no_silvestre; datasetKey y license para el derived dataset (DOI)
+    r = {**gbif_reg(1), "basisOfRecord": "FOSSIL_SPECIMEN", "datasetKey": "k1",
+         "license": "http://creativecommons.org/licenses/by/4.0/legalcode"}
+    df = descargar_gbif("X y", BBOX, obtener=lambda *a, **k: Resp({"results": [r], "endOfRecords": True}))
+    assert list(df.columns) == COLUMNAS + ["coord_oculta", "basisOfRecord", "datasetKey", "license"]
+    assert df.loc[0, "basisOfRecord"] == "FOSSIL_SPECIMEN" and df.loc[0, "datasetKey"] == "k1"
+    assert df.loc[0, "license"].endswith("by/4.0/legalcode")
+
+
+def test_conteo_derived_dataset_con_el_formato_de_los_proyectos():
+    # I7: informes/gbif_derived_dataset.csv de los proyectos reales: datasetKey,count,titulo
+    from mapasbio.descarga import INAT_EN_GBIF, conteo_derived_dataset
+    limpio = pd.DataFrame({
+        "id_registro": ["1", "2", "3", "77", "a", "c1"],
+        "fuente": ["GBIF", "GBIF", "GBIF", "iNaturalist", "SNIB-CONABIO", "campo"],
+        "datasetKey": ["k1", "k1", np.nan, np.nan, np.nan, np.nan]})  # el 3: crudo anterior sin datasetKey
+    pedidas = []
+
+    def obtener(url, params=None, headers=None, timeout=None):
+        pedidas.append(url)
+        if "/occurrence/" in url:
+            return Resp({"key": 3, "datasetKey": "k2"})
+        return Resp({"title": {"k1": "Colección A", "k2": "Colección B"}.get(url.rsplit("/", 1)[1],
+                                                                              "iNaturalist Research-grade Observations")})
+
+    t = conteo_derived_dataset(limpio, obtener=obtener)
+    assert list(t.columns) == ["datasetKey", "count", "titulo"]
+    assert t.values.tolist() == [["k1", 2, "Colección A"], [INAT_EN_GBIF, 1, "iNaturalist Research-grade Observations"],
+                                 ["k2", 1, "Colección B"]]
+    assert sum(u.endswith("/occurrence/3") for u in pedidas) == 1  # solo el que no traía datasetKey
