@@ -1,6 +1,6 @@
 # Diseño del paso 3: mapas web
 
-Fecha: 2026-12-22. Estado: por aprobar.
+Fecha: 2026-12-22. Estado: aprobado por el usuario el 2026-12-22.
 
 ## Para qué
 
@@ -96,14 +96,14 @@ Medido con los dos mapas actuales, simplificando a 500 m:
 | GBIF, *Rhinella horribilis*, 300 | 29 | 271 | 0 |
 | iNaturalist, *Paraphidippus aurantius*, 200 | 10 | 147 | 43 |
 
-- Las descargas nuevas guardan `licencia` y `titular`.
+- Las descargas nuevas guardan `license` (el nombre que ya usa GBIF) y `titular`.
 - Para los proyectos que ya existen, una consulta aparte escribe `02_depuracion/licencias.csv`. No toca
   `limpio.csv` ni `00_originales/`.
 - Al generar se pregunta si el uso es **comercial**. Si lo es, el plugin se detiene y lista las capas y los
   registros que no lo permiten o cuya licencia no se conoce. El usuario decide si los quita o si tiene permiso,
   y queda en la bitácora.
-- **Consecuencia para los encargos:** en esas muestras, un mapa pagado sin permisos perdería cerca del 90 % de los
-  registros. Conviene resolverlo antes de cobrar por mapas con estos datos.
+- Esto importa a quien cobre por un mapa: en esas muestras, sin permisos perdería cerca del 90 % de los registros.
+  No afecta a la herramienta en sí, que no incluye registros de GBIF ni de iNaturalist.
 - El pie muestra fuentes, licencias y cuántos registros hay de cada una. En la privada, cada registro lleva su
   licencia y su titular.
 - Esto ayuda a cumplir las licencias; no es una opinión legal.
