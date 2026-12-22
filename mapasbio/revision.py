@@ -16,8 +16,9 @@ import yaml
 
 from mapasbio.correcciones import aplicar_correcciones, coordenada_valida
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
+from mapasbio.nom059 import mayor_riesgo, nombres_por_especie
 from mapasbio.proyecto import aprobaciones, cargar_config
-from mapasbio.src import elegir_src
+from mapasbio.src import MEXICO, elegir_src
 from mapasbio.taxonomia import nombres_aprobados
 
 Problema = TypedDict("Problema", {"gravedad": str, "tema": str, "detalle": str})
@@ -101,6 +102,15 @@ def _lista_str(x) -> bool:
     return isinstance(x, list) and all(isinstance(i, str) for i in x)
 
 
+def _toca_mexico(config: dict) -> bool:
+    """El área cruza el rectángulo que contiene a México (también entran países vecinos)."""
+    try:
+        oeste, sur, este, norte = (float(x) for x in config["area"]["bbox"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return oeste <= MEXICO[2] and este >= MEXICO[0] and sur <= MEXICO[3] and norte >= MEXICO[1]
+
+
 def revisar_proyecto(ruta: Path) -> List[Problema]:
     ruta = Path(ruta)
     ps: List[Problema] = []
@@ -149,6 +159,29 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
                     "aprobado (saldrían como especies aparte en la leyenda): "
                     + ", ".join(f"{k or '(sin nombre)'} ({_n(int(v), 'registro', 'registros')})" for k, v in c.items())
                     + ". Armoniza los nombres (armonizar_especies) o resuelve su taxonomía.")
+
+    estatus, err = _csv(ruta / "01_taxonomia" / "nom059.csv",
+                        ["nombre_aceptado", "categoria_2010", "categoria_2026", "coincidencia"])
+    if err:
+        add("ALTA", "NOM-059", err)
+    else:
+        filas = [] if estatus is None else estatus.to_dict("records")
+        for f in filas:
+            especie, c10, c26 = f["nombre_aceptado"], f["categoria_2010"], f["categoria_2026"]
+            if not (c10 or c26):
+                continue
+            linea = f"localidades: {especie} se publican (NOM-059: {mayor_riesgo([c10, c26]) or c10 or c26})"
+            if linea not in aprobadas:
+                add("MEDIA", "NOM-059", f"{especie} está en la NOM-059 (2010: {c10 or 'no listada'}; 2026: "
+                    f"{c26 or 'no listada'}; coincidencia: {f['coincidencia']}). {f.get('detalle', '')}. Antes de "
+                    f"publicar sus localidades falta la línea aprobada «{linea}». La norma solo aplica en México.")
+        if _toca_mexico(config):
+            esperadas = nombres_por_especie([] if nombres is None else nombres.to_dict("records"))
+            sin = [e for e in esperadas if e not in {f["nombre_aceptado"] for f in filas}]
+            if estatus is None or sin:
+                add("BAJA", "NOM-059 no consultada", "El área toca México y " + (
+                    "falta 01_taxonomia/nom059.csv" if estatus is None else
+                    "01_taxonomia/nom059.csv no incluye: " + ", ".join(sin)) + " (mapasbio.nom059.guardar_estatus).")
 
     excl = ok(_json(ruta / "02_depuracion" / "exclusiones.json", dict), "Depuración") or {}
     motivos = excl.get("motivos", [])

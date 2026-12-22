@@ -231,6 +231,24 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - El plugin no asigna categorías. Las guías cuentan solo sitios de presencia actual, sin errantes;
   el plugin no puede saberlo y usa todos los registros del limpio.
 
+## NOM-059-SEMARNAT (especies en riesgo en México)
+
+Van dentro del plugin (`mapasbio/datos/nom059_*.csv`), generadas con `herramientas/generar_nom059.py` desde el
+Diario Oficial de la Federación (texto oficial, sin derechos de autor: LFDA, art. 14, fr. VIII). Consultado el
+2026-12-22. La norma solo aplica en México.
+
+- **2010 (vigente hasta el 2027-06-18):** `SEMARNAT. 2019. Modificación del Anexo Normativo III, Lista de
+  especies en riesgo de la Norma Oficial Mexicana NOM-059-SEMARNAT-2010. Diario Oficial de la Federación,
+  14 de noviembre de 2019.` https://sidof.segob.gob.mx/notas/getDoc/5578808, con la fe de erratas del 4 de
+  marzo de 2020 (https://sidof.segob.gob.mx/notas/getDoc/5588344). 2,678 filas.
+- **2026 (vigente desde el 2027-06-19):** `SEMARNAT. 2026. Norma Oficial Mexicana NOM-059-SEMARNAT-2026,
+  Protección ambiental. Especies nativas de México de flora y fauna silvestres. Categorías de riesgo. Diario
+  Oficial de la Federación, 21 de diciembre de 2026.`
+  https://dof.gob.mx/nota_detalle.php?codigo=5808289&fecha=21/12/2026. 2,759 filas.
+- EncicloVida no se usa para el estatus. El XLSX de dataMares (https://doi.org/10.6075/J0CN72FQ) tampoco: su
+  descarga está detrás de una verificación contra programas automáticos y no hizo falta, porque la lista sale
+  del texto oficial.
+
 ## Software
 
 - QGIS: `QGIS.org (<año>). QGIS Geographic Information System. QGIS Association.

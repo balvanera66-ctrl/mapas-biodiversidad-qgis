@@ -215,6 +215,11 @@ su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen
 - Por cada decisión sobre un `REVISAR` o `NO_ENCONTRADO`:
   `registrar(ruta, "nombre: <original> → <aceptado> (<fuente>)", aprobado=True)`.
 
+Muestra además la **NOM-059** (`01_taxonomia/nom059.csv`): por especie listada, la categoría de hoy, la que
+tendrá desde el 2027-06-19 y, aparte, las de `sinónimo por confirmar` y `solo subespecie` con su `detalle`,
+para que el usuario las confirme. Si ninguna aparece, di que no están en las listas, no que no estén en riesgo.
+La norma solo aplica en México.
+
 Después pide al `taxonomo` que aplique solo lo aprobado. El `depurador` solo descarga nombres
 `ACEPTADO` o con una línea `nombre: <original> → <aceptado> (…)` aprobada; los demás se omiten y
 se listan en su informe.
@@ -282,7 +287,11 @@ Muestra `05_mapas/mapa.png` (léelo con Read para verlo), los elementos faltante
 ## Aprobación 6 — Lista de problemas de la revisión
 
 Muestra `informes/revision.md`: problemas por gravedad (ALTA, MEDIA, BAJA) y el párrafo de
-métodos. Pregunta **cuáles se corrigen**. Registra la decisión:
+métodos. Pregunta **cuáles se corrigen**. Por cada problema "NOM-059", pregunta si las localidades de esa
+especie se publican tal como están (el aviso no mueve ni oculta puntos) y, solo con el sí, registra la línea
+exacta que da el problema:
+`registrar(ruta, "localidades: <especie> se publican (NOM-059: <categoría>)", aprobado=True)`.
+Registra la decisión:
 `registrar(ruta, "revisión: se corrigen <lista>; quedan <lista>", aprobado=True)`. Cada
 corrección vuelve a la fase que corresponde (con su propia aprobación) y al final se vuelve a
 correr el `revisor`.

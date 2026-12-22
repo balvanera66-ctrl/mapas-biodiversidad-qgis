@@ -44,7 +44,10 @@ print(redactar_metodos(RUTA, <VERSION>))
 especies aparte en la leyenda); cada motivo de `exclusiones.json` contra una línea
 `(APROBADO) exclusión: <motivo>` en la bitácora; exportaciones `qgz`, `png`, `pdf` y elementos
 faltantes en `mapa.json`; SRC de cada capa contra el del proyecto; capas sin fuente o licencia;
-imágenes sin crédito; scripts en `scripts/`.
+imágenes sin crédito; especies de `01_taxonomia/nom059.csv` listadas en la NOM-059 sin la línea aprobada
+`localidades: <especie> se publican (NOM-059: <categoría>)` (MEDIA; el detalle da la línea exacta), y, si el
+área toca México, que la NOM-059 se haya consultado (BAJA); scripts en `scripts/`. La NOM-059 solo aplica en
+México y no estar en sus listas no significa que la especie no esté en riesgo.
 
 ## Paso 3 — Revisión a mano (solo leer)
 

@@ -1,6 +1,7 @@
 import json
 
 import pandas as pd
+import pytest
 
 from mapasbio.proyecto import crear_proyecto, registrar
 from mapasbio.revision import escribir_informe, redactar_metodos, revisar_proyecto
@@ -14,6 +15,12 @@ def _json(p, datos):
     p.write_text(json.dumps(datos), encoding="utf-8")
 
 
+def _nom059(tmp_path, especie, c2010="", c2026="", coincidencia=""):
+    pd.DataFrame([{"nombre_aceptado": especie, "categoria_2010": c2010, "categoria_2026": c2026,
+                   "coincidencia": coincidencia, "detalle": "d"}]).to_csv(
+        tmp_path / "01_taxonomia" / "nom059.csv", index=False)
+
+
 def _limpio(tmp_path):
     """Proyecto completo y sin problemas."""
     crear_proyecto(tmp_path, {"especies": ["Bufo marinus"], "area": {"bbox": [-89.5, 20.5, -88.5, 21.3]},
@@ -22,6 +29,7 @@ def _limpio(tmp_path):
                    "autoridad": "x", "estado": "SINONIMO", "confianza": 99, "fuente": "GBIF Backbone",
                    "fecha_consulta": "2026-01-02"}]).to_csv(tmp_path / "01_taxonomia" / "nombres.csv", index=False)
     registrar(tmp_path, "nombre: Bufo marinus → Rhinella marina (GBIF Backbone Taxonomy)", aprobado=True)
+    _nom059(tmp_path, "Rhinella marina")
     registrar(tmp_path, "exclusión: sin_coordenadas", aprobado=True)
     _json(tmp_path / "02_depuracion" / "exclusiones.json",
           {"motivos": ["sin_coordenadas"], "conteos": {"sin_coordenadas": 3}, "total": 10, "conservados": 7})
@@ -237,6 +245,8 @@ def test_sinonimo_sin_aprobacion(tmp_path):
                    "fuente": "GBIF"}]).to_csv(p / "01_taxonomia" / "nombres.csv", index=False)
     (p / "proyecto.yaml").write_text("especies: [Bufo marinus, Hyla x]\narea: {bbox: [-89.5, 20.5, -88.5, 21.3]}\n"
                                      "fuentes: [gbif]\n", encoding="utf-8")
+    pd.DataFrame([{"nombre_aceptado": e, "categoria_2010": "", "categoria_2026": "", "coincidencia": ""}
+                  for e in ("Rhinella marina", "Dryophytes x")]).to_csv(p / "01_taxonomia" / "nom059.csv", index=False)
     r = revisar_proyecto(p)
     assert len(r) == 1 and r[0]["gravedad"] == "ALTA" and r[0]["tema"] == "Taxonomía"
     assert "Hyla x" in r[0]["detalle"] and "Bufo" not in r[0]["detalle"]
@@ -500,3 +510,50 @@ def test_metodos_menciona_aoo_y_eoo_solo_si_estan_calculadas(tmp_path):
     areas.write_text("especie,registros,coordenadas_distintas,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
                      "Rhinella marina,2,2,1,4,4.0,True\n", encoding="utf-8")
     assert "coordenadas ocultas no se usaron para la AOO" in redactar_metodos(p)
+
+
+def _nom(tmp_path):
+    return [p for p in revisar_proyecto(tmp_path) if p["tema"].startswith("NOM-059")]
+
+
+@pytest.mark.parametrize("c2010, c2026, coincidencia, linea", [
+    ("P", "P", "nombre", "P"),
+    ("", "A", "sinónimo por confirmar", "A"),
+    ("E", "", "solo subespecie", "E"),
+    ("Pr", "A", "nombre", "A"),  # si difieren, la línea lleva la de mayor riesgo (E > P > A > Pr)
+    ("P", "Pr", "nombre", "P"),
+])
+def test_nom059_listada_pide_la_linea_de_localidades(tmp_path, c2010, c2026, coincidencia, linea):
+    _limpio(tmp_path)
+    _nom059(tmp_path, "Rhinella marina", c2010, c2026, coincidencia)
+    exacta = f"localidades: Rhinella marina se publican (NOM-059: {linea})"
+    (p,) = _nom(tmp_path)
+    assert p["gravedad"] == "MEDIA" and p["tema"] == "NOM-059"
+    assert f"«{exacta}»" in p["detalle"] and coincidencia in p["detalle"] and "solo aplica en México" in p["detalle"]
+    assert f"2010: {c2010 or 'no listada'}" in p["detalle"] and f"2026: {c2026 or 'no listada'}" in p["detalle"]
+    registrar(tmp_path, exacta)  # una ACCIÓN no cuenta como aprobación
+    assert _nom(tmp_path)
+    registrar(tmp_path, exacta, aprobado=True)
+    assert _nom(tmp_path) == []
+
+
+@pytest.mark.parametrize("bbox, sale", [([-89.5, 20.5, -88.5, 21.3], True), ([-90, 30, -80, 40], True),
+                                        ([2.0, 41.0, 3.0, 42.0], False)])
+def test_nom059_no_consultada_solo_si_el_area_toca_mexico(tmp_path, bbox, sale):
+    _limpio(tmp_path)
+    (tmp_path / "proyecto.yaml").write_text(f"especies: [Bufo marinus]\narea: {{bbox: {bbox}}}\n", encoding="utf-8")
+    (tmp_path / "01_taxonomia" / "nom059.csv").unlink()
+    assert [(p["gravedad"], p["tema"]) for p in _nom(tmp_path)] == ([("BAJA", "NOM-059 no consultada")] if sale else [])
+
+
+def test_nom059_desactualizada_cuenta_como_no_consultada(tmp_path):
+    _limpio(tmp_path)
+    _nom059(tmp_path, "Otra especie")
+    (p,) = _nom(tmp_path)
+    assert p["tema"] == "NOM-059 no consultada" and "Rhinella marina" in p["detalle"]
+
+
+def test_nom059_ilegible_es_alta(tmp_path):
+    _limpio(tmp_path)
+    (tmp_path / "01_taxonomia" / "nom059.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    assert [p["gravedad"] for p in _nom(tmp_path)] == ["ALTA"]

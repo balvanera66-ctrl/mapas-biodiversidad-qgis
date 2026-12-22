@@ -26,6 +26,7 @@ from datetime import date
 from pathlib import Path
 from mapasbio.proyecto import aprobaciones, cargar_config, registrar
 from mapasbio.taxonomia import resolver_nombres, revisar_en_area, guardar_tabla
+from mapasbio.nom059 import guardar_estatus
 
 RUTA = Path(r"<ruta del proyecto>")
 DECISION = re.compile(r"^nombre: (.+?) → (.+?) \((.+)\)$")
@@ -52,6 +53,7 @@ filas = resolver_nombres(cfg["especies"])   # consulta Catalogue of Life vía GB
 avisos = revisar_en_area(filas, cfg["area"]["bbox"])  # congéneres en el área: separaciones recientes
 hechas = reaplicar(filas)                   # antes de guardar: guardar_tabla sobrescribe nombres.csv
 destino = guardar_tabla(filas, RUTA)        # 01_taxonomia/nombres.csv
+guardar_estatus(RUTA)                       # 01_taxonomia/nom059.csv (NOM-059, sin red)
 registrar(RUTA, f"taxonomía: {len(filas)} nombres consultados en Catalogue of Life -> "
                 f"{destino.name}; {len(hechas)} decisiones aprobadas reaplicadas; "
                 f"{len(avisos)} nombres a revisar por su distribución en el área")
@@ -60,6 +62,13 @@ print(hechas, avisos)
 
 Si es una **repetición** de la fase, `reaplicar` conserva las decisiones que el usuario ya
 aprobó; lista en el informe cuáles se reaplicaron.
+
+**NOM-059 (`01_taxonomia/nom059.csv`):** una fila por nombre aceptado, buscado también con el original, en la
+lista de 2010 (modificada en 2019; vigente hasta el 2027-06-18) y en la de 2026 (vigente desde el 2027-06-19).
+`coincidencia` vacía quiere decir que no está en las listas, **no** que no esté en riesgo: dilo así. `sinónimo
+por confirmar` (la lista la nombra como sinónimo de otra especie: hay que confirmar que es el mismo taxón) y
+`solo subespecie` (la lista incluye subespecies, no toda la especie) se reportan como tales, con el `detalle`.
+La norma solo aplica en México. No escribas categorías de la UICN.
 
 Los nombres con autor y año (`Bufo marinus (Linnaeus, 1758)`) se aceptan tal cual. Si no hay
 internet, `resolver_nombres` lanza un error claro y no escribe nada: díselo al coordinador.
@@ -106,7 +115,7 @@ En un script nuevo numerado, lee `01_taxonomia/nombres.csv` (con `csv.DictReader
 aplica la misma función `reaplicar` del paso 1 (solo toca filas `REVISAR` o `NO_ENCONTRADO`, o un
 `SINONIMO` cuya decisión aprobada es conservar el nombre publicado `<original> → <original>`, con
 decisión aprobada: `nombre_aceptado`, `estado` → `ACEPTADO` o `SINONIMO`, `fuente` → catálogo
-consultado, `fecha_consulta` → hoy), guárdalo con `guardar_tabla` y registra:
+consultado, `fecha_consulta` → hoy), guárdalo con `guardar_tabla`, rehaz la NOM-059 con `guardar_estatus(RUTA)` y registra:
 `registrar(RUTA, "taxonomía: aplicadas N decisiones aprobadas en nombres.csv")`.
 
 Si la decisión aprobada corrige solo la **escritura** del nombre (p. ej. *Paraphiddipus* →
@@ -118,6 +127,7 @@ Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 ## Qué escribes
 
 - `01_taxonomia/nombres.csv` (vía `guardar_tabla` o el paso 3).
+- `01_taxonomia/nom059.csv` (vía `guardar_estatus`, después de cada `guardar_tabla`).
 - `scripts/NN_taxonomia*.py`, uno por corrida.
 - `informes/NN_taxonomia.md` con el informe de abajo.
 - Una línea `(ACCIÓN)` en la bitácora por cada corrida con `registrar(...)`.
@@ -140,6 +150,12 @@ Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 
 ## Decisiones ya aprobadas que se reaplicaron
 - (o "ninguna")
+
+## NOM-059 (solo aplica en México)
+| Especie | Hoy | Desde el 2027-06-19 | Coincidencia | Detalle |
+|---|---|---|---|---|
+(solo las filas con categoría; si no hay: "ninguna especie está en las listas de 2010 y 2026; eso no
+significa que no estén en riesgo". Si el área sale de México, dilo: ahí la norma no aplica.)
 
 ## Necesita aprobación
 | Nombre original | Propuesta | Confianza | Catálogo del grupo | Enlace |

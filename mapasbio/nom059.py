@@ -1,0 +1,138 @@
+"""NOM-059-SEMARNAT: en qué categoría está una especie en la lista de 2010 y en la de 2026 (solo aplica en México).
+
+No estar en una lista significa solo eso: no dice que la especie no esté en riesgo.
+"""
+from __future__ import annotations
+
+import csv
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
+import pandas as pd
+
+from mapasbio.depuracion import _EPITETO, _NO_EPITETO
+from mapasbio.proyecto import escribir_atomico
+from mapasbio.taxonomia import _limpiar
+
+LISTAS = ("2010", "2026")
+# NOM-059-SEMARNAT-2026, DOF 2026-12-21 (código 5808289), transitorio PRIMERO: entra en vigor a los 180 días
+# naturales de publicada; 2026-12-21 + 180 = 2027-06-19. Hasta la víspera rige la de 2010 (modificada en 2019).
+VIGOR_2026 = date(2027, 6, 19)
+RIESGO = ["E", "P", "A", "Pr"]  # de mayor a menor
+_NIVELES = ["", "solo subespecie", "sinónimo por confirmar", "nombre"]  # de más débil a más fuerte
+COLUMNAS = ["nombre_aceptado", "nombres_buscados", "categoria_2010", "categoria_2026", "categoria_hoy",
+            "coincidencia", "detalle", "fecha_consulta"]
+
+
+def lista_vigente(hoy: date) -> str:
+    return "2026" if hoy >= VIGOR_2026 else "2010"
+
+
+def leer_lista(cual: str) -> pd.DataFrame:
+    if cual not in LISTAS:
+        raise ValueError(f"lista NOM-059 desconocida: {cual} (hay {', '.join(LISTAS)})")
+    return pd.read_csv(Path(__file__).with_name("datos") / f"nom059_{cual}.csv", encoding="utf-8", dtype=str).fillna("")
+
+
+def mayor_riesgo(categorias) -> str:
+    """La categoría de mayor riesgo entre las dadas ("" si no hay ninguna)."""
+    return min((c for c in categorias if c in RIESGO), key=RIESGO.index, default="")
+
+
+def _partes(nombre) -> tuple[str, str]:
+    """(binomio, subespecie o variedad) en minúsculas; ("", "") si no llega a especie."""
+    p = _limpiar(nombre if isinstance(nombre, str) else "").replace(",", " ").split()
+    if len(p) < 2 or p[1].lower() in ("sp.", "sp", "spp.", "spp"):
+        return "", ""
+    resto, infra = p[2:], ""
+    if resto and resto[0].lower().rstrip(".") in ("subsp", "ssp", "var"):
+        infra = resto[1].lower() if len(resto) > 1 else ""
+    elif resto and _EPITETO.match(resto[0]) and resto[0] not in _NO_EPITETO | {"poblaciones"}:
+        infra = resto[0]  # los autores empiezan con mayúscula y no entran aquí
+    return f"{p[0]} {p[1]}".lower(), infra
+
+
+@lru_cache(maxsize=None)
+def _indice(cual: str):
+    """(por binomio de la lista, por sinónimo): listas de (subespecie, nombre en la lista, categoría)."""
+    nombres, sinonimos = {}, {}
+    for f in leer_lista(cual).itertuples():
+        binomio, infra = _partes(f.nombre)
+        nombres.setdefault(binomio, []).append((infra, f.nombre, f.categoria))
+        for s in f.sinonimos.split("; "):
+            clave = _partes(s)
+            if clave[0]:
+                sinonimos.setdefault(clave, []).append((clave[1], f.nombre, f.categoria))
+    return nombres, sinonimos
+
+
+def _buscar(nombre: str, cual: str) -> tuple[int, list[str], list[str]]:
+    """(nivel en _NIVELES, textos de lo que coincidió, categorías) de un nombre en una lista."""
+    nombres, sinonimos = _indice(cual)
+    binomio, infra = _partes(nombre)
+    if not binomio:
+        return 0, [], []
+    filas = nombres.get(binomio, [])
+    exactas = [f for f in filas if f[0] == infra] or [f for f in filas if not f[0]]
+    if exactas:
+        return 3, [f"{n} ({c})" for _, n, c in exactas], [c for _, _, c in exactas]
+    sin = sinonimos.get((binomio, infra)) or sinonimos.get((binomio, ""), [])
+    if sin:
+        return 2, [f"«{nombre}» es sinónimo en la lista de {n} ({c})" for _, n, c in sin], [c for _, _, c in sin]
+    if filas:
+        return 1, [f"{n} ({c})" for _, n, c in filas], [c for _, _, c in filas]
+    return 0, [], []
+
+
+def consultar(nombres: list[str], hoy: date | None = None) -> dict:
+    """Estatus de una especie, buscada con todos sus nombres (aceptado y originales), en las dos listas.
+
+    En cada lista el nombre exacto gana al sinónimo y este a "solo subespecie"; `coincidencia` es la más
+    fuerte de las dos listas y `detalle` dice qué coincidió en cada una.
+    """
+    hoy = hoy or date.today()
+    salida, mejor, textos = {}, 0, []
+    for cual in LISTAS:
+        hallado = [_buscar(n, cual) for n in nombres]
+        nivel = max((h[0] for h in hallado), default=0)
+        halla = [h for h in hallado if h[0] == nivel] if nivel else []
+        salida[f"categoria_{cual}"] = mayor_riesgo(c for h in halla for c in h[2])
+        que = ", ".join(dict.fromkeys(t for h in halla for t in h[1]))
+        textos.append(f"{cual}: {_NIVELES[nivel]}: {que}" if nivel else f"{cual}: no está en la lista")
+        mejor = max(mejor, nivel)
+    detalle = "; ".join(textos) if mejor else (
+        "no está en la lista de 2010 ni en la de 2026; eso no significa que no esté en riesgo")
+    return {**salida, "categoria_hoy": salida[f"categoria_{lista_vigente(hoy)}"],
+            "coincidencia": _NIVELES[mejor], "detalle": detalle}
+
+
+def nombres_por_especie(filas) -> dict[str, list[str]]:
+    """De las filas de nombres.csv: nombre aceptado (o el original si aún no hay) -> todos sus nombres."""
+    grupos: dict[str, list[str]] = {}
+    for f in filas:
+        original, aceptado = ((f.get(k) or "").strip() for k in ("nombre_original", "nombre_aceptado"))
+        clave = aceptado or original
+        if clave:
+            grupos.setdefault(clave, [clave])
+            if original and original not in grupos[clave]:
+                grupos[clave].append(original)
+    return grupos
+
+
+def guardar_estatus(ruta: Path, hoy: date | None = None) -> Path:
+    """Escribe 01_taxonomia/nom059.csv desde nombres.csv, una fila por nombre aceptado."""
+    hoy = hoy or date.today()
+    carpeta = Path(ruta) / "01_taxonomia"
+    with open(carpeta / "nombres.csv", encoding="utf-8-sig", newline="") as f:
+        grupos = nombres_por_especie(csv.DictReader(f))
+    filas = [{"nombre_aceptado": especie, "nombres_buscados": "; ".join(ns), **consultar(ns, hoy),
+              "fecha_consulta": hoy.isoformat()} for especie, ns in grupos.items()]
+
+    def escribir(destino):
+        with open(destino, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=COLUMNAS)
+            w.writeheader()
+            w.writerows(filas)
+
+    return escribir_atomico(carpeta / "nom059.csv", escribir)
