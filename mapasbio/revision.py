@@ -340,6 +340,18 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     elif limpio is not None and _sin_coordenadas(limpio):
         frases.append(_no_dibujados(_sin_coordenadas(limpio)).capitalize() + " en el mapa.")
 
+    areas, _ = _csv(ruta / "informes" / "areas_uicn.csv", ["especie", "ocultos", "aoo_km2", "eoo_km2"])
+    if areas is not None and len(areas):  # ausente o ilegible: no se mencionan
+        ocultos = any(x not in ("", "0") for x in areas["ocultos"])
+        frases.append(
+            "Para cada especie se calcularon, con los registros en el área de estudio y en una proyección que "
+            "conserva áreas, el área de ocupación (AOO: celdas de 2 × 2 km, el mínimo entre varios orígenes de la "
+            "cuadrícula) y la extensión de presencia (EOO: polígono convexo mínimo, igualada a la AOO si resultó "
+            "menor), según las Red List Guidelines de la UICN (versión 16, 2024)"
+            + ("; los registros con coordenadas ocultas no se usaron para la AOO" if ocultos else "")
+            + ". No se asignan categorías de riesgo: si una especie vive también fuera del área de estudio, "
+              "estos valores no se comparan con los umbrales de la UICN.")
+
     src = _src_proyecto(config)
     if src:
         frases.append(f"El sistema de referencia de coordenadas del proyecto fue {src}.")

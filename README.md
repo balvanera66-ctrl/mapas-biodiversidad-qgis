@@ -10,7 +10,7 @@ Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, dep
 |---|---|
 | 0. Entrevista | Especies, área, tipo de mapa, destino, SRC, fuentes. Crea la carpeta del proyecto. |
 | 1. Taxonomía | Valida los nombres contra Catalogue of Life (el catálogo vigente de GBIF) y detecta sinónimos. |
-| 2. Descarga y depuración | Descarga GBIF e iNaturalist/NaturaLista; marca registros dudosos (duplicados, coordenadas vacías o en 0,0, atípicos, en el mar, etc.). |
+| 2. Descarga y depuración | Descarga GBIF e iNaturalist/NaturaLista; marca registros dudosos (duplicados, coordenadas vacías o en 0,0, atípicos, en el mar, etc.) y, ya con el limpio, calcula AOO y EOO por especie. |
 | 3. Capas y SRC | Elige el sistema de referencia, reproyecta y recorta capas. |
 | 4. Satélite (opcional) | Escenas Landsat/Sentinel con poca nubosidad. |
 | 5. Mapa | Composición en QGIS; exporta PNG a 300 ppp, PDF y `.qgz`. |
@@ -95,7 +95,7 @@ mi-proyecto/
 ├── 04_satelite/        escenas y productos
 ├── 05_mapas/           mapa.png, mapa.pdf, mapa.qgz, mapa.json, creditos.csv
 ├── scripts/            scripts numerados para regenerar el mapa
-└── informes/           informes de cada fase y revision.md
+└── informes/           informes de cada fase, areas_uicn.csv y revision.md
 ```
 
 ## Uso de IA en publicaciones
@@ -105,6 +105,7 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 ## Limitaciones conocidas
 
 - Las partes que usan PyQGIS se probaron con QGIS 3.44.16 LTR en Windows 11 (primera corrida real, diciembre de 2026: `docs/correcciones-primera-corrida.md`). Otras versiones y sistemas no se han probado.
+- Las áreas (`informes/areas_uicn.csv`: AOO en celdas de 2 × 2 km y EOO como polígono convexo mínimo, según las guías de la UICN, versión 16) son un apoyo para el artículo, no una evaluación de riesgo: nunca dan una categoría. Cubren solo el área de estudio; si la especie vive también fuera, no se comparan con los umbrales de la UICN. Tampoco distinguen registros antiguos ni errantes, y la columna `localidades` cuenta coordenadas distintas, no las localidades del criterio B.
 - El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos).
 - `cerca_de_capital` y `cerca_de_centroide` (1 km) usan tablas de Natural Earth; cada catálogo calcula el centro de un estado de forma distinta, así que un registro puesto en el centro de otro catálogo puede no marcarse. `cerca_de_institucion` (100 m) consulta GRSciColl y sin conexión queda sin evaluar. Las observaciones de iNaturalist no se evalúan.
 - Las observaciones obscurecidas o privadas de iNaturalist (p. ej. especies amenazadas) llegan con coordenadas desplazadas al azar dentro de una celda de ~0.2° (unos 20 km), no vacías. Se marcan con el motivo `coord_oculta` y su incertidumbre es la precisión pública; el plugin no puede recuperar la ubicación real.

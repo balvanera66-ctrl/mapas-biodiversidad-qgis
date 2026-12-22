@@ -374,6 +374,32 @@ Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. `parametros
 (una clave desconocida da `ValueError`). Nunca registres
 aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 
+## Paso 4 — Áreas AOO y EOO (después del limpio)
+
+Apoyo para el artículo, **no es una evaluación de riesgo**. Script `scripts/NN_areas.py` (Python normal):
+
+```python
+from pathlib import Path
+from mapasbio.areas import guardar_areas
+from mapasbio.proyecto import registrar
+
+RUTA = Path(r"<ruta del proyecto>")
+destino = guardar_areas(RUTA)   # limpio.csv + correcciones aprobadas -> informes/areas_uicn.csv
+registrar(RUTA, "áreas: AOO y EOO por especie -> informes/areas_uicn.csv")
+print(destino.read_text(encoding="utf-8"))
+```
+
+Una fila por especie: `registros`, `localidades` (coordenadas distintas; **no** son las "localidades"
+del criterio B de la UICN, que se definen por amenazas), `ocultos`, `aoo_km2` (celdas de 2 × 2 km;
+vacía si todos los registros son ocultos), `eoo_km2` (polígono convexo mínimo) y `eoo_igualada`
+(True: salió menor que la AOO y se igualó a ella). Los ocultos (`coord_oculta` y sus copias) no
+cuentan para la AOO y sí para la EOO.
+
+Pon la tabla en el informe con esta advertencia: **el cálculo cubre solo el área de estudio; si la
+especie vive también fuera, los valores no se comparan con los umbrales de la UICN.** Nunca escribas
+una categoría (CR, EN, VU). Vuelve a correr el script cada vez que cambie `limpio.csv` o se apruebe
+una corrección a mano.
+
 ## En vivo
 
 Si el coordinador dice que es modo en vivo, después de marcar deja además un script corto
@@ -405,6 +431,7 @@ finally:
 - `02_depuracion/instituciones_AAAA-MM-DD.csv` (GRSciColl, si hubo conexión).
 - `02_depuracion/registros_marcados.csv`, y tras la aprobación `limpio.csv` y `exclusiones.json`.
 - `informes/gbif_derived_dataset.csv` (lista para el DOI de GBIF), si hay registros de GBIF o iNaturalist.
+- `informes/areas_uicn.csv` (AOO y EOO por especie), después del limpio.
 - `scripts/NN_*.py` numerados, `informes/NN_depuracion.md` y líneas `(ACCIÓN)` en la bitácora.
 
 ## Formato del informe

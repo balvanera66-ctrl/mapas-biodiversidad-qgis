@@ -122,6 +122,7 @@ script.
   lo guarda en `correcciones_manuales.csv`) o `mapasbio.correcciones.rechazar(RUTA, ids)`; después
   `mapasbio.qgis.mapa.restaurar_registros(RUTA, qp)`. Mientras haya pendientes, `componer_mapa`
   se niega a rehacer el mapa.
+  Si aprobaste alguna y existe `informes/areas_uicn.csv`, rehazlo: `mapasbio.areas.guardar_areas(RUTA)`.
 - **Capas:** las de los grupos "02 Depuración", "03 Capas" y "04 Satélite" son de trabajo y no
   pasan al mapa final. Las que el usuario ponga en la raíz o en "05 Mapa" se adoptan.
 - **Opciones del mapa:** viven en `05_mapas/opciones_mapa.json`. Para cambiar el mapa edita ese
@@ -232,7 +233,9 @@ vivos de zoológicos y jardines botánicos según GBIF (`basisOfRecord`): es una
 sin que el usuario lo apruebe. Si algún CSV se leyó como ANSI (cp1252), dilo para que revise acentos. El usuario elige **qué motivos** se
 excluyen. Por cada motivo aprobado, una llamada con este texto exacto y nada más:
 `registrar(ruta, "exclusión: <motivo>", aprobado=True)` (p. ej. `"exclusión: duplicado"`).
-Luego pide al `depurador` que genere el CSV limpio con esos motivos.
+Luego pide al `depurador` que genere el CSV limpio con esos motivos y las áreas (AOO y EOO por especie,
+`informes/areas_uicn.csv`). Al mostrarlas, di que cubren solo el área de estudio: si la especie vive
+también fuera, no se comparan con los umbrales de la UICN. Nunca les asignes una categoría (CR, EN, VU).
 
 Muestra también los **nombres armonizados** del informe (`cambios`: publicado → aceptado
 aprobado, con conteos), resaltando los "llevado a rango de especie" (subespecies de iNaturalist
