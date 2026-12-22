@@ -127,3 +127,6 @@ Tres hallazgos de corrección científica, cada uno con su prueba:
   muestra los nombres armonizados y los sin aprobar, con cómo resolverlos. En el marcado, los CSV
   del usuario van primero (entre duplicados se conserva su registro). `parametros` valida tipos.
   El revisor avisa (MEDIA) de cadenas de nombres aprobados (A → B y B → C).
+  Una copia con `url_origen` (SNIB de NaturaLista) ya no puede quedarse como el registro conservado
+  y dejar a su original marcado como duplicado: de una misma observación sobrevive exactamente un
+  registro en cualquier orden de entrada (antes, con SNIB primero, se perdían los dos).

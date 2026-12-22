@@ -61,8 +61,11 @@ print(destino.name, omitidos)
 - **GBIF + iNaturalist:** las observaciones de grado de investigación de iNaturalist ya llegan a
   GBIF. Si se piden ambas fuentes, avísalo: habrá duplicados entre fuentes.
 - **SNIB-CONABIO y datos abiertos UNAM:** se descargan a mano; el usuario deja el CSV en
-  `00_originales/` y lo lees con `leer_csv_campo` en el paso 2. Si un archivo no se lee (p. ej.
-  la descarga oficial de GBIF viene separada por tabuladores), pregunta al coordinador.
+  `00_originales/`. Conviértelo en un script `scripts/NN_snib.py` a las columnas de las descargas
+  (`leer_csv_campo`, más `url_origen` del original si lo trae: lo usan los duplicados y
+  `observacion_no_vigente`) y guárdalo con `guardar_crudo(..., "SNIB-CONABIO")`; en el paso 2 va en
+  `CRUDOS`, no en `MANUALES`. Si un archivo no se lee (p. ej. la descarga oficial de GBIF viene
+  separada por tabuladores), pregunta al coordinador.
 - Sin internet, las funciones lanzan un error claro y no escriben nada: repórtalo.
 
 ## Paso 2 — Unir y marcar (script propio, no depende del paso 1)
@@ -80,8 +83,8 @@ from mapasbio.taxonomia import nombres_aprobados
 RUTA = Path(r"<ruta del proyecto>")
 ORIG = RUTA / "00_originales"
 cfg = cargar_config(RUTA)
-CRUDOS = ["GBIF_AAAA-MM-DD.csv", "iNaturalist_AAAA-MM-DD.csv"]   # de guardar_crudo
-MANUALES = {"campo.csv": "campo"}          # CSV del usuario, SNIB, UNAM...: {archivo: fuente}; {} si no hay
+CRUDOS = ["iNaturalist_AAAA-MM-DD.csv", "GBIF_AAAA-MM-DD.csv", "SNIB-CONABIO_AAAA-MM-DD.csv"]  # de guardar_crudo
+MANUALES = {"campo.csv": "campo"}          # solo los datos de campo del usuario: {archivo: fuente}; {} si no hay
 partes = []
 for archivo, fuente in MANUALES.items():   # primero: entre duplicados se conserva el primero
     if (ORIG / archivo).exists():
@@ -112,19 +115,18 @@ duplicados entre fuentes (que se buscan por especie y fecha) y los atípicos no 
 juntos. `armonizar_especies` pone en `especie` el nombre aceptado **solo** de los nombres
 aprobados en la Aprobación 2 (`ACEPTADO`, o `SINONIMO` con su línea `nombre: … → … (…)`), con o
 sin autor, y deja el nombre publicado en `especie_publicada`. Un nombre de más de dos palabras
-(subespecie, variedad) se lleva a la especie solo si esa especie está aprobada. Lo demás **no se
-toca**: pon `sin_aprobar` en el informe ("Nombres sin aprobación en los registros") y pregunta al
+solo se lleva a la especie si es un trinomio simple ("Género especie subespecie", tercer epíteto
+en minúsculas; no complex, var, group ni híbrido) **de iNaturalist** (su descarga trae los
+descendientes del taxón consultado) y esa especie está aprobada. De cualquier otra fuente, y los
+híbridos (×, x), "?", cf., aff., sensu lato o con autor sin paréntesis, quedan en `sin_aprobar`.
+Lo demás **no se toca**: pon `sin_aprobar` en el informe ("Nombres sin aprobación en los registros") y pregunta al
 coordinador; el revisor los marca ALTA si llegan a `limpio.csv`. Pon `cambios` en el informe y
 separa los "llevado a rango de especie".
-
-Solo se lleva a la especie un trinomio simple ("Género especie subespecie", tercer epíteto en
-minúsculas) de **iNaturalist**, cuya descarga trae los descendientes del taxón consultado. De
-cualquier otra fuente, y los híbridos (×, x), "?", cf., aff., sensu lato o con autor sin
-paréntesis, quedan en `sin_aprobar`.
 
 **Cómo se resuelve un nombre de `sin_aprobar`** (nada se renombra ni se excluye sin el usuario):
 - Si el usuario quiere esos registros con un nombre: agrega el nombre a `especies` de
   `proyecto.yaml`, vuelve a correr la taxonomía (`taxonomo`) y apruébalo en la Aprobación 2;
+  si su nombre aceptado no se había descargado, repite el paso 1 (descarga) antes del marcado;
   luego se rehace el marcado.
 - Si rechazó el sinónimo pero quiere conservar el nombre publicado tal cual: registra
   `nombre: <original> → <original> (decisión de los autores)` como aprobado y pide al `taxonomo`
@@ -134,10 +136,10 @@ paréntesis, quedan en `sin_aprobar`.
 
 
 **Orden:** entre duplicados (misma especie y fecha a pocos metros) `marcar_registros` conserva el
-primero y marca `duplicado` los demás. Por eso van primero los CSV del usuario (`MANUALES`, sus
-propios datos de campo, empezando por el suyo): se conserva su registro y la copia de GBIF queda
-marcada. Si hay SNIB y iNaturalist, pon iNaturalist antes que SNIB (la observación original antes
-de su copia).
+primero y marca `duplicado` los demás. Por eso van primero los datos de campo del usuario
+(`MANUALES`): se conserva su registro y la copia de GBIF queda marcada. Una copia con `url_origen`
+(p. ej. SNIB de NaturaLista) nunca es la que se conserva si su original está en los datos, en
+cualquier orden; aun así, deja SNIB al final de `CRUDOS`.
 
 Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéricos, sin columna de
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.

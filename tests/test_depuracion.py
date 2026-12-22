@@ -370,3 +370,30 @@ def test_guardar_depuracion_valida_tipos_de_parametros(tmp_path):
         with pytest.raises(ValueError):
             guardar_depuracion(marcado, marcado, [], tmp_path, parametros=malo)
     guardar_depuracion(marcado, marcado, [], tmp_path, parametros={"fechas": None, "margen_en_mar_m": 0})
+
+
+def test_una_misma_observacion_conserva_exactamente_un_registro_en_cualquier_orden():
+    # revisión de la tanda B1 (ronda 2): con SNIB antes que iNaturalist, la copia de SNIB conservaba el
+    # lugar, la original de iNaturalist quedaba como duplicado y la copia también (por url_origen):
+    # la observación desaparecía de limpio.csv
+    from itertools import permutations
+    base = {"especie": "Rhinella horribilis", "lat": 20.1234, "lon": -89.5678, "fecha": "2021-03-04",
+            "institucion": "", "incertidumbre_m": "", "url_origen": ""}
+    filas = [{**base, "id_registro": "campo-1", "fuente": "campo"},
+             {**base, "id_registro": "777", "fuente": "GBIF"},
+             {**base, "id_registro": "555", "fuente": "iNaturalist"},
+             {**base, "id_registro": "S1", "fuente": "SNIB-CONABIO",
+              "url_origen": "https://www.inaturalist.org/observations/555"}]
+    for n in (2, 4):
+        for orden in permutations(filas[-n:] if n == 2 else filas):
+            m = marcar_registros(pd.DataFrame(list(orden)))
+            vivos = m.loc[~m["marca_duplicado"], "fuente"].tolist()
+            assert len(vivos) == 1 and vivos != ["SNIB-CONABIO"], [f["fuente"] for f in orden]
+
+
+def test_armonizar_no_lleva_complejos_ni_rangos_de_inaturalist_a_la_especie():
+    from mapasbio.depuracion import armonizar_especies
+    df = _df([{"especie": n, "lat": 20.1, "lon": -89.1, "fuente": "iNaturalist"}
+              for n in ("Rhinella marina complex", "Rhinella marina var", "Rhinella marina group")])
+    out, cambios, _ = armonizar_especies(df, {"Rhinella marina": "Rhinella marina"})
+    assert cambios == [] and list(out["especie"]) == list(out["especie_publicada"])

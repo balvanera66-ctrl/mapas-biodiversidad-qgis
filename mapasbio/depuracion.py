@@ -82,6 +82,7 @@ def _claves_aprobadas(aprobados: dict[str, str]) -> dict[str, str]:
 
 
 _EPITETO = re.compile(r"^[a-z][a-z-]+$")
+_NO_EPITETO = {"x", "complex", "group", "var", "subsp", "ssp", "forma", "agg"}  # rangos o híbridos, no subespecies
 
 
 def binomio_de_trinomio(nombre) -> str | None:
@@ -91,7 +92,7 @@ def binomio_de_trinomio(nombre) -> str | None:
     autores o más de tres palabras no se adivinan.
     """
     palabras = _limpiar(nombre if isinstance(nombre, str) else "").split()
-    if len(palabras) == 3 and _EPITETO.match(palabras[2]) and palabras[2] != "x":
+    if len(palabras) == 3 and _EPITETO.match(palabras[2]) and palabras[2] not in _NO_EPITETO:
         return " ".join(palabras[:2])
     return None
 
@@ -184,12 +185,23 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
     # Duplicados por distancia real dentro de cada (especie, fecha): redondear partía pares a milímetros
     # de distancia en celdas distintas (19.3695 -> 19.370, 19.3694998 -> 19.369; segunda corrida real).
     umbral_m = 111_320 / 10 ** decimales_duplicado
+    # copia que enlaza al registro original ya presente (p. ej. SNIB -> iNat o GBIF)
+    copia = pd.Series(False, index=out.index)
+    if "url_origen" in out:
+        url = out["url_origen"].fillna("").astype(str)
+        fuente = out["fuente"].astype(str).str.lower()
+        for patron, nombre in ((r"inaturalist\.org/observations/(\d+)", "inaturalist"),
+                               (r"gbif\.org/occurrence/(\d+)", "gbif")):
+            enlazada = url.str.extract(patron)[0]
+            presentes = set(out.loc[fuente == nombre, "id_registro"].astype(str))
+            copia = copia | enlazada.isin(presentes)
     grupo = pd.Series(-1, index=out.index)
-    m["duplicado"] = pd.Series(False, index=out.index)
+    m["duplicado"] = ok & copia
     fechas_str = out["fecha"].fillna("").astype(str)
     for _, idx in out[ok].groupby([out["especie"].astype(str), fechas_str]).groups.items():
         reps = []  # (índice del primero, lat, lon)
-        for i in idx:
+        # las copias al final: nunca son el registro que se conserva si su original está (sin importar el orden)
+        for i in sorted(idx, key=lambda i: bool(copia[i])):
             for k, la, lo in reps:
                 if _haversine_km(lat[i], lon[i], la, lo) * 1000 <= umbral_m:
                     grupo[i] = k
@@ -198,14 +210,6 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
             else:
                 reps.append((i, lat[i], lon[i]))
                 grupo[i] = i
-    if "url_origen" in out:  # copia que enlaza al registro original ya presente (p. ej. SNIB -> iNat o GBIF)
-        url = out["url_origen"].fillna("").astype(str)
-        fuente = out["fuente"].astype(str).str.lower()
-        for patron, nombre in ((r"inaturalist\.org/observations/(\d+)", "inaturalist"),
-                               (r"gbif\.org/occurrence/(\d+)", "gbif")):
-            enlazada = url.str.extract(patron)[0]
-            presentes = set(out.loc[fuente == nombre, "id_registro"].astype(str))
-            m["duplicado"] = m["duplicado"] | (ok & enlazada.isin(presentes))
     # Distancia al vecino más cercano (otra coordenada de la misma especie). La distancia al centro de
     # los registros marcaba zonas enteras de la distribución nativa cuando los datos se concentran
     # en una ciudad (primera corrida real: 187 registros del suroeste de Yucatán).

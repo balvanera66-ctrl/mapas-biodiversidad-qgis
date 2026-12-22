@@ -240,6 +240,7 @@ cual y saldrían como especies aparte. Pregunta qué hacer con cada uno de estos
 **Cómo se resuelve un nombre de `sin_aprobar`** (nada se renombra ni se excluye sin el usuario):
 - Si el usuario quiere esos registros con un nombre: agrega el nombre a `especies` de
   `proyecto.yaml`, vuelve a correr la taxonomía (`taxonomo`) y apruébalo en la Aprobación 2;
+  si su nombre aceptado no se había descargado, repite el paso 1 (descarga) antes del marcado;
   luego se rehace el marcado.
 - Si rechazó el sinónimo pero quiere conservar el nombre publicado tal cual: registra
   `nombre: <original> → <original> (decisión de los autores)` como aprobado y pide al `taxonomo`
