@@ -57,6 +57,7 @@ from mapasbio.qgis.estado import (
     _clave_capa,
     _estilo_hash,
     _puntos_hash,
+    _registros_pendientes,
     foto,
     guardar_aplicado,
     guardar_foto,
@@ -268,11 +269,13 @@ def _sin_pendientes(proyecto: Path) -> None:
                          "(correcciones.aprobar / correcciones.rechazar) antes de rehacer el mapa.")
 
 
-def _puntos_temporales(proyecto: Path, puntos, crs_id: str) -> QgsVectorLayer:
-    """Capa en memoria de los puntos (normalmente limpio.csv) con las correcciones aprobadas, en crs_id."""
+def _puntos_temporales(proyecto: Path, puntos, crs_id: str, con_pendientes: bool = False) -> QgsVectorLayer:
+    """Capa en memoria de los puntos (normalmente limpio.csv) con las correcciones aprobadas (y las
+    pendientes, si se piden), en crs_id."""
     from mapasbio import correcciones
 
-    return cargar_puntos(correcciones.puntos_corregidos(proyecto, _ruta(proyecto, puntos)), crs_id)
+    csv = correcciones.puntos_corregidos(proyecto, _ruta(proyecto, puntos))
+    return cargar_puntos(correcciones.con_pendientes(proyecto) if con_pendientes else csv, crs_id)
 
 
 def _escribir_registros(qp: QgsProject, proyecto: Path, temporal: QgsVectorLayer) -> Path:
@@ -288,6 +291,9 @@ def _escribir_registros(qp: QgsProject, proyecto: Path, temporal: QgsVectorLayer
         temporal, str(gpkg), qp.transformContext(), opc)[:2]
     if estado != QgsVectorFileWriter.NoError:
         raise RuntimeError(f"No se pudo escribir {gpkg}: {mensaje}")
+    from mapasbio.correcciones import RECHAZADAS
+
+    (proyecto / RECHAZADAS).unlink(missing_ok=True)  # lo rechazado ya no está en la capa
     return gpkg
 
 
@@ -299,19 +305,27 @@ def _recargar(capa: QgsVectorLayer) -> None:
 
 
 def restaurar_registros(proyecto: Path, qp: QgsProject) -> None:
-    """Rehace la capa "Registros" (registros.gpkg) desde los puntos y las correcciones aprobadas, sin
-    rehacer el mapa: lo rechazado vuelve a como estaba. La foto queda con los puntos nuevos."""
+    """Rehace la capa "Registros" (registros.gpkg) sin rehacer el mapa: lo rechazado vuelve a como estaba.
+
+    Antes guarda como pendiente cualquier otro cambio en la capa (también sin sincronizar o sin guardar),
+    y la capa queda con los puntos, las correcciones aprobadas y las pendientes. La foto queda con los
+    puntos nuevos."""
     proyecto = Path(proyecto)
-    capas, puntos = qp.mapLayersByName("Registros"), leer_opciones(proyecto).get("puntos")
+    opciones = leer_opciones(proyecto)
+    capas, puntos = qp.mapLayersByName("Registros"), opciones.get("puntos")
     if not capas or not puntos:
         raise ValueError("No hay capa 'Registros' u opción 'puntos': compón el mapa primero (componer_mapa).")
-    _escribir_registros(qp, proyecto, _puntos_temporales(proyecto, puntos, capas[0].crs().authid()))
-    _recargar(capas[0])
+    n = _registros_pendientes(proyecto, qp, opciones)
+    if n is None:
+        raise ValueError(f"Los puntos de {puntos} no tienen 'id_registro': no se puede rehacer la capa sin "
+                         "perder lo editado a mano.")
+    _escribir_registros(qp, proyecto, _puntos_temporales(proyecto, puntos, capas[0].crs().authid(), True))
+    _recargar(capas[0])  # lo que tenía el buffer de edición ya quedó pendiente y escrito
     actual = leer_foto(proyecto)
     if actual is not None:
         actual["puntos_hash"] = _puntos_hash(qp)
         guardar_foto(proyecto, actual)
-    registrar(proyecto, "capa Registros rehecha desde los puntos y las correcciones aprobadas")
+    registrar(proyecto, f"capa Registros rehecha desde los puntos y las correcciones aprobadas; pendientes: {n}")
 
 
 def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: bool = True) -> dict:

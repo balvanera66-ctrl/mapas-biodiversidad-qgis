@@ -16,7 +16,9 @@ from mapasbio.proyecto import registrar
 COLUMNAS = ["id_registro", "accion", "lat_antes", "lon_antes", "lat", "lon", "especie", "motivo", "fecha"]
 PENDIENTES = "02_depuracion/correcciones_pendientes.csv"
 MANUALES = "02_depuracion/correcciones_manuales.csv"
-PUNTOS = "05_mapas/estado/puntos.csv"  # lo último que se escribió en registros.gpkg (grados, EPSG:4326)
+PUNTOS = "05_mapas/estado/puntos.csv"  # limpio + aprobadas: contra esto se buscan los cambios (EPSG:4326)
+CAPA = "05_mapas/estado/capa.csv"  # PUNTOS + pendientes: lo que muestra la capa mientras se decide
+RECHAZADAS = "05_mapas/estado/rechazadas.csv"  # siguen en la capa hasta rehacerla: no se vuelven a pedir
 TOLERANCIA = 1e-7  # grados
 
 
@@ -58,11 +60,31 @@ def aplicar_correcciones(limpio: pd.DataFrame, correcciones: pd.DataFrame) -> pd
 
 def puntos_corregidos(proyecto: Path, puntos) -> Path:
     """Escribe en PUNTOS los puntos (normalmente limpio.csv) con las correcciones aprobadas y da su ruta."""
-    limpio = pd.read_csv(Path(proyecto) / puntos, dtype=str, keep_default_na=False, encoding="utf-8")
+    limpio = _leer_csv(Path(proyecto) / puntos)
     destino = Path(proyecto) / PUNTOS
     destino.parent.mkdir(parents=True, exist_ok=True)
     aplicar_correcciones(limpio, leer(proyecto, MANUALES)).to_csv(destino, index=False, encoding="utf-8")
     return destino
+
+
+def _leer_csv(archivo: Path) -> pd.DataFrame:
+    return pd.read_csv(archivo, dtype=str, keep_default_na=False, encoding="utf-8")
+
+
+def con_pendientes(proyecto: Path) -> Path:
+    """Escribe en CAPA los PUNTOS con las correcciones pendientes encima y da su ruta."""
+    destino = Path(proyecto) / CAPA
+    aplicar_correcciones(_leer_csv(Path(proyecto) / PUNTOS), leer(proyecto, PENDIENTES)).to_csv(
+        destino, index=False, encoding="utf-8")
+    return destino
+
+
+def _misma(a, b) -> bool:
+    """El mismo cambio: misma acción, mismo registro (los agregados se reconocen por lugar) y mismo lugar."""
+    if a["accion"] != b["accion"] or (a["accion"] != "agregar" and str(a["id_registro"]) != str(b["id_registro"])):
+        return False
+    return a["accion"] == "borrar" or (abs(float(a["lat"]) - float(b["lat"])) <= TOLERANCIA
+                                       and abs(float(a["lon"]) - float(b["lon"])) <= TOLERANCIA)
 
 
 def _ultimo_manual(proyecto: Path) -> int:
@@ -72,13 +94,23 @@ def _ultimo_manual(proyecto: Path) -> int:
 
 
 def guardar_pendientes(proyecto: Path, filas: pd.DataFrame) -> int:
-    """Reemplaza las pendientes por filas (todo lo que hoy difiere de lo esperado); los puntos agregados
-    sin identificador reciben manual-<n>. Devuelve cuántas quedaron."""
+    """Reemplaza las pendientes por filas (todo lo que hoy difiere de lo esperado) menos lo ya rechazado;
+    un punto agregado sin identificador conserva el manual-<n> que ya tenía pendiente o recibe uno nuevo.
+    Devuelve cuántas quedaron."""
     filas = filas.reindex(columns=COLUMNAS).astype(object).fillna("").astype(str).reset_index(drop=True)
+    rechazadas = leer(proyecto, RECHAZADAS).to_dict("records")
+    queda = [not any(_misma(f, r) for r in rechazadas) for f in filas.to_dict("records")]
+    filas = filas[pd.Series(queda, index=filas.index, dtype=bool)].reset_index(drop=True)
+    previas = [p for p in leer(proyecto, PENDIENTES).to_dict("records") if p["accion"] == "agregar"]
     n = _ultimo_manual(proyecto)
     for i in filas.index[(filas["accion"] == "agregar") & (filas["id_registro"] == "")]:
-        n += 1
-        filas.at[i, "id_registro"] = f"manual-{n}"
+        previa = next((p for p in previas if _misma(filas.loc[i], p)), None)
+        if previa is not None:
+            previas.remove(previa)
+            filas.at[i, "id_registro"] = previa["id_registro"]
+        else:
+            n += 1
+            filas.at[i, "id_registro"] = f"manual-{n}"
     _guardar(proyecto, PENDIENTES, filas)
     return len(filas)
 
@@ -104,16 +136,26 @@ def aprobar(proyecto: Path, ids: list[str], motivo: str) -> int:
     elegidas, resto = _elegir(proyecto, ids)
     elegidas = elegidas.assign(motivo=motivo.strip(), fecha=date.today().isoformat())
     manuales = leer(proyecto, MANUALES)
-    _guardar(proyecto, MANUALES, elegidas if manuales.empty else pd.concat([manuales, elegidas]))
+    todas = elegidas if manuales.empty else pd.concat([manuales, elegidas])
+    _guardar(proyecto, MANUALES, todas.drop_duplicates(["id_registro", "accion"], keep="last"))
     _guardar(proyecto, PENDIENTES, resto)
+    puntos = Path(proyecto) / PUNTOS
+    if puntos.exists():  # lo aprobado pasa a ser lo esperado: no se vuelve a detectar como cambio
+        base = _leer_csv(puntos)
+        existe = elegidas["id_registro"].isin(base["id_registro"]) if "id_registro" in base else False
+        nuevas = elegidas[(elegidas["accion"] == "agregar") != existe]  # lo que ya está en la base no se repite
+        aplicar_correcciones(base, nuevas).to_csv(puntos, index=False, encoding="utf-8")
     registrar(proyecto, f"(MANUAL) corrección de registros: {_detalle(elegidas)}; motivo: {motivo.strip()}",
               aprobado=True)
     return len(elegidas)
 
 
 def rechazar(proyecto: Path, ids: list[str]) -> int:
-    """Quita esas correcciones de pendientes (el punto vuelve a como estaba al rehacer la capa)."""
+    """Quita esas correcciones de pendientes; el punto vuelve a como estaba al rehacer la capa
+    (restaurar_registros o componer_mapa) y hasta entonces no se vuelve a pedir."""
     elegidas, resto = _elegir(proyecto, ids)
+    rechazadas = leer(proyecto, RECHAZADAS)
+    _guardar(proyecto, RECHAZADAS, elegidas if rechazadas.empty else pd.concat([rechazadas, elegidas]))
     _guardar(proyecto, PENDIENTES, resto)
     registrar(proyecto, f"(MANUAL) corrección de registros rechazada: {_detalle(elegidas)}")
     return len(elegidas)

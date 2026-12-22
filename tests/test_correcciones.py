@@ -78,3 +78,32 @@ def test_rechazar_no_deja_rastro_en_manuales(tmp_path):
     assert cor.rechazar(raiz, ["2", "3"]) == 2
     assert cor.leer(raiz, cor.MANUALES).empty and cor.leer(raiz, cor.PENDIENTES).empty
     assert "rechazada" in (raiz / "bitacora.md").read_text(encoding="utf-8")
+
+
+def test_aprobar_actualiza_lo_esperado_sin_duplicar(tmp_path):
+    raiz = _con_pendiente(tmp_path)
+    (raiz / "05_mapas" / "estado").mkdir(parents=True)
+    _limpio().to_csv(raiz / cor.PUNTOS, index=False)
+    cor.aprobar(raiz, ["3"], "duplicado")
+    assert cor._leer_csv(raiz / cor.PUNTOS)["id_registro"].tolist() == ["1", "2"]
+    cor.guardar_pendientes(raiz, pd.DataFrame([_fila(id_registro="3", accion="borrar")]))  # mismo cambio otra vez
+    cor.aprobar(raiz, ["3"], "duplicado")
+    assert cor.leer(raiz, cor.MANUALES)["id_registro"].tolist() == ["3"]
+
+
+def test_rechazada_no_se_vuelve_a_pedir(tmp_path):
+    raiz = _con_pendiente(tmp_path)
+    cor.rechazar(raiz, ["2"])
+    filas = pd.DataFrame([_fila(id_registro="2", accion="mover", lat="20.9", lon="-88.6"),
+                          _fila(id_registro="1", accion="mover", lat="21.5", lon="-89.0")])
+    assert cor.guardar_pendientes(raiz, filas) == 1
+    assert cor.leer(raiz, cor.PENDIENTES)["id_registro"].tolist() == ["1"]
+
+
+def test_agregado_pendiente_conserva_su_id(tmp_path):
+    crear_proyecto(tmp_path, {"especies": ["Bufo marinus"]})
+    agregado = _fila(accion="agregar", lat=21.1, lon=-89.1)
+    cor.guardar_pendientes(tmp_path, pd.DataFrame([agregado]))
+    cor.guardar_pendientes(tmp_path, pd.DataFrame([agregado, _fila(accion="agregar", lat=21.3, lon=-89.0)]))
+    assert cor.leer(tmp_path, cor.PENDIENTES)["id_registro"].tolist() == ["manual-1", "manual-2"]
+    assert cor.aprobar(tmp_path, ["manual-1"], "visto en campo") == 1

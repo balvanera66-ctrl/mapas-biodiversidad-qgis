@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from qgis.core import (
@@ -171,8 +172,9 @@ def _texto(valor) -> str:
 
 def cambios_en_registros(capa: QgsVectorLayer, esperado):
     """Diferencias de la capa con los puntos esperados (DataFrame con id_registro, lat, lon, especie) por
-    id_registro, en grados (EPSG:4326) con tolerancia de TOLERANCIA. Filas con COLUMNAS sin motivo ni fecha;
-    los puntos nuevos (o con un id ajeno o repetido) van como "agregar" sin id."""
+    id_registro, en grados (EPSG:4326) con tolerancia de TOLERANCIA. Filas con COLUMNAS sin motivo ni fecha.
+    Un punto sin id que está donde un esperado que falta es ese registro (agregado ya aprobado); los demás
+    puntos nuevos van como "agregar" (conservan su manual-<n>; un id ajeno o repetido se quita)."""
     import pandas as pd
 
     from mapasbio.correcciones import COLUMNAS, TOLERANCIA
@@ -181,19 +183,29 @@ def cambios_en_registros(capa: QgsVectorLayer, esperado):
                                       QgsProject.instance().transformContext())
     antes = {str(e["id_registro"]): e for e in esperado.to_dict("records")}
     i_id, i_esp = capa.fields().indexOf("id_registro"), capa.fields().indexOf("especie")
-    filas, vistos = [], set()
+    filas, nuevos, vistos = [], [], set()
     for f in capa.getFeatures():
         p = a_grados.transform(f.geometry().asPoint())
         clave = _texto(f.attribute(i_id)) if i_id >= 0 else ""
         if clave not in antes or clave in vistos:
-            filas.append({"id_registro": "", "accion": "agregar", "lat": p.y(), "lon": p.x(),
-                          "especie": _texto(f.attribute(i_esp)) if i_esp >= 0 else ""})
+            propio = re.fullmatch(r"manual-\d+", clave) and clave not in vistos
+            vistos.add(clave)
+            nuevos.append({"id_registro": clave if propio else "", "accion": "agregar", "lat": p.y(), "lon": p.x(),
+                           "especie": _texto(f.attribute(i_esp)) if i_esp >= 0 else ""})
             continue
         vistos.add(clave)
         e = antes[clave]
         if abs(float(e["lat"]) - p.y()) > TOLERANCIA or abs(float(e["lon"]) - p.x()) > TOLERANCIA:
             filas.append({"id_registro": clave, "accion": "mover", "lat_antes": e["lat"], "lon_antes": e["lon"],
                           "lat": p.y(), "lon": p.x(), "especie": e.get("especie", "")})
+    for n in [n for n in nuevos if not n["id_registro"]]:
+        igual = next((k for k, e in antes.items() if k not in vistos
+                      and abs(float(e["lat"]) - n["lat"]) <= TOLERANCIA and abs(float(e["lon"]) - n["lon"]) <= TOLERANCIA),
+                     None)
+        if igual is not None:
+            vistos.add(igual)
+            nuevos.remove(n)
+    filas += nuevos
     filas += [{"id_registro": k, "accion": "borrar", "lat_antes": e["lat"], "lon_antes": e["lon"],
                "especie": e.get("especie", "")} for k, e in antes.items() if k not in vistos]
     return pd.DataFrame(filas, columns=[c for c in COLUMNAS if c not in ("motivo", "fecha")])

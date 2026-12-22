@@ -226,3 +226,43 @@ def test_punto_agregado_y_borrado(tmp_path):
     correcciones.rechazar(raiz, ["manual-1", "3"])
     mapa.restaurar_registros(raiz, qp)
     assert not capa.isEditable() and sorted(_grados(capa)) == ["1", "2", "3"]
+
+
+def test_aprobar_y_editar_otro_punto(tmp_path):
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    capa = qp.mapLayersByName("Registros")[0]
+    assert capa.startEditing()
+    capa.deleteFeature(next(f.id() for f in capa.getFeatures() if str(f["id_registro"]) == "3"))
+    assert capa.commitChanges()
+    estado.sincronizar_cambios(raiz, qp)
+    correcciones.aprobar(raiz, ["3"], "duplicado")
+    _mover(capa, "2", 20.9, -88.6)
+    with pytest.raises(ValueError, match="1 cambio"):
+        mapa.componer_mapa(raiz, exportar=False)
+    assert correcciones.leer(raiz, correcciones.PENDIENTES)[["id_registro", "accion"]].values.tolist() == [
+        ["2", "mover"]]
+    correcciones.aprobar(raiz, ["2"], "ejemplar revisado")
+    mapa.componer_mapa(raiz, exportar=False)
+    otro = _leer(raiz / "05_mapas" / "mapa.qgz")
+    puntos = _grados(otro.mapLayersByName("Registros")[0])
+    assert sorted(puntos) == ["1", "2"] and abs(puntos["2"].y() - 20.9) < 1e-7
+    assert estado.sincronizar_cambios(raiz, otro) == []
+
+
+def test_restaurar_conserva_edicion_sin_sincronizar(tmp_path):
+    from mapasbio import correcciones
+
+    raiz, qp = _con_ids(tmp_path)
+    capa = qp.mapLayersByName("Registros")[0]
+    _mover(capa, "2", 20.9, -88.6)
+    estado.sincronizar_cambios(raiz, qp)
+    _mover(capa, "1", 21.5, -89.5)  # otra edición, aún sin sincronizar
+    correcciones.rechazar(raiz, ["2"])
+    mapa.restaurar_registros(raiz, qp)
+    puntos = _grados(capa)
+    assert abs(puntos["2"].y() - 20.8) < 1e-7 and abs(puntos["1"].y() - 21.5) < 1e-7
+    assert correcciones.leer(raiz, correcciones.PENDIENTES)[["id_registro", "accion"]].values.tolist() == [
+        ["1", "mover"]]
+    assert estado.sincronizar_cambios(raiz, qp) == []
