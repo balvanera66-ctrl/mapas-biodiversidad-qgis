@@ -160,8 +160,10 @@ Lectura de los CSV que de verdad usan los biólogos y descargas que no se caen:
   cuentan los registros de fuente GBIF: las observaciones de la API de iNaturalist no se pueden
   verificar en GBIF (solo recibe parte, según licencia) y se reportan aparte
   (`attrs["inat_sin_verificar"]`); un registro que GBIF ya no tiene (404) va a `attrs["faltan"]`.
-  El `gbif_derived_dataset.csv` de Paraphidippus declara 5203 de iNaturalist (GBIF tenía 4132 en
-  el área); el de Rhinella (937, solo GBIF) sigue la regla correcta.
+  El `gbif_derived_dataset.csv` que ya tiene Paraphidippus declara 5203 observaciones de la API
+  de iNaturalist como si estuvieran en GBIF: hay que regenerarlo con `conteo_derived_dataset` antes
+  de registrar el DOI (listaría solo los 3 registros de GBIF; las observaciones de iNaturalist se
+  citan como iNaturalist).
 - **Revisión, ronda 1.** Un UTF-8 con un byte dañado ya no se lee entero como cp1252 (daba
   "MÃ©rida"): error de codificación mezclada con la posición del byte. `Retry-After` de más de
   60 s da un error claro en vez de colgarse. `N/A`, `#N/A`, `None` y `-` también son vacíos. La

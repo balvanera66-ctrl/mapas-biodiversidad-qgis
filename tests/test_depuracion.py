@@ -549,3 +549,13 @@ def test_leer_csv_campo_inf_no_es_numero(tmp_path):
     p.write_text("especie,lat,lon\nA b,inf,-89.1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no numéricos"):
         leer_csv_campo(p)
+
+
+@pytest.mark.parametrize("nota", ["no está…", "dijo “allí”", "Peña – orilla"])
+def test_leer_csv_campo_cp1252_con_puntuacion_de_excel_no_es_mezcla(tmp_path, nota):
+    # revisión B2 ronda 2: una letra acentuada antes de "…", comillas curvas o raya parecía UTF-8
+    p = tmp_path / "ansi.csv"
+    p.write_bytes(f"especie;latitud;longitud;institucion\nA b;20,5;-89,1;{nota}\n".encode("cp1252"))
+    with pytest.warns(UserWarning, match="cp1252"):
+        df = leer_csv_campo(p)
+    assert df.loc[0, "institucion"] == nota and df.attrs["codificacion"] == "cp1252"

@@ -72,8 +72,9 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     try:
         texto, codificacion = datos.decode("utf-8-sig"), "utf-8"
     except UnicodeDecodeError as error_utf8:
-        # con secuencias UTF-8 válidas es UTF-8 con un byte dañado: leerlo como cp1252 daría "MÃ©rida"
-        if re.search(rb"[\xc2-\xf4][\x80-\xbf]", datos):
+        # con secuencias UTF-8 completas es UTF-8 con un byte dañado: leerlo como cp1252 daría "MÃ©rida".
+        # Solo secuencias completas: en cp1252 "á…" (e1 85) o "í”" (ed 94) no lo son.
+        if re.search(rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}", datos):
             raise ValueError(f"{Path(ruta).name} mezcla codificaciones: es UTF-8 pero el byte "
                              f"{error_utf8.start} no lo es; ábrelo y guárdalo de nuevo como «CSV UTF-8».") \
                 from error_utf8
