@@ -361,6 +361,11 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     proteger_originales(salida)
     salida.mkdir(parents=True, exist_ok=True)
     qgz, png, pdf = salida / "mapa.qgz", salida / "mapa.png", salida / "mapa.pdf"
+    retocan = _scripts_que_retocan(proyecto)
+    if opciones is not None and retocan and leer_aplicado(proyecto) is not None:
+        raise ValueError(f"{', '.join(retocan)} retoca la composición después de componer_mapa (como en la v1): "
+                         "cada corrida apilaría sus retoques. Reescríbelo con opciones en "
+                         f"{ARCHIVO_OPCIONES} o con elementos puestos a mano en QGIS antes de volver a correrlo.")
     habia_qgz = qgz.exists()
     qp = proyecto_destino(qgz)
     manuales = sincronizar_cambios(proyecto, qp) if habia_qgz else []  # antes de reescribir nada
@@ -378,9 +383,14 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         # archivo hecho solo por la sincronización (capas agregadas a mano antes del primer mapa): manda
         # el diccionario y se le suma lo adoptado (capas que no lista y claves que no trae)
         dadas = json.loads(json.dumps(opciones, default=str))
-        if "capas" in dadas:
-            dadas["capas"] += [c for c in existente.get("capas", []) if cambios._indice_capa(
-                dadas["capas"], c if isinstance(c, str) else c["ruta"]) is None]
+        if "capas" in dadas:  # la misma capa en los dos: lo hecho a mano (nombre, estilo...) gana
+            adoptadas = [c if isinstance(c, dict) else {"ruta": c} for c in existente.get("capas", [])]
+            juntas = []
+            for c in dadas["capas"]:
+                i = cambios._indice_capa(adoptadas, str(c if isinstance(c, str) else c["ruta"]))
+                juntas.append(c if i is None else {**(c if isinstance(c, dict) else {"ruta": c}),
+                                                   **adoptadas.pop(i)})
+            dadas["capas"] = juntas + adoptadas
         opciones = {**existente, **dadas}
         guardar_nuevas = True
     elif existente != json.loads(json.dumps(opciones, default=str)):
@@ -633,7 +643,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         guardar_opciones(proyecto, opciones)
     if v1:
         linea = ("(MANUAL) revisar a mano: composición de la v1 rehecha; copia en "
-                 "05_mapas/estado/mapa_v1.qgz")
+                 "05_mapas/estado/mapa_v1.qgz"
+                 + "".join(f"; reescribe {s} antes de volver a correrlo" for s in retocan))
         registrar(proyecto, linea)
         manuales.append(linea)
     if aplicado is not None and _opciones_cambiadas(aplicado["opciones"], opc_json):
@@ -747,6 +758,20 @@ def agregar_silueta(layout, imagen: Path, credito: str) -> None:
         texto = fuentes.text()
         sep = "; " if "\nSiluetas: " in texto else "\nSiluetas: "
         fuentes.setText(texto + sep + credito)
+
+
+def _scripts_que_retocan(proyecto: Path) -> list[str]:
+    """Scripts de scripts/ que tocan la composición después de llamar a componer_mapa (patrón de la v1)."""
+    nombres = []
+    for script in sorted((proyecto / "scripts").glob("*.py")):
+        try:
+            texto = script.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        i = texto.find("componer_mapa(")
+        if i >= 0 and re.search(r"layoutByName\(|itemById\(", texto[i:]):
+            nombres.append(script.name)
+    return nombres
 
 
 def _opciones_cambiadas(antes: dict, ahora: dict) -> str:

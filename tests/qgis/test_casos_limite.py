@@ -198,3 +198,55 @@ def test_sin_estilo_falso_tras_restaurar_con_agregado(tmp_path):
     correcciones.aprobar(raiz, ["manual-1"], "visto en campo")
     mapa.restaurar_registros(raiz, qp)
     assert not any("estilo" in linea for linea in estado.sincronizar_cambios(raiz, qp))
+
+
+def test_capa_renombrada_a_mano_sobrevive_al_primer_mapa(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    p = QgsProject()
+    assert p.write(str(qgz))
+    estado.sincronizar_cambios(raiz, p)
+    capa = QgsVectorLayer(str(raiz / TIERRA), "tierra", "ogr")
+    p.addMapLayer(capa)
+    assert p.write(str(qgz))
+    estado.sincronizar_cambios(raiz, p)
+    capa.setName("Tierra firme")
+    assert p.write(str(qgz))
+    estado.sincronizar_cambios(raiz, p)
+    mapa.componer_mapa(raiz, {**OPC, "capas": [TIERRA]}, exportar=False)
+    capas = leer_opciones(raiz)["capas"]
+    assert len(capas) == 1 and capas[0]["ruta"] == TIERRA and capas[0]["nombre"] == "Tierra firme"
+    assert capas[0]["estilo"].endswith("tierra.qml")
+    assert len(_leer(qgz).mapLayersByName("Tierra firme")) == 1
+
+
+_RETOCA = ('r = componer_mapa(RUTA, opciones)\n'
+           'layout = p.layoutManager().layoutByName("Mapa")\n'
+           'layout.itemById("autor").setText("x")\n')
+
+
+def _proyecto_v1(raiz, script: str):
+    (raiz / "scripts").mkdir(parents=True, exist_ok=True)
+    (raiz / "scripts" / "25_mapa.py").write_text(script, encoding="utf-8")
+    _script_v1(raiz)
+    shutil.rmtree(raiz / "05_mapas" / "estado")
+    (raiz / "05_mapas" / "opciones_mapa.json").unlink()
+
+
+def test_script_v1_que_retoca_se_nombra_y_luego_se_detiene(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    _proyecto_v1(raiz, _RETOCA)
+    res = mapa.componer_mapa(raiz, dict(OPC), exportar=False)  # la primera con la v2: se rehace y avisa
+    assert any("reescribe 25_mapa.py" in m for m in res["manuales"])
+    assert "reescribe 25_mapa.py" in _bitacora(raiz)
+    with pytest.raises(ValueError, match="25_mapa.py"):  # la siguiente apilaría los retoques
+        mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    mapa.componer_mapa(raiz, exportar=False)  # con las opciones del archivo sí se puede
+
+
+def test_script_que_no_retoca_no_cambia_nada(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    _proyecto_v1(raiz, 'r = componer_mapa(RUTA, opciones)\nprint(r)\n')
+    res = mapa.componer_mapa(raiz, dict(OPC), exportar=False)
+    assert not any("reescribe" in m for m in res["manuales"])
+    mapa.componer_mapa(raiz, dict(OPC), exportar=False)
