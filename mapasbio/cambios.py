@@ -17,6 +17,14 @@ def _igual_pos(a, b) -> bool:
     return all((x is None) == (y is None) and (x is None or abs(x - y) <= TOLERANCIA_MM) for x, y in zip(a, b))
 
 
+def _iguales(a, b) -> bool:
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return all(abs(p - q) < 1e-9 for p, q in zip(a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) < 1e-9
+    return a == b
+
+
 def _dif(tipo, clave, antes, ahora, ident="") -> dict:
     return {"tipo": tipo, "clave": clave, "antes": antes, "ahora": ahora, "id": ident}
 
@@ -45,9 +53,12 @@ def diferencias(antes: dict, ahora: dict) -> list[dict]:
             out.append(_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")))
         if a.get("texto") != b.get("texto"):
             out.append(_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")))
-    xa, xb = antes.get("extension") or None, ahora.get("extension") or None
-    if xa != xb and not (xa and xb and all(abs(p - q) < 1e-9 for p, q in zip(xa, xb))):
-        out.append(_dif("extension", "extension", xa, xb))
+    for clave in ("extension", "leyenda", "ubicacion", "cuadricula"):
+        if clave != "extension" and clave not in antes:
+            continue  # foto vieja sin esta huella
+        xa, xb = antes.get(clave) or None, ahora.get(clave) or None
+        if not _iguales(xa, xb):
+            out.append(_dif(clave, clave, xa, xb))
     if antes.get("puntos_hash") != ahora.get("puntos_hash"):
         out.append(_dif("puntos", "puntos", antes.get("puntos_hash"), ahora.get("puntos_hash")))
     return out
@@ -111,6 +122,12 @@ def linea_bitacora(dif: dict) -> str:
         texto = f"elemento {nombre} quitado"
     elif tipo == "extension":
         texto = "extensión del mapa cambiada"
+    elif tipo == "leyenda":
+        texto = "leyenda editada a mano"
+    elif tipo == "ubicacion":
+        texto = "extensión del mapa de ubicación cambiada"
+    elif tipo == "cuadricula":
+        texto = "intervalo de la cuadrícula cambiado"
     elif tipo == "puntos":
         texto = "puntos editados"
     elif tipo == "capa_nueva":

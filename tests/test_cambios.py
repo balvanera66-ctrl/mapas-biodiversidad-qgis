@@ -142,3 +142,22 @@ def test_capa_con_layername_coincide_con_ruta_sin_sufijo():
     nuevas, pendientes = cambios.aplicar_diferencias(
         {"capas": ["05_mapas/datos.gpkg"]}, cambios.diferencias(a, b))
     assert nuevas["capas"] == [{"ruta": "05_mapas/datos.gpkg", "filtro": ""}] and pendientes == []
+
+
+def test_huellas_de_leyenda_ubicacion_y_cuadricula():
+    a, b = _foto(), _foto()
+    a.update(leyenda="h1", ubicacion=[0.0, 0.0, 1.0, 1.0], cuadricula=0.5)
+    b.update(leyenda="h2", ubicacion=[0.0, 0.0, 2.0, 2.0], cuadricula=0.25)
+    difs = cambios.diferencias(a, b)
+    assert [d["tipo"] for d in difs] == ["leyenda", "ubicacion", "cuadricula"]
+    nuevas, pendientes = cambios.aplicar_diferencias({"titulo": "T"}, difs)
+    assert nuevas == {"titulo": "T"} and pendientes == difs
+    assert [cambios.linea_bitacora(d) for d in difs] == [
+        "(MANUAL) leyenda editada a mano", "(MANUAL) extensión del mapa de ubicación cambiada",
+        "(MANUAL) intervalo de la cuadrícula cambiado"]
+
+
+def test_foto_vieja_sin_huellas_no_da_cambios():
+    b = _foto()
+    b.update(leyenda="h", ubicacion=[0.0, 0.0, 1.0, 1.0], cuadricula=0.5)
+    assert cambios.diferencias(_foto(), b) == []

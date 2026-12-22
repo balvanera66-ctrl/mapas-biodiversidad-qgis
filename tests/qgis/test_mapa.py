@@ -402,3 +402,73 @@ def test_en_vivo_edita_el_proyecto_abierto(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="falta.qml"):
         mapa.componer_mapa(raiz, exportar=False)
     assert abierto.mapLayersByName("Registros") == registros
+
+
+def test_composicion_borrada_se_vuelve_a_armar(tmp_path):
+    from mapasbio.mapa_opciones import leer_opciones
+
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    _recuadro(layout)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    assert p.write(str(qgz))
+    mapa.componer_mapa(raiz, exportar=False)  # el recuadro pasa a elementos_manuales/
+    p, layout = _layout(qgz)
+    p.layoutManager().removeLayout(layout)
+    assert p.write(str(qgz))
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert res["faltantes"] == [] and not leer_opciones(raiz).get("quitados")
+    assert "(MANUAL) composición 'Mapa' borrada: se vuelve a armar" in res["manuales"]
+    p, layout = _layout(qgz)
+    assert len(_formas(layout)) == 1
+    assert len(p.mapLayersByName("Registros")) == 1
+
+
+def _leyenda_renombrada(layout):
+    ley = layout.itemById("leyenda")
+    ley.setAutoUpdateModel(False)
+    ley.model().rootGroup().children()[-1].setCustomProperty("legend/title-label", "RENOMBRADA")
+
+
+def _nombres_leyenda(layout):
+    return [c.customProperty("legend/title-label") for c in layout.itemById("leyenda").model().rootGroup().children()]
+
+
+def test_ediciones_no_descritas_sobreviven_a_otro_cambio(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    _leyenda_renombrada(layout)
+    m = layout.itemById("mapa")
+    grid = [g for g in m.grids().asList() if g.name() == "cuadricula"][0]
+    grid.setIntervalX(0.123)
+    grid.setIntervalY(0.123)
+    u = layout.itemById("mapa_ubicacion")
+    e = u.extent()
+    e.scale(0.5)
+    u.zoomToExtent(e)
+    ubicacion = u.extent().toString(3)
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    _editar_opciones(raiz, tamano_punto=4.0)
+    res = mapa.componer_mapa(raiz, exportar=False)
+    p, layout = _layout(res["qgz"])
+    assert "RENOMBRADA" in _nombres_leyenda(layout)
+    grid = [g for g in layout.itemById("mapa").grids().asList() if g.name() == "cuadricula"][0]
+    assert grid.intervalX() == 0.123
+    assert layout.itemById("mapa_ubicacion").extent().toString(3) == ubicacion
+    puntos = p.mapLayersByName("Registros")[0]
+    assert puntos.renderer().categories()[0].symbol().size() == 4.0
+    assert not any("revisar a mano" in m for m in res["manuales"])
+
+
+def test_cambiar_capas_con_leyenda_editada_avisa(tmp_path):
+    raiz = _proyecto(tmp_path / "proy")
+    p, layout = _componer(raiz)
+    _leyenda_renombrada(layout)
+    assert p.write(str(raiz / "05_mapas" / "mapa.qgz"))
+    _editar_opciones(raiz, capas=[{"ruta": "03_capas/vector/tierra.geojson", "nombre": "Tierra firme"}])
+    res = mapa.componer_mapa(raiz, exportar=False)
+    assert "(MANUAL) revisar a mano: leyenda rehecha por cambio de capas" in res["manuales"]
+    assert "(MANUAL) revisar a mano: leyenda rehecha por cambio de capas" in \
+        (raiz / "bitacora.md").read_text(encoding="utf-8")
+    p, layout = _layout(res["qgz"])
+    assert "Tierra firme" in [c.name() for c in layout.itemById("leyenda").model().rootGroup().findLayers()]

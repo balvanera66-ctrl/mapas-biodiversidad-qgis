@@ -50,9 +50,19 @@ from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se ree
     texto_src,
 )
 from mapasbio.mapa_opciones import ARCHIVO as ARCHIVO_OPCIONES, guardar_opciones, leer_opciones
-from mapasbio.proyecto import cargar_config
+from mapasbio.cambios import diferencias
+from mapasbio.proyecto import cargar_config, registrar
 from mapasbio.qgis.capas import _abrir, cargar_puntos
-from mapasbio.qgis.estado import _clave_capa, foto, guardar_foto, poner_elementos_manuales, sincronizar_cambios
+from mapasbio.qgis.estado import (
+    _clave_capa,
+    _estilo_hash,
+    foto,
+    guardar_aplicado,
+    guardar_foto,
+    leer_aplicado,
+    poner_elementos_manuales,
+    sincronizar_cambios,
+)
 from mapasbio.qgis.vivo import proyecto_destino
 from mapasbio.src import elegir_src
 
@@ -207,25 +217,27 @@ def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list) -> None:
             leyenda.model().rootGroup().removeLayer(capa)
 
 
-def _poner_capas_en_mapas(layout, qp, crs, puntos, extras, contexto, extension) -> None:
-    """Capas y extensión del mapa principal y del de ubicación (los que existan en la composición)."""
-    mapa = layout.itemById("mapa")
-    if isinstance(mapa, QgsLayoutItemMap):
-        mapa.setCrs(crs)
-        mapa.setLayers([puntos] + list(reversed(extras)))
-        mapa.setKeepLayerSet(True)
-        mapa.zoomToExtent(extension)
+def _capas_de_mapas(layout, crs, puntos, extras, contexto) -> None:
+    """Capas del mapa principal y del de ubicación (los que existan en la composición)."""
+    for ident, capas in (("mapa", [puntos] + list(reversed(extras))),
+                         ("mapa_ubicacion", list(reversed(contexto)) or [puntos])):
+        item = layout.itemById(ident)
+        if isinstance(item, QgsLayoutItemMap):
+            item.setCrs(crs)
+            item.setLayers(capas)
+            item.setKeepLayerSet(True)
+
+
+def _zoom_ubicacion(layout, qp, crs, contexto, extension) -> None:
     ubicacion = layout.itemById("mapa_ubicacion")
-    if isinstance(ubicacion, QgsLayoutItemMap):
-        ubicacion.setCrs(crs)
-        ubicacion.setLayers(list(reversed(contexto)) or [puntos])
-        ubicacion.setKeepLayerSet(True)
-        ext_ctx = QgsRectangle(extension)
-        for capa in contexto:
-            ext_ctx.combineExtentWith(_extension_en(capa, crs, qp))
-        if ext_ctx == extension:
-            ext_ctx.scale(5)
-        ubicacion.zoomToExtent(ext_ctx)
+    if not isinstance(ubicacion, QgsLayoutItemMap):
+        return
+    ext_ctx = QgsRectangle(extension)
+    for capa in contexto:
+        ext_ctx.combineExtentWith(_extension_en(capa, crs, qp))
+    if ext_ctx == extension:
+        ext_ctx.scale(5)
+    ubicacion.zoomToExtent(ext_ctx)
 
 
 def _quitar_capas(qp: QgsProject, capas) -> None:
@@ -315,26 +327,54 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     # cada capa: ruta (con "|layername=x" para una tabla de GeoPackage), o {"ruta", "nombre" (para la
     # leyenda), "leyenda": False (solo fondo), "estilo" (.qml), "filtro"}
     pedidas = [c if isinstance(c, dict) else {"ruta": c} for c in pedidas]
-    extras, ocultas = [], []
-    for c in pedidas:  # de abajo hacia arriba
-        capa = _abrir(_ruta(proyecto, c["ruta"]))[0]
-        if c.get("nombre"):
-            capa.setName(c["nombre"])
-        if c.get("estilo"):
-            qml = _ruta(proyecto, c["estilo"])
-            if not qml.exists() or not capa.loadNamedStyle(str(qml))[1]:
-                raise ValueError(f"No se pudo cargar el estilo .qml de la capa {c['ruta']}: {qml}")
-        if c.get("filtro"):
-            capa.setSubsetString(c["filtro"])
-        extras.append(capa)
-        if c.get("leyenda", True) is False:
-            ocultas.append(capa)
     # en "Fuentes" solo las capas que salen en el mapa (no máscaras ni capas sin usar)
     usadas = {_ruta(proyecto, str(c["ruta"]).split("|")[0]).resolve() for c in pedidas}
     if opciones.get("contexto"):
         usadas.add(_ruta(proyecto, opciones["contexto"]).resolve())
     capas_mapa = [c for c in capas_json if _ruta(proyecto, c["ruta"]).resolve() in usadas]
-    contexto = [_abrir(_ruta(proyecto, opciones["contexto"]))[0]] if opciones.get("contexto") else list(extras)
+    siluetas = opciones.get("siluetas") or []
+    fuentes = texto_fuentes(capas_mapa, cfg.get("fuentes") or [], [s["credito"] for s in siluetas])
+
+    # Al actualizar solo se vuelve a poner lo que cambió desde la última composición: lo demás queda
+    # como el usuario lo dejó (leyenda, cuadrícula, mapa de ubicación, capas de cada mapa...).
+    aplicado = leer_aplicado(proyecto) if layout is not None else None
+    opc_json = json.loads(json.dumps(opciones, default=str))
+
+    def cambio(*claves) -> bool:
+        return aplicado is None or any(opc_json.get(k) != aplicado["opciones"].get(k) for k in claves)
+
+    def avisar(hecho_a_mano: bool, que: str) -> None:  # se pisa algo hecho a mano que las opciones no describen
+        if hecho_a_mano:
+            linea = f"(MANUAL) revisar a mano: {que}"
+            registrar(proyecto, linea)
+            manuales.append(linea)
+
+    hechas_a_mano = ({d["tipo"] for d in diferencias(aplicado["foto"], foto(qp, proyecto))}
+                     if aplicado is not None else set())
+    def_capas = json.loads(json.dumps([pedidas, opciones.get("contexto")], default=str))
+    previas = {k: [qp.mapLayer(i) for i in v] for k, v in aplicado["ids"].items()} if aplicado else {}
+    capas_cambian = (aplicado is None or aplicado["capas"] != def_capas
+                     or any(c is None for c in previas["extras"] + previas["contexto"]))
+
+    if capas_cambian:
+        extras, ocultas = [], []
+        for c in pedidas:  # de abajo hacia arriba
+            capa = _abrir(_ruta(proyecto, c["ruta"]))[0]
+            if c.get("nombre"):
+                capa.setName(c["nombre"])
+            if c.get("estilo"):
+                qml = _ruta(proyecto, c["estilo"])
+                if not qml.exists() or not capa.loadNamedStyle(str(qml))[1]:
+                    raise ValueError(f"No se pudo cargar el estilo .qml de la capa {c['ruta']}: {qml}")
+            if c.get("filtro"):
+                capa.setSubsetString(c["filtro"])
+            extras.append(capa)
+            if c.get("leyenda", True) is False:
+                ocultas.append(capa)
+        contexto = ([_abrir(_ruta(proyecto, opciones["contexto"]))[0]] if opciones.get("contexto")
+                    else list(extras))
+    else:
+        extras, contexto, ocultas = previas["extras"], previas["contexto"], []
 
     temporal = cargar_puntos(_ruta(proyecto, opciones["puntos"]), crs_id)
     if temporal.featureCount() == 0:
@@ -343,16 +383,21 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     _simbologia(temporal, campo, float(opciones.get("tamano_punto", 2.4)),
                 bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)))
 
-    # Opciones, capas y estilos ya se abrieron sin error: se sueltan las capas de la corrida anterior (en vivo, la capa
-    # Registros abierta en QGIS se reemplaza por la nueva) y las que el usuario agregó a mano y ya están
-    # en las opciones (se reemplazan, no se duplican), antes de reescribir registros.gpkg.
-    gpkg = salida / "registros.gpkg"
-    nuevas = {_clave_capa(c, proyecto) for c in extras + contexto}
-    _quitar_capas(qp, _capas_previas(qp, layout) + [c for c in qp.mapLayers().values()
-                                                     if _clave_capa(c, proyecto) in nuevas])
+    # Opciones, capas y estilos ya se abrieron sin error. La capa Registros de la corrida anterior se
+    # conserva (la leyenda y los mapas la siguen) y se recarga tras reescribir registros.gpkg; sin
+    # registro de la corrida anterior se sueltan las capas viejas. Si cambian las capas, se sueltan las
+    # anteriores y las que el usuario agregó a mano y ya están en las opciones (no se duplican).
+    puntos = (previas.get("registros") or [None])[0]
+    quitar = [] if puntos is not None else _capas_previas(qp, layout)
+    if capas_cambian:
+        nuevas = {_clave_capa(c, proyecto) for c in extras + contexto}
+        quitar += [c for c in previas.get("extras", []) + previas.get("contexto", []) if c is not None]
+        quitar += [c for c in qp.mapLayers().values() if _clave_capa(c, proyecto) in nuevas]
+    _quitar_capas(qp, [c for c in quitar if c is not puntos])
     # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
     # tabla "registros" dentro del GeoPackage: al recomponer se sobrescribe la tabla sin borrar el archivo,
     # que puede seguir abierto por la corrida anterior (Windows no deja borrarlo)
+    gpkg = salida / "registros.gpkg"
     opc = QgsVectorFileWriter.SaveVectorOptions()
     opc.driverName = "GPKG"
     opc.layerName = "registros"
@@ -362,18 +407,34 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         temporal, str(gpkg), qp.transformContext(), opc)[:2]
     if estado != QgsVectorFileWriter.NoError:
         raise RuntimeError(f"No se pudo escribir {gpkg}: {mensaje}")
-    puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
+    raiz = qp.layerTreeRoot()
+    if puntos is None:
+        puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
+        nueva_capa = True
+    else:
+        puntos.reload()  # en vivo, QGIS muestra los datos nuevos en la misma capa
+        puntos.updateExtents()
+        nueva_capa = False
     if not puntos.isValid() or puntos.featureCount() == 0:
         raise RuntimeError(f"No se pudieron leer los puntos guardados en {gpkg}.")
-    puntos.setRenderer(temporal.renderer().clone())
-
-    raiz = qp.layerTreeRoot()
-    for capa in [puntos] + list(reversed(extras)):
-        qp.addMapLayer(capa, False)
-        raiz.addLayer(capa)  # el árbol (y la leyenda) va de arriba hacia abajo
-    if opciones.get("contexto"):
-        for capa in contexto:
-            qp.addMapLayer(capa, False)  # registrada (se guarda) pero fuera de la leyenda
+    etiquetas = [c.label() for c in temporal.renderer().categories()]
+    actuales = [c.label() for c in puntos.renderer().categories()] if hasattr(puntos.renderer(), "categories") \
+        else etiquetas
+    if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n") \
+            or actuales != etiquetas:
+        avisar(not nueva_capa and _estilo_hash(puntos) != aplicado["foto"]["capas"].get(
+            _clave_capa(puntos, proyecto), {}).get("estilo_hash"), "simbología de Registros rehecha desde las opciones")
+        puntos.setRenderer(temporal.renderer().clone())
+    if nueva_capa:
+        qp.addMapLayer(puntos, False)
+        raiz.insertLayer(0, puntos)  # arriba de todo en el árbol (y en la leyenda)
+    if capas_cambian:
+        for capa in reversed(extras):
+            qp.addMapLayer(capa, False)
+            raiz.addLayer(capa)  # el árbol (y la leyenda) va de arriba hacia abajo
+        if opciones.get("contexto"):
+            for capa in contexto:
+                qp.addMapLayer(capa, False)  # registrada (se guarda) pero fuera de la leyenda
 
     if opciones.get("extension"):
         extension = QgsRectangle(*opciones["extension"])
@@ -383,13 +444,16 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         if margen == 0:
             margen = 0.05 if crs.isGeographic() else 5000.0  # un solo punto
         extension.grow(margen)
+    ext_lista = [extension.xMinimum(), extension.yMinimum(), extension.xMaximum(), extension.yMaximum()]
+    ext_cambia = aplicado is None or any(abs(a - b) > 1e-9 for a, b in zip(aplicado["extension"], ext_lista))
 
-    siluetas = opciones.get("siluetas") or []
-    fuentes = texto_fuentes(capas_mapa, cfg.get("fuentes") or [], [s["credito"] for s in siluetas])
-    if layout is None:
+    nuevo = layout is None
+    if nuevo:
         layout = _armar_layout(qp, proyecto, tamano, titulo, crs, cfg, fuentes)
-        _poner_capas_en_mapas(layout, qp, crs, puntos, extras, contexto, extension)
+        _capas_de_mapas(layout, crs, puntos, extras, contexto)
         mapa = layout.itemById("mapa")
+        mapa.zoomToExtent(extension)
+        _zoom_ubicacion(layout, qp, crs, contexto, extension)
         _cuadricula(mapa, _grados(mapa, crs, qp))
         escala = layout.itemById("escala")
         escala.applyDefaultSize(QgsUnitTypes.DistanceKilometers)  # según la extensión ya puesta
@@ -401,10 +465,35 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             _poner_silueta(layout, _ruta(proyecto, s["imagen"]), s["credito"])
         manuales += poner_elementos_manuales(layout, proyecto)
     else:
-        _actualizar_layout(layout, qp, crs, titulo, fuentes, puntos, extras, contexto, ocultas, extension)
+        titulo_item, fuentes_item = layout.itemById("titulo"), layout.itemById("fuentes")
+        if cambio("titulo") and isinstance(titulo_item, QgsLayoutItemLabel):
+            titulo_item.setText(titulo)
+        if (aplicado is None or aplicado["fuentes"] != fuentes) and isinstance(fuentes_item, QgsLayoutItemLabel):
+            fuentes_item.setText(fuentes)
+        mapa = layout.itemById("mapa")
+        if capas_cambian:
+            _capas_de_mapas(layout, crs, puntos, extras, contexto)
+            leyenda = layout.itemById("leyenda")
+            if isinstance(leyenda, QgsLayoutItemLegend):
+                avisar("leyenda" in hechas_a_mano, "leyenda rehecha por cambio de capas")
+                _modelo_leyenda(leyenda, ocultas)
+                leyenda.adjustBoxSize()
+        if ext_cambia and isinstance(mapa, QgsLayoutItemMap):
+            mapa.zoomToExtent(extension)
+            paso = intervalo_grados(max(_grados(mapa, crs, qp).width(), _grados(mapa, crs, qp).height()))
+            for grid in mapa.grids().asList():
+                if grid.name() == "cuadricula" and grid.intervalX() != paso:
+                    avisar("cuadricula" in hechas_a_mano, "intervalo de la cuadrícula recalculado por cambio de extensión")
+                    grid.setIntervalX(paso)
+                    grid.setIntervalY(paso)
+            mapa.updateBoundingRect()
+        if (ext_cambia or capas_cambian) and layout.itemById("mapa_ubicacion") is not None:
+            avisar("ubicacion" in hechas_a_mano, "mapa de ubicación rehecho por cambio de extensión o de capas")
+            _zoom_ubicacion(layout, qp, crs, contexto, extension)
 
-    _aplicar_posiciones(layout, opciones.get("posiciones") or {})
-    if "mapa" in (opciones.get("posiciones") or {}) and layout.itemById("mapa") is not None:
+    posiciones = opciones.get("posiciones") or {}
+    _aplicar_posiciones(layout, posiciones)
+    if "mapa" in posiciones and layout.itemById("mapa") is not None and (nuevo or ext_cambia or cambio("posiciones")):
         layout.itemById("mapa").zoomToExtent(extension)  # al cambiar el tamaño del mapa, vuelve a la extensión
     for ident in opciones.get("quitados") or []:
         item = layout.itemById(ident)
@@ -416,7 +505,12 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         raise RuntimeError(f"No se pudo guardar el proyecto QGIS: {qgz}")
     if guardar_nuevas:
         guardar_opciones(proyecto, opciones)
-    guardar_foto(proyecto, foto(qp, proyecto))  # lo que sigue se compara contra este estado
+    final = foto(qp, proyecto)
+    guardar_foto(proyecto, final)  # lo que sigue se compara contra este estado
+    guardar_aplicado(proyecto, {
+        "opciones": opc_json, "capas": def_capas, "extension": ext_lista, "fuentes": fuentes, "foto": final,
+        "ids": {"registros": [puntos.id()], "extras": [c.id() for c in extras],
+                "contexto": [c.id() for c in contexto]}})
     if not exportar:
         return {"qgz": qgz, "faltantes": faltantes, "manuales": manuales}
     exportador = QgsLayoutExporter(layout)
@@ -432,27 +526,6 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     resultado = {"qgz": qgz, "png": png, "pdf": pdf, "faltantes": faltantes}
     guardar_resultado(proyecto, resultado)
     return {**resultado, "manuales": manuales}
-
-
-def _actualizar_layout(layout, qp, crs, titulo, fuentes, puntos, extras, contexto, ocultas, extension) -> None:
-    """Pone opciones y capas nuevas en la composición existente; no toca los demás elementos."""
-    for ident, texto in (("titulo", titulo), ("fuentes", fuentes)):
-        item = layout.itemById(ident)
-        if isinstance(item, QgsLayoutItemLabel):
-            item.setText(texto)
-    _poner_capas_en_mapas(layout, qp, crs, puntos, extras, contexto, extension)
-    mapa = layout.itemById("mapa")
-    if isinstance(mapa, QgsLayoutItemMap):
-        paso = intervalo_grados(max(_grados(mapa, crs, qp).width(), _grados(mapa, crs, qp).height()))
-        for grid in mapa.grids().asList():
-            if grid.name() == "cuadricula":
-                grid.setIntervalX(paso)
-                grid.setIntervalY(paso)
-        mapa.updateBoundingRect()
-    leyenda = layout.itemById("leyenda")
-    if isinstance(leyenda, QgsLayoutItemLegend):
-        _modelo_leyenda(leyenda, ocultas)
-        leyenda.adjustBoxSize()
 
 
 def _armar_layout(qp, proyecto: Path, tamano: str, titulo: str, crs, cfg: dict, fuentes: str) -> QgsPrintLayout:
