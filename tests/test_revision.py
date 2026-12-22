@@ -492,11 +492,11 @@ def test_metodos_menciona_aoo_y_eoo_solo_si_estan_calculadas(tmp_path):
     areas = p / "informes" / "areas_uicn.csv"
     areas.write_bytes(b"\xff\xfe\x00")  # ilegible: ni se menciona ni rompe
     assert redactar_metodos(p) == antes
-    areas.write_text("especie,registros,localidades,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
+    areas.write_text("especie,registros,coordenadas_distintas,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
                      "Rhinella marina,1,1,0,4,4.0,True\n", encoding="utf-8")
     m = redactar_metodos(p)
-    assert "AOO" in m and "EOO" in m and "en el área de estudio" in m and "umbrales de la UICN" in m
-    assert "ocultas" not in m
-    areas.write_text("especie,registros,localidades,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
+    assert "AOO" in m and "EOO" in m and "fuera del área de estudio" in m and "umbrales de la UICN" in m
+    assert "con los registros conservados" in m and "ocultas" not in m
+    areas.write_text("especie,registros,coordenadas_distintas,ocultos,aoo_km2,eoo_km2,eoo_igualada\n"
                      "Rhinella marina,2,2,1,4,4.0,True\n", encoding="utf-8")
     assert "coordenadas ocultas no se usaron para la AOO" in redactar_metodos(p)

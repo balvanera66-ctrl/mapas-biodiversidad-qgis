@@ -389,8 +389,7 @@ registrar(RUTA, "áreas: AOO y EOO por especie -> informes/areas_uicn.csv")
 print(destino.read_text(encoding="utf-8"))
 ```
 
-Una fila por especie: `registros`, `localidades` (coordenadas distintas; **no** son las "localidades"
-del criterio B de la UICN, que se definen por amenazas), `ocultos`, `aoo_km2` (celdas de 2 × 2 km;
+Una fila por especie: `registros`, `coordenadas_distintas`, `ocultos`, `aoo_km2` (celdas de 2 × 2 km;
 vacía si todos los registros son ocultos), `eoo_km2` (polígono convexo mínimo) y `eoo_igualada`
 (True: salió menor que la AOO y se igualó a ella). Los ocultos (`coord_oculta` y sus copias) no
 cuentan para la AOO y sí para la EOO.

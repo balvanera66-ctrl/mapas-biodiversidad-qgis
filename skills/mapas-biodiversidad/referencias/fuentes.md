@@ -219,7 +219,9 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - Versión leída: **16 (marzo de 2024)**, consultada el 2026-12-22.
   PDF: https://nc.iucnredlist.org/redlist/content/attachment_files/RedListGuidelines.pdf
 - Cómo citar: `IUCN Standards and Petitions Committee. 2024. Guidelines for Using the IUCN Red List
-  Categories and Criteria. Version 16. https://www.iucnredlist.org/documents/RedListGuidelines.pdf`.
+  Categories and Criteria. Version 16. https://nc.iucnredlist.org/redlist/content/attachment_files/RedListGuidelines.pdf`.
+  Antes de citarla, confirma en https://www.iucnredlist.org/resources/redlistguidelines que la versión 16
+  siga siendo la vigente.
 - Reglas que usa `mapasbio.areas`:
   - Sección 4.10: la AOO se escala con celdas de 2 × 2 km (4 km²).
   - Sección 4.10.2: si distintos orígenes de la cuadrícula dan distintas AOO, se usa la menor.

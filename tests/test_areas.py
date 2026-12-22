@@ -40,9 +40,9 @@ def test_un_registro_iguala_eoo_a_aoo():
     assert (f.aoo_km2, f.eoo_km2, f.eoo_igualada) == (4, 4, True)
 
 
-def test_localidades_son_coordenadas_distintas():
+def test_cuenta_coordenadas_distintas():
     f = _areas([(20, -90), (20, -90), (21, -90), ("", -90), ("NA", "NA"), (95, -90)]).iloc[0]
-    assert (f.registros, f.localidades, f.aoo_km2) == (3, 2, 8)
+    assert (f.registros, f.coordenadas_distintas, f.aoo_km2) == (3, 2, 8)
 
 
 def test_ocultos_no_cuentan_para_aoo():
@@ -82,7 +82,7 @@ def test_guardar_aplica_las_correcciones_y_no_da_categorias(tmp_path):
     destino = guardar_areas(p)
     assert destino == p / "informes" / "areas_uicn.csv"
     t = pd.read_csv(destino, encoding="utf-8", dtype=str)
-    assert list(t.columns) == ["especie", "registros", "localidades", "ocultos", "aoo_km2", "eoo_km2", "eoo_igualada"]
+    assert list(t.columns) == ["especie", "registros", "coordenadas_distintas", "ocultos", "aoo_km2", "eoo_km2", "eoo_igualada"]
     assert (t.registros[0], t.aoo_km2[0]) == ("1", "4")
     assert not set(t.to_numpy().ravel()) & {"CR", "EN", "VU"}
 

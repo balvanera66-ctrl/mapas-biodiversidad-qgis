@@ -344,7 +344,7 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     if areas is not None and len(areas):  # ausente o ilegible: no se mencionan
         ocultos = any(x not in ("", "0") for x in areas["ocultos"])
         frases.append(
-            "Para cada especie se calcularon, con los registros en el área de estudio y en una proyección que "
+            "Para cada especie se calcularon, con los registros conservados y en una proyección que "
             "conserva áreas, el área de ocupación (AOO: celdas de 2 × 2 km, el mínimo entre varios orígenes de la "
             "cuadrícula) y la extensión de presencia (EOO: polígono convexo mínimo, igualada a la AOO si resultó "
             "menor), según las Red List Guidelines de la UICN (versión 16, 2024)"

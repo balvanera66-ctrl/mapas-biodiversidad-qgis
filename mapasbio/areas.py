@@ -17,7 +17,7 @@ from mapasbio.proyecto import escribir_atomico
 
 CELDA_M = 2000
 SALIDA = "informes/areas_uicn.csv"
-COLUMNAS = ["especie", "registros", "localidades", "ocultos", "aoo_km2", "eoo_km2", "eoo_igualada"]
+COLUMNAS = ["especie", "registros", "coordenadas_distintas", "ocultos", "aoo_km2", "eoo_km2", "eoo_igualada"]
 
 
 def aoo_km2(x: np.ndarray, y: np.ndarray) -> int:
@@ -80,7 +80,7 @@ def calcular_areas(df: pd.DataFrame) -> pd.DataFrame:
         aoo = aoo_km2(x[visibles], y[visibles]) if visibles.any() else None
         eoo = eoo_km2(x, y)
         igualada = aoo is not None and eoo < aoo  # la AOO es un área dentro de la EOO
-        filas.append({"especie": especie, "registros": len(g), "localidades": len(set(zip(lat, lon))),
+        filas.append({"especie": especie, "registros": len(g), "coordenadas_distintas": len(set(zip(lat, lon))),
                       "ocultos": int((~visibles).sum()), "aoo_km2": aoo,
                       "eoo_km2": float(aoo) if igualada else round(eoo, 2), "eoo_igualada": igualada})
     return pd.DataFrame(filas, columns=COLUMNAS).astype({"aoo_km2": "Int64"})
