@@ -130,3 +130,6 @@ Tres hallazgos de corrección científica, cada uno con su prueba:
   Una copia con `url_origen` (SNIB de NaturaLista) ya no puede quedarse como el registro conservado
   y dejar a su original marcado como duplicado: de una misma observación sobrevive exactamente un
   registro en cualquier orden de entrada (antes, con SNIB primero, se perdían los dos).
+  Si el original no tiene coordenada utilizable (vacía, 0,0 o fuera de rango), su copia no se marca
+  como duplicado: es la única ubicación que queda. `leer_csv_campo(..., fuente=)` sirve para SNIB y
+  UNAM (fuente real, id con su prefijo, conserva `url_origen`).

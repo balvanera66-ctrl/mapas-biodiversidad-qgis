@@ -61,11 +61,28 @@ print(destino.name, omitidos)
 - **GBIF + iNaturalist:** las observaciones de grado de investigación de iNaturalist ya llegan a
   GBIF. Si se piden ambas fuentes, avísalo: habrá duplicados entre fuentes.
 - **SNIB-CONABIO y datos abiertos UNAM:** se descargan a mano; el usuario deja el CSV en
-  `00_originales/`. Conviértelo en un script `scripts/NN_snib.py` a las columnas de las descargas
-  (`leer_csv_campo`, más `url_origen` del original si lo trae: lo usan los duplicados y
-  `observacion_no_vigente`) y guárdalo con `guardar_crudo(..., "SNIB-CONABIO")`; en el paso 2 va en
-  `CRUDOS`, no en `MANUALES`. Si un archivo no se lee (p. ej. la descarga oficial de GBIF viene
-  separada por tabuladores), pregunta al coordinador.
+  `00_originales/`. Conviértelo a las columnas de las descargas con un script
+  `scripts/NN_<fuente>.py` (uno por archivo; Python normal):
+
+  ```python
+  from pathlib import Path
+  from mapasbio.depuracion import leer_csv_campo
+  from mapasbio.descarga import guardar_crudo
+  from mapasbio.proyecto import registrar
+
+  RUTA = Path(r"<ruta del proyecto>")
+  FUENTE = "SNIB-CONABIO"                    # o "Datos abiertos UNAM": el nombre real de la fuente
+  d = leer_csv_campo(RUTA / "00_originales" / "<archivo del usuario>.csv", fuente=FUENTE)
+  destino = guardar_crudo(d, RUTA, FUENTE)   # 00_originales/<FUENTE>_AAAA-MM-DD.csv, archivo nuevo
+  registrar(RUTA, f"{FUENTE}: {len(d)} registros convertidos -> {destino.name}")
+  print(destino.name)
+  ```
+
+  `leer_csv_campo(..., fuente=)` pone esa fuente en cada fila, numera los id que falten con su
+  prefijo (`snib-conabio-1`) y conserva `url_origen` si el archivo la trae (la usan los duplicados
+  y `observacion_no_vigente`). En el paso 2, el archivo que imprime va en `CRUDOS`, no en
+  `MANUALES`. Si un archivo no se lee (p. ej. la descarga oficial de GBIF viene separada por
+  tabuladores), pregunta al coordinador.
 - Sin internet, las funciones lanzan un error claro y no escriben nada: repórtalo.
 
 ## Paso 2 — Unir y marcar (script propio, no depende del paso 1)

@@ -29,9 +29,13 @@ _SINONIMOS = {
 _DMS = re.compile(r"[°'\"]|[NSEWOnsewo]")
 
 
-def _norm(nombre: str) -> str:
+def _norm_texto(nombre: str) -> str:
     s = unicodedata.normalize("NFKD", str(nombre))
-    return re.sub(r"[\s_\-]", "", "".join(c for c in s if not unicodedata.combining(c)).lower())
+    return "".join(c for c in s if not unicodedata.combining(c)).lower()
+
+
+def _norm(nombre: str) -> str:
+    return re.sub(r"[\s_\-]", "", _norm_texto(nombre))
 
 
 def _numero(serie: pd.Series, nombre: str) -> pd.Series:
@@ -46,7 +50,12 @@ def _numero(serie: pd.Series, nombre: str) -> pd.Series:
     return num
 
 
-def leer_csv_campo(ruta: Path) -> pd.DataFrame:
+def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
+    """CSV del usuario o de una fuente descargada a mano (SNIB-CONABIO, UNAM...) a las columnas de las descargas.
+
+    `fuente` queda en la columna fuente y como prefijo de los id que falten ("snib-conabio-1"). Si el
+    CSV trae `url_origen` (enlace al registro original, p. ej. SNIB -> NaturaLista) se conserva.
+    """
     texto = Path(ruta).read_text(encoding="utf-8-sig")
     cab = texto.splitlines()[0] if texto else ""
     sep = ";" if cab.count(";") > cab.count(",") else ","
@@ -65,9 +74,14 @@ def leer_csv_campo(ruta: Path) -> pd.DataFrame:
     out["lat"] = _numero(out["lat"], "latitud")
     out["lon"] = _numero(out["lon"], "longitud")
     sin_id = out["id_registro"].str.strip() == ""
-    out.loc[sin_id, "id_registro"] = [f"campo-{i + 1}" for i in np.flatnonzero(sin_id)]
-    out["fuente"] = "campo"
-    return out[COLUMNAS].reset_index(drop=True)
+    prefijo = re.sub(r"[^a-z0-9]+", "-", _norm_texto(fuente)).strip("-") or "campo"
+    out.loc[sin_id, "id_registro"] = [f"{prefijo}-{i + 1}" for i in np.flatnonzero(sin_id)]
+    out["fuente"] = fuente
+    url = next((c for c in crudo.columns if _norm(c) == "urlorigen"), None)
+    columnas = COLUMNAS + (["url_origen"] if url else [])
+    if url:
+        out["url_origen"] = crudo[url]
+    return out[columnas].reset_index(drop=True)
 
 
 def _clave(nombre) -> str:
@@ -193,7 +207,9 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
         for patron, nombre in ((r"inaturalist\.org/observations/(\d+)", "inaturalist"),
                                (r"gbif\.org/occurrence/(\d+)", "gbif")):
             enlazada = url.str.extract(patron)[0]
-            presentes = set(out.loc[fuente == nombre, "id_registro"].astype(str))
+            # solo originales con coordenada utilizable: si no, la copia es la única ubicación que queda
+            util = ok & ~m["fuera_de_rango"] & ~m["coord_cero"]
+            presentes = set(out.loc[(fuente == nombre) & util, "id_registro"].astype(str))
             copia = copia | enlazada.isin(presentes)
     grupo = pd.Series(-1, index=out.index)
     m["duplicado"] = ok & copia

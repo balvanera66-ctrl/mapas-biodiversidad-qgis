@@ -397,3 +397,30 @@ def test_armonizar_no_lleva_complejos_ni_rangos_de_inaturalist_a_la_especie():
               for n in ("Rhinella marina complex", "Rhinella marina var", "Rhinella marina group")])
     out, cambios, _ = armonizar_especies(df, {"Rhinella marina": "Rhinella marina"})
     assert cambios == [] and list(out["especie"]) == list(out["especie_publicada"])
+
+
+def test_leer_csv_de_fuente_manual_conserva_fuente_id_y_url_origen(tmp_path):
+    # revisión de la tanda B1 (ronda 3): SNIB leído como "campo" (fuente e id campo-N que chocan con los del usuario)
+    p = tmp_path / "snib.csv"
+    p.write_text("especie,latitud,longitud,fecha,urlorigen\nP a,19.1,-99.1,2020-01-01,"
+                 "https://www.inaturalist.org/observations/5\nP a,19.2,-99.2,2020-01-02,\n", encoding="utf-8")
+    d = leer_csv_campo(p, fuente="SNIB-CONABIO")
+    assert list(d.columns) == COLUMNAS + ["url_origen"]
+    assert set(d["fuente"]) == {"SNIB-CONABIO"} and list(d["id_registro"]) == ["snib-conabio-1", "snib-conabio-2"]
+    assert d.loc[0, "url_origen"] == "https://www.inaturalist.org/observations/5"
+    assert leer_csv_campo(p, fuente="Datos abiertos UNAM").loc[0, "id_registro"] == "datos-abiertos-unam-1"
+
+
+def test_copia_no_es_duplicado_si_el_original_no_tiene_coordenada_utilizable():
+    # revisión de la tanda B1 (ronda 3): sin esto, excluir coord_vacia/coord_cero y duplicado perdía la observación
+    base = {"especie": "P a", "fecha": "2021-03-04", "institucion": "", "incertidumbre_m": "", "url_origen": ""}
+    copia = {**base, "id_registro": "S1", "fuente": "SNIB-CONABIO", "lat": 20.1234, "lon": -89.5678,
+             "url_origen": "https://www.inaturalist.org/observations/555"}
+    for lat, lon, motivo in ((None, None, "marca_coord_vacia"), (0.0, 0.0, "marca_coord_cero"),
+                             (95.0, -89.5678, "marca_fuera_de_rango"), (20.1234, -89.5678, None)):
+        orig = {**base, "id_registro": "555", "fuente": "iNaturalist", "lat": lat, "lon": lon}
+        m = marcar_registros(pd.DataFrame([orig, copia]))
+        if motivo:
+            assert m.loc[0, motivo] and not m.loc[1, "marca_duplicado"], motivo
+        else:
+            assert list(m["marca_duplicado"]) == [False, True]  # con coordenada utilizable se marca la copia
