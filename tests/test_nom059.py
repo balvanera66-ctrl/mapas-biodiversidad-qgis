@@ -5,7 +5,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from mapasbio.nom059 import consultar, guardar_estatus, leer_lista, lista_vigente
+from mapasbio.nom059 import _indice, _partes, consultar, guardar_estatus, leer_lista, lista_vigente
 from mapasbio.taxonomia import COLUMNAS, guardar_tabla
 
 
@@ -69,6 +69,47 @@ def test_el_nombre_gana_al_sinonimo():
     assert r["coincidencia"] == "nombre" and r["categoria_2026"] == "P"
 
 
+@pytest.mark.parametrize("n, lista, cat", [
+    ("Lepus altamirae", "2026", "P"),  # el DOF publica "Lepus Lepus altamirae"
+    ("Triglochin maritima", "2010", "A"),  # el DOF publica "Triglochin marítima"
+    ("Triglochin marítima", "2010", "A"),
+])
+def test_erratas_del_dof_no_esconden_especies(n, lista, cat):
+    r = consultar([n])
+    assert r[f"categoria_{lista}"] == cat and r[f"coincidencia_{lista}"] == "nombre"
+
+
+@pytest.mark.parametrize("n, fila", [  # sinónimos que el DOF publica con un signo de más, pegados o partidos
+    ("Echinocereus freudenbergeri", "Echinocereus longisetus subsp. freudenbergeri"),
+    ("Anota mcalli", "Phrynosoma mcallii"),
+    ("Laemanctus deborrei", "Laemanctus longipes"),
+])
+def test_sinonimos_mal_escritos_en_el_dof_se_reconocen(n, fila):
+    r = consultar([n])
+    assert r["coincidencia"] == "sinónimo por confirmar" and fila in r["detalle"]
+
+
+def test_dos_sinonimos_unidos_con_y_se_indexan_aparte():
+    # consultar da el nombre "Dalbergia calderonii", listado; el sinónimo se ve en el índice
+    assert _indice("2010")[1][("dalbergia calderonii", "molinae")][0][1] == "Dalbergia calycina"
+
+
+@pytest.mark.parametrize("n", ["Caretta caretta", "Caretta caretta caretta", "Gorilla gorilla gorilla"])
+def test_tautonimos_no_pierden_el_epiteto(n):
+    assert _partes(n) == (" ".join(n.split()[:2]).lower(), (n.split() + [""])[2])
+
+
+@pytest.mark.parametrize("n, c10, c26, comun", [
+    ("Lampropeltis getula", "nombre", "sinónimo por confirmar", "sinónimo por confirmar"),
+    ("Lepus californicus", "solo subespecie", "solo subespecie", "solo subespecie"),
+    ("Ischnoglossa nivalis", "", "sinónimo por confirmar", "sinónimo por confirmar"),
+    ("Panthera onca", "nombre", "nombre", "nombre"),
+])
+def test_certeza_por_lista_y_la_general_es_la_mas_debil(n, c10, c26, comun):
+    r = consultar([n])
+    assert (r["coincidencia_2010"], r["coincidencia_2026"], r["coincidencia"]) == (c10, c26, comun)
+
+
 def test_no_listada():
     r = consultar(["Rhinella horribilis", "Bufo marinus"])
     assert r["categoria_hoy"] == "" and r["coincidencia"] == ""
@@ -91,3 +132,4 @@ def test_guardar_estatus_una_fila_por_aceptado_y_busca_el_original(tmp_path):
     assert list(df["nombre_aceptado"]) == ["Siredon prueba", "Panthera onca"]
     assert list(df["categoria_hoy"]) == ["P", "P"] and list(df["coincidencia"]) == ["nombre", "nombre"]
     assert "Otro nombre" in df["nombres_buscados"][0]
+    assert list(df["coincidencia_2010"]) == list(df["coincidencia_2026"]) == ["nombre", "nombre"]

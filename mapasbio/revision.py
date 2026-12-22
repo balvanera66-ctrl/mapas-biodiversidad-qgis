@@ -161,7 +161,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
                     + ". Armoniza los nombres (armonizar_especies) o resuelve su taxonomía.")
 
     estatus, err = _csv(ruta / "01_taxonomia" / "nom059.csv",
-                        ["nombre_aceptado", "categoria_2010", "categoria_2026", "coincidencia"])
+                        ["nombre_aceptado", "categoria_2010", "categoria_2026",
+                         "coincidencia_2010", "coincidencia_2026"])
     if err:
         add("ALTA", "NOM-059", err)
     else:
@@ -172,8 +173,9 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
                 continue
             linea = f"localidades: {especie} se publican (NOM-059: {mayor_riesgo([c10, c26]) or c10 or c26})"
             if linea not in aprobadas:
-                add("MEDIA", "NOM-059", f"{especie} está en la NOM-059 (2010: {c10 or 'no listada'}; 2026: "
-                    f"{c26 or 'no listada'}; coincidencia: {f['coincidencia']}). {f.get('detalle', '')}. Antes de "
+                cada = "; ".join(f"{a}: {c} ({f[f'coincidencia_{a}']})" if c else f"{a}: no listada"
+                                 for a, c in (("2010", c10), ("2026", c26)))
+                add("MEDIA", "NOM-059", f"{especie} está en la NOM-059 ({cada}). {f.get('detalle', '')}. Antes de "
                     f"publicar sus localidades falta la línea aprobada «{linea}». La norma solo aplica en México.")
         if _toca_mexico(config):
             esperadas = nombres_por_especie([] if nombres is None else nombres.to_dict("records"))

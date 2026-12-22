@@ -15,9 +15,10 @@ def _json(p, datos):
     p.write_text(json.dumps(datos), encoding="utf-8")
 
 
-def _nom059(tmp_path, especie, c2010="", c2026="", coincidencia=""):
+def _nom059(tmp_path, especie, c2010="", c2026="", coincidencia="", coincidencia_2026=None):
     pd.DataFrame([{"nombre_aceptado": especie, "categoria_2010": c2010, "categoria_2026": c2026,
-                   "coincidencia": coincidencia, "detalle": "d"}]).to_csv(
+                   "coincidencia_2010": coincidencia if c2010 else "",
+                   "coincidencia_2026": (coincidencia_2026 or coincidencia) if c2026 else "", "detalle": "d"}]).to_csv(
         tmp_path / "01_taxonomia" / "nom059.csv", index=False)
 
 
@@ -245,7 +246,8 @@ def test_sinonimo_sin_aprobacion(tmp_path):
                    "fuente": "GBIF"}]).to_csv(p / "01_taxonomia" / "nombres.csv", index=False)
     (p / "proyecto.yaml").write_text("especies: [Bufo marinus, Hyla x]\narea: {bbox: [-89.5, 20.5, -88.5, 21.3]}\n"
                                      "fuentes: [gbif]\n", encoding="utf-8")
-    pd.DataFrame([{"nombre_aceptado": e, "categoria_2010": "", "categoria_2026": "", "coincidencia": ""}
+    pd.DataFrame([{"nombre_aceptado": e, "categoria_2010": "", "categoria_2026": "", "coincidencia_2010": "",
+                   "coincidencia_2026": ""}
                   for e in ("Rhinella marina", "Dryophytes x")]).to_csv(p / "01_taxonomia" / "nom059.csv", index=False)
     r = revisar_proyecto(p)
     assert len(r) == 1 and r[0]["gravedad"] == "ALTA" and r[0]["tema"] == "Taxonomía"
@@ -530,7 +532,8 @@ def test_nom059_listada_pide_la_linea_de_localidades(tmp_path, c2010, c2026, coi
     (p,) = _nom(tmp_path)
     assert p["gravedad"] == "MEDIA" and p["tema"] == "NOM-059"
     assert f"«{exacta}»" in p["detalle"] and coincidencia in p["detalle"] and "solo aplica en México" in p["detalle"]
-    assert f"2010: {c2010 or 'no listada'}" in p["detalle"] and f"2026: {c2026 or 'no listada'}" in p["detalle"]
+    for lista, cat in (("2010", c2010), ("2026", c2026)):
+        assert (f"{lista}: {cat} ({coincidencia})" if cat else f"{lista}: no listada") in p["detalle"]
     registrar(tmp_path, exacta)  # una ACCIÓN no cuenta como aprobación
     assert _nom(tmp_path)
     registrar(tmp_path, exacta, aprobado=True)
@@ -557,3 +560,10 @@ def test_nom059_ilegible_es_alta(tmp_path):
     _limpio(tmp_path)
     (tmp_path / "01_taxonomia" / "nom059.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     assert [p["gravedad"] for p in _nom(tmp_path)] == ["ALTA"]
+
+
+def test_nom059_dice_la_certeza_de_cada_categoria(tmp_path):
+    _limpio(tmp_path)
+    _nom059(tmp_path, "Rhinella marina", "A", "P", "nombre", "sinónimo por confirmar")
+    (p,) = _nom(tmp_path)
+    assert "2010: A (nombre); 2026: P (sinónimo por confirmar)" in p["detalle"]

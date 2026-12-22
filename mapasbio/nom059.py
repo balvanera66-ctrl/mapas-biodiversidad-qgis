@@ -5,6 +5,8 @@ No estar en una lista significa solo eso: no dice que la especie no esté en rie
 from __future__ import annotations
 
 import csv
+import re
+import unicodedata
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -22,7 +24,7 @@ VIGOR_2026 = date(2027, 6, 19)
 RIESGO = ["E", "P", "A", "Pr"]  # de mayor a menor
 _NIVELES = ["", "solo subespecie", "sinónimo por confirmar", "nombre"]  # de más débil a más fuerte
 COLUMNAS = ["nombre_aceptado", "nombres_buscados", "categoria_2010", "categoria_2026", "categoria_hoy",
-            "coincidencia", "detalle", "fecha_consulta"]
+            "coincidencia_2010", "coincidencia_2026", "coincidencia", "detalle", "fecha_consulta"]
 
 
 def lista_vigente(hoy: date) -> str:
@@ -41,8 +43,18 @@ def mayor_riesgo(categorias) -> str:
 
 
 def _partes(nombre) -> tuple[str, str]:
-    """(binomio, subespecie o variedad) en minúsculas; ("", "") si no llega a especie."""
-    p = _limpiar(nombre if isinstance(nombre, str) else "").replace(",", " ").split()
+    """(binomio, subespecie o variedad) en minúsculas y sin acentos; ("", "") si no llega a especie.
+
+    Es solo la clave de búsqueda: los CSV guardan el texto del DOF tal cual.
+    """
+    texto = re.sub("[´'’]", "", _limpiar(nombre if isinstance(nombre, str) else ""))  # "m´calli"
+    texto = unicodedata.normalize("NFKD", texto)
+    p = "".join(c for c in texto if not unicodedata.combining(c)).replace(",", " ").split()
+    if len(p) > 2 and p[0] == p[1]:  # errata del DOF "Lepus Lepus altamirae"; "Caretta caretta" difiere en mayúscula
+        del p[1]
+    p[:2] = [x.rstrip(".") for x in p[:2]]  # "Echinocereus. freudenbergeri"
+    if len(p) > 2 and p[1] == "de":
+        p[1:3] = [p[1] + p[2]]  # "Laemanctus de borrei"
     if len(p) < 2 or p[1].lower() in ("sp.", "sp", "spp.", "spp"):
         return "", ""
     resto, infra = p[2:], ""
@@ -60,7 +72,7 @@ def _indice(cual: str):
     for f in leer_lista(cual).itertuples():
         binomio, infra = _partes(f.nombre)
         nombres.setdefault(binomio, []).append((infra, f.nombre, f.categoria))
-        for s in f.sinonimos.split("; "):
+        for s in re.split(r"; | y (?=[A-Z])", f.sinonimos):  # el DOF une dos con "y"
             clave = _partes(s)
             if clave[0]:
                 sinonimos.setdefault(clave, []).append((clave[1], f.nombre, f.categoria))
@@ -88,23 +100,26 @@ def _buscar(nombre: str, cual: str) -> tuple[int, list[str], list[str]]:
 def consultar(nombres: list[str], hoy: date | None = None) -> dict:
     """Estatus de una especie, buscada con todos sus nombres (aceptado y originales), en las dos listas.
 
-    En cada lista el nombre exacto gana al sinónimo y este a "solo subespecie"; `coincidencia` es la más
-    fuerte de las dos listas y `detalle` dice qué coincidió en cada una.
+    En cada lista el nombre exacto gana al sinónimo y este a "solo subespecie", y `coincidencia_<lista>` dice
+    cuál fue; `coincidencia` es la más débil de las que no están vacías, para no dar por confirmada una
+    categoría que no lo está. `detalle` dice qué coincidió en cada lista.
     """
     hoy = hoy or date.today()
-    salida, mejor, textos = {}, 0, []
+    salida, niveles, textos = {}, [], []
     for cual in LISTAS:
         hallado = [_buscar(n, cual) for n in nombres]
         nivel = max((h[0] for h in hallado), default=0)
         halla = [h for h in hallado if h[0] == nivel] if nivel else []
         salida[f"categoria_{cual}"] = mayor_riesgo(c for h in halla for c in h[2])
+        salida[f"coincidencia_{cual}"] = _NIVELES[nivel]
         que = ", ".join(dict.fromkeys(t for h in halla for t in h[1]))
         textos.append(f"{cual}: {_NIVELES[nivel]}: {que}" if nivel else f"{cual}: no está en la lista")
-        mejor = max(mejor, nivel)
-    detalle = "; ".join(textos) if mejor else (
+        if nivel:
+            niveles.append(nivel)
+    detalle = "; ".join(textos) if niveles else (
         "no está en la lista de 2010 ni en la de 2026; eso no significa que no esté en riesgo")
     return {**salida, "categoria_hoy": salida[f"categoria_{lista_vigente(hoy)}"],
-            "coincidencia": _NIVELES[mejor], "detalle": detalle}
+            "coincidencia": _NIVELES[min(niveles, default=0)], "detalle": detalle}
 
 
 def nombres_por_especie(filas) -> dict[str, list[str]]:

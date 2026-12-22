@@ -216,8 +216,9 @@ su sinónimo aceptado también necesita aprobación**. Los `ACEPTADO` se resumen
   `registrar(ruta, "nombre: <original> → <aceptado> (<fuente>)", aprobado=True)`.
 
 Muestra además la **NOM-059** (`01_taxonomia/nom059.csv`): por especie listada, la categoría de hoy, la que
-tendrá desde el 2027-06-19 y, aparte, las de `sinónimo por confirmar` y `solo subespecie` con su `detalle`,
-para que el usuario las confirme. Si ninguna aparece, di que no están en las listas, no que no estén en riesgo.
+tendrá desde el 2027-06-19, cada una con su certeza (`coincidencia_2010`, `coincidencia_2026`: una puede ser por
+nombre y la otra no). Las categorías con `sinónimo por confirmar` o `solo subespecie` muéstralas aparte, con su
+`detalle`, para que el usuario las confirme. Si ninguna aparece, di que no están en las listas, no que no estén en riesgo.
 La norma solo aplica en México.
 
 Después pide al `taxonomo` que aplique solo lo aprobado. El `depurador` solo descarga nombres

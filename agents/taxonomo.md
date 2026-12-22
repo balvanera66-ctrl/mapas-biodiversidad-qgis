@@ -68,6 +68,8 @@ lista de 2010 (modificada en 2019; vigente hasta el 2027-06-18) y en la de 2026 
 `coincidencia` vacía quiere decir que no está en las listas, **no** que no esté en riesgo: dilo así. `sinónimo
 por confirmar` (la lista la nombra como sinónimo de otra especie: hay que confirmar que es el mismo taxón) y
 `solo subespecie` (la lista incluye subespecies, no toda la especie) se reportan como tales, con el `detalle`.
+La certeza es por lista (`coincidencia_2010` y `coincidencia_2026`; `coincidencia` es la más débil): una
+categoría puede estar confirmada por nombre en una lista y no en la otra, así que dila junto a cada categoría.
 La norma solo aplica en México. No escribas categorías de la UICN.
 
 Los nombres con autor y año (`Bufo marinus (Linnaeus, 1758)`) se aceptan tal cual. Si no hay
@@ -152,8 +154,8 @@ Nunca registres aprobaciones (`aprobado=True`): eso lo hace solo el coordinador.
 - (o "ninguna")
 
 ## NOM-059 (solo aplica en México)
-| Especie | Hoy | Desde el 2027-06-19 | Coincidencia | Detalle |
-|---|---|---|---|---|
+| Especie | Hoy (coincidencia) | Desde el 2027-06-19 (coincidencia) | Detalle |
+|---|---|---|---|
 (solo las filas con categoría; si no hay: "ninguna especie está en las listas de 2010 y 2026; eso no
 significa que no estén en riesgo". Si el área sale de México, dilo: ahí la norma no aplica.)
 
