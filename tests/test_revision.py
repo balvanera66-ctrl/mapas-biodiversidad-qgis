@@ -411,5 +411,5 @@ def test_metodos_describe_base_no_silvestre(tmp_path):
     _json(p / "02_depuracion" / "exclusiones.json",
           {"motivos": ["base_no_silvestre"], "conteos": {"base_no_silvestre": 2}})
     m = redactar_metodos(p)
-    assert ("base_no_silvestre (fósiles o ejemplares vivos en colecciones, como zoológicos o jardines botánicos "
-            "(basisOfRecord FOSSIL_SPECIMEN o LIVING_SPECIMEN de GBIF); 2 registros)") in m
+    assert ("base_no_silvestre (fósiles o ejemplares vivos en colecciones, como zoológicos o jardines botánicos, "
+            "según el basisOfRecord de GBIF: FOSSIL_SPECIMEN o LIVING_SPECIMEN; 2 registros)") in m

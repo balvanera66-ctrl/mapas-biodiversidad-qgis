@@ -451,10 +451,11 @@ def test_leer_csv_campo_ni_utf8_ni_cp1252_error_claro(tmp_path):
 def test_leer_csv_campo_na_nan_null_son_vacios(tmp_path):
     # I3: write.csv de R escribe NA y pandas NaN; antes se rechazaban como grados, minutos y segundos
     p = tmp_path / "na.csv"
-    p.write_text("especie,lat,lon\nA b,20.5,-89.1\nA b,NA,NA\nA b,NaN,nan\nA b,null,NULL\n", encoding="utf-8")
+    p.write_text("especie,lat,lon\nA b,20.5,-89.1\nA b,NA,NA\nA b,NaN,nan\nA b,null,NULL\n"
+                 "A b,N/A,#N/A\nA b,None,-\n", encoding="utf-8")
     df = leer_csv_campo(p)
-    assert df["lat"].isna().tolist() == [False, True, True, True]
-    assert df["lon"].isna().tolist() == [False, True, True, True]
+    assert df["lat"].isna().tolist() == [False, True, True, True, True, True]
+    assert df["lon"].isna().tolist() == [False, True, True, True, True, True]
 
 
 def test_leer_csv_campo_notacion_cientifica(tmp_path):
@@ -523,3 +524,28 @@ def test_marca_base_no_silvestre_sin_excluir():
 def test_sin_columna_basis_of_record_nadie_marcado():
     out = marcar_registros(_df([{"lat": 20.1234, "lon": -89.1234}]))
     assert list(out["marca_base_no_silvestre"]) == [False]
+
+
+def test_leer_csv_campo_utf8_con_un_byte_danado_no_se_lee_como_cp1252(tmp_path):
+    # revisión B2 ronda 1: todo el archivo como cp1252 daba "Museo de MÃ©rida" sin avisar
+    p = tmp_path / "mezcla.csv"
+    p.write_bytes("especie,lat,lon,institucion\nA b,20.5,-89.1,Museo de Mérida\n".encode("utf-8") + b"A b,20.6,-89.2,\xe9\n")
+    with pytest.raises(ValueError, match="mezcla codificaciones.*byte"):
+        leer_csv_campo(p)
+
+
+def test_leer_csv_campo_gbif_sin_species_usa_scientific_name_y_avisa_ausencias(tmp_path):
+    p = tmp_path / "gbif.csv"
+    p.write_text("gbifID\tspecies\tscientificName\tdecimalLatitude\tdecimalLongitude\toccurrenceStatus\n"
+                 "1\t\tRhinella Fitzinger, 1826\t20.5\t-89.1\tPRESENT\n"
+                 "2\tRhinella marina\tRhinella marina (Linnaeus, 1758)\t20.6\t-89.2\tABSENT\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="1 registros con occurrenceStatus ABSENT"):
+        df = leer_csv_campo(p, fuente="GBIF")
+    assert list(df["especie"]) == ["Rhinella Fitzinger, 1826", "Rhinella marina"]
+
+
+def test_leer_csv_campo_inf_no_es_numero(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("especie,lat,lon\nA b,inf,-89.1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no numéricos"):
+        leer_csv_campo(p)

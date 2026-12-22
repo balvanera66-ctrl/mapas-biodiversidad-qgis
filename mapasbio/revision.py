@@ -340,8 +340,8 @@ def _umbrales(p) -> dict:
     p = p if isinstance(p, dict) else {}
     num = lambda k: p.get(k) if isinstance(p.get(k), (int, float)) and not isinstance(p.get(k), bool) else None
     km = lambda m: f"{m / 1000:g} km" if m >= 1000 else f"{m:g} m"
-    out = {"base_no_silvestre": "fósiles o ejemplares vivos en colecciones, como zoológicos o jardines botánicos "
-                                "(basisOfRecord FOSSIL_SPECIMEN o LIVING_SPECIMEN de GBIF)"}
+    out = {"base_no_silvestre": "fósiles o ejemplares vivos en colecciones, como zoológicos o jardines botánicos, "
+                                "según el basisOfRecord de GBIF: FOSSIL_SPECIMEN o LIVING_SPECIMEN"}
     if num("umbral_incertidumbre_m") is not None:
         out["incertidumbre_alta"] = f"incertidumbre declarada de {km(num('umbral_incertidumbre_m'))} o más"
     if num("decimales_duplicado") is not None:

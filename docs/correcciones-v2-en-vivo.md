@@ -156,7 +156,17 @@ Lectura de los CSV que de verdad usan los biólogos y descargas que no se caen:
   párrafo de métodos explica el criterio.
 - **DOI de GBIF (I7).** La descarga guarda `datasetKey` y `license`, y
   `descarga.conteo_derived_dataset(limpio)` da `datasetKey,count,titulo` (la forma de
-  `informes/gbif_derived_dataset.csv` de los proyectos) para registrar el derived dataset.
+  `informes/gbif_derived_dataset.csv` de los proyectos) para registrar el derived dataset. Solo
+  cuentan los registros de fuente GBIF: las observaciones de la API de iNaturalist no se pueden
+  verificar en GBIF (solo recibe parte, según licencia) y se reportan aparte
+  (`attrs["inat_sin_verificar"]`); un registro que GBIF ya no tiene (404) va a `attrs["faltan"]`.
+  El `gbif_derived_dataset.csv` de Paraphidippus declara 5203 de iNaturalist (GBIF tenía 4132 en
+  el área); el de Rhinella (937, solo GBIF) sigue la regla correcta.
+- **Revisión, ronda 1.** Un UTF-8 con un byte dañado ya no se lee entero como cp1252 (daba
+  "MÃ©rida"): error de codificación mezclada con la posición del byte. `Retry-After` de más de
+  60 s da un error claro en vez de colgarse. `N/A`, `#N/A`, `None` y `-` también son vacíos. La
+  descarga oficial de GBIF usa `scientificName` si `species` está vacía y avisa de ausencias
+  (`occurrenceStatus ABSENT`).
 - **Revisión de la tanda B1.** Con la fuente por omisión (`"campo"`) ya no se conserva
   `url_origen`: el registro del usuario no puede volverse copia de una observación. Un CSV sin
   columna de especie da error en vez de dejar `especie` vacía. El depurador avisa que los id se

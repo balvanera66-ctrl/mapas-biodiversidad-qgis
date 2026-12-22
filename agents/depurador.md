@@ -88,8 +88,11 @@ print(destino.name, omitidos)
 - **Descarga oficial de GBIF** (la del DOI; el usuario la deja descomprimida en `00_originales/`):
   el mismo script con `FUENTE = "GBIF"`. Se lee aunque venga separada por tabuladores; conserva
   `gbifID` como `id_registro`, la incertidumbre, la institución, `basisOfRecord`, `datasetKey` y
-  `license`. Anota en la bitácora su DOI y no la mezcles con una descarga de la API de la misma
-  especie (serían los mismos registros dos veces).
+  `license`; si `species` está vacía (registro a género), usa el `scientificName` publicado. Pide al
+  usuario la descarga con el filtro `occurrenceStatus = PRESENT`: si el archivo trae ausencias
+  (`ABSENT`), `leer_csv_campo` avisa y no las quita; pregunta al usuario. Anota en la bitácora su
+  DOI y no la mezcles con una descarga de la API de la misma especie (serían los mismos registros
+  dos veces).
 - **Codificación:** `leer_csv_campo` lee UTF-8; si el archivo es el "CSV" de Excel en ANSI, lo lee
   como cp1252, avisa (`UserWarning`) y deja `d.attrs["codificacion"] == "cp1252"`: dilo en el
   informe para que el usuario revise acentos y ñ. Si tampoco es cp1252, da un error claro: pide al
@@ -325,12 +328,17 @@ limpio = pd.read_csv(RUTA / "02_depuracion" / "limpio.csv", encoding="utf-8", dt
 tabla = conteo_derived_dataset(limpio)   # datasetKey, count, titulo
 tabla.to_csv(RUTA / "informes" / "gbif_derived_dataset.csv", index=False, encoding="utf-8")
 registrar(RUTA, f"GBIF: lista para derived dataset con {tabla['count'].sum()} registros en {len(tabla)} "
-                "conjuntos -> informes/gbif_derived_dataset.csv")
+                f"conjuntos -> informes/gbif_derived_dataset.csv; iNaturalist sin verificar (no incluidos): "
+                f"{tabla.attrs['inat_sin_verificar']}; ya no están en GBIF: {tabla.attrs['faltan'] or 'ninguno'}")
 ```
 
-iNaturalist cuenta en el conjunto "iNaturalist Research-grade Observations" de GBIF; campo, SNIB
-y UNAM no cuentan. Los registros de GBIF de crudos anteriores (sin `datasetKey`) se consultan uno
-por uno. El registro lo hace el usuario en https://www.gbif.org/derived-dataset/register con su
+Solo cuentan los registros de fuente GBIF con su `datasetKey` (las copias de iNaturalist que llegan
+por GBIF ya traen el de "iNaturalist Research-grade Observations"). **Las observaciones bajadas de
+la API de iNaturalist no se incluyen** (`attrs["inat_sin_verificar"]`): GBIF solo recibe parte de
+ellas (licencias CC0, CC BY y CC BY-NC, con retraso) y no hay forma de saber cuáles. Dilo en el
+informe: esas observaciones se citan como iNaturalist (ver `referencias/fuentes.md`), no con el DOI.
+Campo, SNIB y UNAM tampoco cuentan. Los registros de GBIF de crudos anteriores (sin `datasetKey`)
+se consultan uno por uno; los que GBIF ya no tiene quedan en `attrs["faltan"]`: repórtalos. El registro lo hace el usuario en https://www.gbif.org/derived-dataset/register con su
 cuenta (nunca manejes sus credenciales). Vuelve a generarlo si cambia `limpio.csv`.
 
 Si un motivo pedido no tiene aprobación, no lo apliques y avísalo. `parametros` deja en

@@ -20,8 +20,11 @@ vigente en el sitio", no estamos seguros de los términos actuales.
   en https://www.gbif.org/derived-dataset/register la lista de `datasetKey` con cuántos registros
   usó de cada uno. `descargar_gbif` guarda `datasetKey` y `license` de cada registro, y
   `mapasbio.descarga.conteo_derived_dataset(limpio)` da esa lista (`datasetKey,count,titulo`, como
-  `informes/gbif_derived_dataset.csv`); las observaciones de iNaturalist cuentan en "iNaturalist
-  Research-grade Observations" (`50c9509d-22c7-4a22-a47d-8c48425ef4a7`). Cita:
+  `informes/gbif_derived_dataset.csv`). Solo cuentan los registros de fuente GBIF (las copias de
+  iNaturalist en GBIF van en "iNaturalist Research-grade Observations",
+  `50c9509d-22c7-4a22-a47d-8c48425ef4a7`). Las observaciones bajadas de la API de iNaturalist no
+  se incluyen: GBIF solo recibe las de licencia CC0, CC BY o CC BY-NC, con retraso, y la descarga
+  no dice cuáles; se citan como iNaturalist (abajo). Cita:
   `GBIF.org (<fecha>) Filtered export of GBIF occurrence data https://doi.org/10.15468/dd.xxxxxx`.
 - La licencia más restrictiva de los datos usados se lee en la columna `license` de los registros
   de GBIF que quedaron en `limpio.csv`.

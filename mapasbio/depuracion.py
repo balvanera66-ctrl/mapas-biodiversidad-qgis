@@ -32,7 +32,7 @@ _SINONIMOS = {
 }
 # símbolos de grados/minutos/segundos o una letra de hemisferio pegada a un número ("20.5N", "N 20.5")
 _DMS = re.compile(r"[°º'\"]|\d\s*[NSEWOnsewo]\s*$|^\s*[NSEWOnsewo]\s*\d")
-_VACIOS = {"na", "nan", "null"}  # write.csv de R escribe NA; pandas, NaN
+_VACIOS = {"na", "nan", "null", "n/a", "#n/a", "none", "-"}  # R escribe NA; pandas, NaN; Excel, #N/A
 
 
 def _norm_texto(nombre: str) -> str:
@@ -51,6 +51,7 @@ def _numero(serie: pd.Series, nombre: str) -> pd.Series:
         raise ValueError(f"La columna {nombre} parece estar en grados, minutos y segundos; "
                          "conviértela a grados decimales antes de importarla.")
     num = pd.to_numeric(serie.str.replace(",", ".", regex=False), errors="coerce")
+    num = num.where(np.isfinite(num))  # "inf" no es una coordenada: cae en "valores no numéricos"
     malos = serie[(serie != "") & num.isna()]
     if len(malos):
         raise ValueError(f"Valores no numéricos en {nombre}: {malos.iloc[0]!r}")
@@ -70,7 +71,12 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     datos = Path(ruta).read_bytes()
     try:
         texto, codificacion = datos.decode("utf-8-sig"), "utf-8"
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as error_utf8:
+        # con secuencias UTF-8 válidas es UTF-8 con un byte dañado: leerlo como cp1252 daría "MÃ©rida"
+        if re.search(rb"[\xc2-\xf4][\x80-\xbf]", datos):
+            raise ValueError(f"{Path(ruta).name} mezcla codificaciones: es UTF-8 pero el byte "
+                             f"{error_utf8.start} no lo es; ábrelo y guárdalo de nuevo como «CSV UTF-8».") \
+                from error_utf8
         try:
             texto, codificacion = datos.decode("cp1252"), "cp1252"
         except UnicodeDecodeError as e:
@@ -97,6 +103,14 @@ def leer_csv_campo(ruta: Path, fuente: str = "campo") -> pd.DataFrame:
     n = len(crudo)
     vacio = pd.Series([""] * n, index=crudo.index)
     out = pd.DataFrame({d: crudo[col[d]] if d in col else vacio for d in COLUMNAS})
+    nombre = next((c for c in crudo.columns if _norm(c) == "scientificname"), None)
+    if nombre is not None:  # como la API: sin species (p. ej. a género), el scientificName publicado
+        out["especie"] = out["especie"].where(out["especie"].str.strip() != "", crudo[nombre])
+    estado = next((c for c in crudo.columns if _norm(c) == "occurrencestatus"), None)
+    if estado is not None and crudo[estado].str.strip().str.upper().eq("ABSENT").any():
+        warnings.warn(f"{Path(ruta).name}: {int(crudo[estado].str.strip().str.upper().eq('ABSENT').sum())} "
+                      "registros con occurrenceStatus ABSENT (ausencias); pide la descarga con "
+                      "occurrenceStatus = PRESENT o pregunta al usuario.", UserWarning, stacklevel=2)
     out["lat"] = _numero(out["lat"], "latitud")
     out["lon"] = _numero(out["lon"], "longitud")
     sin_id = out["id_registro"].str.strip() == ""

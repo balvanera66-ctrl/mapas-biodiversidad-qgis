@@ -263,24 +263,44 @@ def test_gbif_conserva_base_dataset_y_licencia():
     assert df.loc[0, "license"].endswith("by/4.0/legalcode")
 
 
-def test_conteo_derived_dataset_con_el_formato_de_los_proyectos():
-    # I7: informes/gbif_derived_dataset.csv de los proyectos reales: datasetKey,count,titulo
+def test_conteo_derived_dataset_solo_registros_de_gbif():
+    # I7, revisión ronda 1: solo cuentan las filas con datasetKey real de GBIF; las de la API de iNaturalist
+    # no se pueden verificar (GBIF solo recibe parte, según licencia) y se cuentan aparte
     from mapasbio.descarga import INAT_EN_GBIF, conteo_derived_dataset
     limpio = pd.DataFrame({
-        "id_registro": ["1", "2", "3", "77", "a", "c1"],
-        "fuente": ["GBIF", "GBIF", "GBIF", "iNaturalist", "SNIB-CONABIO", "campo"],
-        "datasetKey": ["k1", "k1", np.nan, np.nan, np.nan, np.nan]})  # el 3: crudo anterior sin datasetKey
+        "id_registro": ["1", "2", "3", "4", "77", "78", "a", "c1", "9"],
+        "fuente": ["GBIF", "GBIF", "GBIF", "GBIF", "iNaturalist", "iNaturalist", "SNIB-CONABIO", "campo", "GBIF"],
+        "datasetKey": ["k1", "k1", np.nan, INAT_EN_GBIF, np.nan, np.nan, np.nan, np.nan, np.nan]})
     pedidas = []
 
     def obtener(url, params=None, headers=None, timeout=None):
         pedidas.append(url)
+        if url.endswith("/occurrence/9"):
+            return RespHttp(404)  # GBIF ya no tiene el registro
         if "/occurrence/" in url:
             return Resp({"key": 3, "datasetKey": "k2"})
         return Resp({"title": {"k1": "Colección A", "k2": "Colección B"}.get(url.rsplit("/", 1)[1],
                                                                               "iNaturalist Research-grade Observations")})
 
-    t = conteo_derived_dataset(limpio, obtener=obtener)
+    t = conteo_derived_dataset(limpio, obtener=obtener, dormir=lambda s: None)
     assert list(t.columns) == ["datasetKey", "count", "titulo"]
     assert t.values.tolist() == [["k1", 2, "Colección A"], [INAT_EN_GBIF, 1, "iNaturalist Research-grade Observations"],
                                  ["k2", 1, "Colección B"]]
+    assert t["count"].sum() == 4  # sin las 2 de la API de iNaturalist
+    assert t.attrs["inat_sin_verificar"] == 2 and t.attrs["faltan"] == ["9"]
     assert sum(u.endswith("/occurrence/3") for u in pedidas) == 1  # solo el que no traía datasetKey
+
+
+def test_conteo_derived_dataset_error_de_red_no_se_esconde():
+    from mapasbio.descarga import conteo_derived_dataset
+    limpio = pd.DataFrame({"id_registro": ["3"], "fuente": ["GBIF"], "datasetKey": [np.nan]})
+    with pytest.raises(RuntimeError, match="registro 3"):
+        conteo_derived_dataset(limpio, obtener=lambda *a, **k: RespHttp(503), dormir=lambda s: None)
+
+
+def test_retry_after_mayor_de_60_s_falla_claro():
+    obtener, llamadas = _falla_y_luego([RespHttp(429, {"Retry-After": "86400"})])
+    esperas = []
+    with pytest.raises(RuntimeError, match="pide esperar 86400 s"):
+        descargar_gbif("X y", BBOX, obtener=obtener, dormir=esperas.append)
+    assert esperas == [] and len(llamadas) == 1

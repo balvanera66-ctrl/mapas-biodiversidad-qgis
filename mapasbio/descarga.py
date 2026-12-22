@@ -24,6 +24,7 @@ URL_GBIF_REGISTRO = "https://api.gbif.org/v1/occurrence/"
 INAT_EN_GBIF = "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
 _CABECERAS = {"User-Agent": "mapas-biodiversidad-qgis/0.1"}
 _REINTENTOS = 3  # esperas de 1, 2 y 4 s (o lo que pida Retry-After)
+_ESPERA_MAX = 60  # si el servicio pide esperar más, se falla con un error claro en vez de colgarse
 
 
 def _pedir(obtener, url, params, fuente, dormir=time.sleep):
@@ -40,7 +41,10 @@ def _pedir(obtener, url, params, fuente, dormir=time.sleep):
             if not pasajero or intento == _REINTENTOS:
                 raise RuntimeError(f"sin conexión o error del servicio {fuente} tras {intento + 1} "
                                    f"{'intento' if intento == 0 else 'intentos'}: {e}") from e
-            pide = str(getattr(e.response, "headers", {}).get("Retry-After", ""))
+            pide = str(getattr(e.response, "headers", {}).get("Retry-After", "")).strip()
+            if pide.isdigit() and int(pide) > _ESPERA_MAX:
+                raise RuntimeError(f"el servicio {fuente} pide esperar {int(pide)} s antes de otra petición; "
+                                   "vuelve a intentarlo más tarde (no se guardó nada).") from e
             dormir(max(2 ** intento, int(pide)) if pide.isdigit() else 2 ** intento)
 
 
@@ -157,28 +161,39 @@ def marcar_copias_no_vigentes(df: pd.DataFrame, obtener=requests.get,
 
 
 def conteo_derived_dataset(limpio: pd.DataFrame, obtener=requests.get, dormir=time.sleep) -> pd.DataFrame:
-    """datasetKey, count y titulo de los registros de limpio.csv, para registrar un "derived dataset" con
-    DOI en GBIF (https://www.gbif.org/derived-dataset/register). Misma forma que
+    """datasetKey, count y titulo de los registros de GBIF de limpio.csv, para registrar un "derived
+    dataset" con DOI en GBIF (https://www.gbif.org/derived-dataset/register). Misma forma que
     informes/gbif_derived_dataset.csv de los proyectos.
 
-    GBIF cuenta en su `datasetKey`; si falta (crudos de antes de guardarlo) se consulta por su id.
-    iNaturalist cuenta en INAT_EN_GBIF (GBIF publica ahí sus observaciones de grado de investigación).
-    Las demás fuentes (campo, SNIB, UNAM) no están en GBIF y no cuentan. Lee limpio.csv con
+    Solo cuentan las filas de fuente GBIF, con su `datasetKey` (las copias de iNaturalist en GBIF ya
+    traen el de "iNaturalist Research-grade Observations"); si falta (crudos de antes) se consulta por
+    su id. Las observaciones bajadas de la API de iNaturalist NO cuentan: GBIF solo recibe parte de
+    ellas (licencias CC0, CC BY y CC BY-NC, con retraso) y la descarga no dice cuáles; su número queda
+    en attrs["inat_sin_verificar"]. Campo, SNIB y UNAM no están en GBIF. Un registro que GBIF ya no
+    tiene (404) no detiene la tabla: su id queda en attrs["faltan"]. Lee limpio.csv con
     dtype={"id_registro": str}.
     """
     fuente = limpio["fuente"].fillna("").astype(str).str.lower()
     clave = limpio["datasetKey"] if "datasetKey" in limpio else pd.Series(None, index=limpio.index, dtype=object)
     clave = clave.where(fuente == "gbif").astype(object)
-    clave[fuente == "inaturalist"] = INAT_EN_GBIF
+    faltan = []
     # shortcut: una consulta por registro de GBIF sin datasetKey; con miles conviene volver a descargar
     for k in limpio.index[(fuente == "gbif") & (clave.isna() | (clave.astype(str).str.strip() == ""))]:
         idr = str(limpio.at[k, "id_registro"])
-        clave[k] = _pedir(obtener, URL_GBIF_REGISTRO + idr, {}, f"GBIF, registro {idr}", dormir)["datasetKey"]
+        try:
+            clave[k] = _pedir(obtener, URL_GBIF_REGISTRO + idr, {}, f"GBIF, registro {idr}", dormir)["datasetKey"]
+        except RuntimeError as e:
+            if getattr(getattr(e.__cause__, "response", None), "status_code", None) != 404:
+                raise
+            clave[k] = None
+            faltan.append(idr)
     conteo = clave.dropna().groupby(clave.dropna()).size()
     tabla = pd.DataFrame({"datasetKey": conteo.index, "count": conteo.values})
     tabla = tabla.sort_values("count", ascending=False, kind="stable").reset_index(drop=True)
     tabla["titulo"] = [_pedir(obtener, URL_GBIF_DATASET + k, {}, f"GBIF, conjunto {k}", dormir).get("title", "")
                        for k in tabla["datasetKey"]]
+    tabla.attrs["inat_sin_verificar"] = int((fuente == "inaturalist").sum())
+    tabla.attrs["faltan"] = faltan
     return tabla
 
 
