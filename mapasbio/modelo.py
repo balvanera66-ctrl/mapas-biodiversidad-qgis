@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 import rasterio
 import requests
+import yaml
 from rasterio.features import geometry_mask
 from rasterio.warp import transform as proyectar
 
@@ -140,9 +141,20 @@ def _poligonos(ruta: Path, donde: str, que: str) -> tuple[str, list[dict]]:
         {"type": "Polygon", "coordinates": [a.tolist() for a in p]} for p in poligonos]
 
 
+def _config(ruta: Path) -> dict:
+    try:
+        cfg = cargar_config(ruta)
+        if not isinstance(cfg, dict):
+            raise TypeError("no es una lista de campos")
+    except (yaml.YAMLError, UnicodeDecodeError, TypeError, RecursionError) as e:
+        raise ValueError(f"proyecto.yaml no se puede leer ({type(e).__name__}): corrígelo y vuelve a intentarlo.") from e
+    return cfg
+
+
 def _area(ruta: Path) -> tuple[dict, list[dict]]:
     """({"tipo", "poligono", "bbox"}, polígonos) del área de proyecto.yaml; sin polígono, el rectángulo."""
-    area = cargar_config(ruta).get("area") or {}
+    area = _config(ruta).get("area")
+    area = area if isinstance(area, dict) else {}
     if area.get("poligono"):
         relativa, poligonos = _poligonos(ruta, area["poligono"], "area.poligono")
         puntos = np.array([punto for p in poligonos for punto in p["coordinates"][0]])
@@ -413,14 +425,18 @@ def linea_modelo(ruta: Path, especie: str) -> str:
 
 
 def atrasado(ruta: Path, carpeta: Path) -> bool:
-    """True si modelo.json de esa carpeta de 07_modelos/ no existe o no corresponde a los datos y la propuesta de hoy."""
+    """True si modelo.json de esa carpeta de 07_modelos/ no existe o no corresponde a los datos y la propuesta de hoy
+    (tampoco si la propuesta no se puede leer). ValueError si el que no se puede leer es proyecto.yaml."""
     archivo = Path(carpeta) / "modelo.json"
     if not archivo.exists():
         return True
     m = json.loads(archivo.read_text(encoding="utf-8"))
+    if (Path(ruta) / "proyecto.yaml").exists():
+        _config(ruta)
     try:
         return linea_modelo(ruta, m["especie"]) != m["linea"]
-    except (OSError, ValueError):  # falta un archivo, cambió el área o hay correcciones pendientes
+    except (OSError, ValueError,  # falta un archivo, cambió el área o hay correcciones pendientes
+            LookupError, TypeError, AttributeError, RecursionError):  # propuesta de una versión anterior o mal formada
         return True
 
 

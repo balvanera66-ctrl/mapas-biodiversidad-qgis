@@ -172,3 +172,17 @@ def test_modelador_dice_los_limites():
     for frase in ("no es probabilidad de presencia", "atrasado(", "secreto_modelos.txt", "Nunca cambies las variables, el grupo o el área",
                   "caminos, permisos, propiedad ni seguridad", "opciones_mapa.json", "15 capas", "`cumple`"):
         assert frase in texto, frase
+
+
+def test_mapas_del_modelo_solo_los_hace_el_modelador():
+    cartografo, modelador = ((RAIZ / "agents" / f"{a}.md").read_text(encoding="utf-8") for a in ("cartografo", "modelador"))
+    assert "mapas_modelo" not in cartografo and "07_modelos" not in cartografo
+    assert "mapas_modelo(RUTA" in modelador and "capas.json" in modelador
+
+
+def test_aprobacion_8_casos_que_detienen():
+    ap8 = " ".join(SKILL.read_text(encoding="utf-8").split("## Aprobación 8 — ")[1].split("\n## ")[0].split())
+    for frase in ("copia del proyecto", "`reproyectar`", "se apartan o se borran", "También en modo en vivo",
+                  "no permite uso comercial", '"no sé"'):
+        assert frase in ap8, frase
+    assert "Los registros y los mapas ya aprobados no cambian" not in ap8

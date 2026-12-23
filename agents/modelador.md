@@ -91,6 +91,10 @@ Explica el veredicto con palabras sencillas y con sus motivos:
 | no usar | No distingue los lugares de la especie de los demás | Solo `metodos.md` y `modelo.json` |
 | no se modela | No hay datos para ajustarlo o comprobarlo | Solo `metodos.md` y `modelo.json` |
 
+El ajuste no toca los mapas de una corrida anterior. Si existen `mapa_idoneidad/` o `mapa_muestreo/`, ya no son de este modelo: dilo.
+Con "útil" o "débil" se rehacen en el encargo 3; si no se van a rehacer, el coordinador pregunta al usuario si se apartan o se
+borran. No lo hagas tú sin esa respuesta.
+
 - **Medidas.** AUC: qué tan bien separa los lugares de la especie de los del grupo (0.5 es como echar un volado). Boyce: si hay
   más registros donde el modelo da valores altos (1 es lo mejor; 0 o menos, no sirve). Omisión: parte de los registros de
   prueba que quedó fuera de las zonas adecuadas. Los cortes del veredicto son del programa, no una norma.
@@ -147,22 +151,26 @@ finally:
 - **Si la especie vive también fuera del área**, el título debe decirlo: en el `titulo` de los dos `opciones_mapa.json`
   agrega el área después del texto y antes de `</span>` (p. ej. `Idoneidad climática relativa en la península de Yucatán`) y
   vuelve a correr el script.
-- Si lanza `ValueError`, no se creó nada y el mensaje dice qué falta, a veces con la línea por aprobar: pásala al coordinador.
+- Si lanza `ValueError`, no se creó nada y el mensaje dice qué falta: la línea del modelo o la de la NOM-059 sin aprobar, o la capa
+  de límites o la del mapa de ubicación sin registrar en `capas.json`. Pásalo al coordinador con la línea, si la trae.
 - Abre los dos PNG con Read: leyenda legible, nada encimado, título completo y `faltantes` vacío.
 
 ## Qué se puede compartir
 
-- `07_modelos/<especie>/` se puede entregar: no lleva coordenadas de los registros. Si el usuario decidió no publicar los
+- `07_modelos/<especie>/` se puede entregar: no lleva coordenadas de los registros. No la entregues mientras tenga mapas de una corrida anterior. Si el usuario decidió no publicar los
   mapas, esa carpeta tampoco, porque trae la misma información.
 - `02_depuracion/secreto_modelos.txt` no se enseña, no se borra y no se entrega. Protege los registros: con él se podría
   averiguar dónde están a partir de la línea aprobada. Si se borra, hay que proponer y aprobar de nuevo.
 
 ## Qué escribes
 
-`07_modelos/<especie>/`, `scripts/NN_modelo_*.py`, `informes/NN_modelo.md` y líneas `(ACCIÓN)` con `registrar(...)`. Nunca
+`07_modelos/<especie>/`, `scripts/NN_modelo_*.py`, un informe por especie y líneas `(ACCIÓN)` con `registrar(...)`. Nunca
 registres aprobaciones. No edites `metodos.md`: lo que dice "por completar" lo escribe el autor.
 
 ## Formato del informe
+
+Un solo archivo por especie, `informes/NN_modelo_<especie>.md`, para los tres encargos. Si ya existe, léelo y completa solo la
+sección que toca, sin borrar las otras. Si un encargo se repite, su versión nueva va debajo de la anterior, con la fecha.
 
 ```markdown
 # Informe del modelo de <especie> — <fecha>

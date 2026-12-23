@@ -7,6 +7,7 @@ import sys
 import pandas as pd
 import pytest
 import test_modelo as tm
+import yaml
 from test_modelo import mundo  # noqa: F401
 
 from mapasbio import modelo, web
@@ -932,9 +933,7 @@ def test_modelo_atrasado(con_modelo):
 
 
 @pytest.mark.parametrize("romper", [
-    lambda d: _json(d / "propuesta.json", {"especie": tm.ESPECIE}),  # de una versión anterior: KeyError en atrasado
-    lambda d: _json(d / "propuesta.json", []),
-    lambda d: (d / "propuesta.json").write_text("{", encoding="utf-8"),
+    lambda d: _json(d / "propuesta.json", {"especie": tm.ESPECIE}),  # de una versión anterior
     lambda d: (d / "propuesta.json").unlink(),
     lambda d: (d / "esfuerzo.tif").write_bytes(b"x"),
     lambda d: (d.parents[1] / "proyecto.yaml").write_text("a: [", encoding="utf-8")])
@@ -943,6 +942,33 @@ def test_modelo_que_no_se_puede_comprobar_es_media_y_no_excepcion(con_modelo, ro
     romper(carpeta)
     [(gravedad, detalle)] = _problemas_modelo(ruta)
     assert gravedad == "MEDIA" and tm.ESPECIE in detalle
+
+
+@pytest.mark.parametrize("area", ["peninsula de Yucatan", ["x"], 3])
+def test_area_que_no_es_un_bloque_es_alta_y_no_excepcion(tmp_path, area):
+    p = _limpio(tmp_path)
+    c = yaml.safe_load((p / "proyecto.yaml").read_text(encoding="utf-8"))
+    (p / "proyecto.yaml").write_text(yaml.safe_dump({**c, "area": area}), encoding="utf-8")
+    assert [(x["gravedad"], x["tema"]) for x in revisar_proyecto(p) if "'area'" in x["detalle"]] == [("ALTA", "Configuración")]
+    assert "sistema de referencia" not in redactar_metodos(p)
+
+
+def test_anidado_sin_fin_no_truena(con_modelo):
+    ruta, carpeta = con_modelo
+    (carpeta / "modelo.json").write_text("[" * 200_000, encoding="utf-8")
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "ALTA" and "RecursionError" in detalle
+    (ruta / "proyecto.yaml").write_text("[" * 5_000, encoding="utf-8")
+    assert ("ALTA", "Configuración") in _temas(ruta)
+    redactar_metodos(ruta)
+
+
+def test_modelo_sin_su_parrafo_de_metodos(con_modelo):
+    ruta, carpeta = con_modelo
+    for romper in (lambda a: a.write_text("# Métodos\n", encoding="utf-8"), lambda a: a.write_bytes(b"\xff"), lambda a: a.unlink()):
+        romper(carpeta / "metodos.md")
+        [(gravedad, detalle)] = _problemas_modelo(ruta)
+        assert gravedad == "MEDIA" and tm.ESPECIE in detalle and "metodos.md" in detalle
 
 
 def test_modelo_sin_aprobar(con_modelo):
@@ -972,6 +998,7 @@ def test_modelo_con_bitacora_ilegible_no_repite_la_causa(con_modelo):
 
 @pytest.mark.parametrize("contenido", [
     b"{", b"\xff\xfe", b"[]", b"{}", {"linea": None}, {"veredicto": "bueno"}, {"veredicto": ["útil"]}, {"especie": 3},
+    {"especie": ""}, {"especie": " "}, {"especie": "Rara\nficticia"}, {"especie": "Rara \ud800"}, {"linea": "a\nb"},
     {"comercial": "no"}, {"nom059": False}, {"grupo": "Arachnida"}])
 def test_modelo_json_danado(con_modelo, contenido):
     ruta, carpeta = con_modelo
@@ -983,6 +1010,7 @@ def test_modelo_json_danado(con_modelo, contenido):
     [(gravedad, detalle)] = _problemas_modelo(ruta)
     assert gravedad == "ALTA" and "Rara_ficticia" in detalle and "modelo.json" in detalle
     assert redactar_metodos(ruta).endswith(FRASE_ALTERNA)
+    escribir_informe(ruta, revisar_proyecto(ruta), redactar_metodos(ruta))
 
 
 @pytest.mark.parametrize("romper", [
@@ -995,6 +1023,7 @@ def test_mapa_que_no_es_del_modelo(con_modelo, romper):
     romper(carpeta)
     [(gravedad, detalle)] = _problemas_modelo(ruta)
     assert gravedad == "ALTA" and tm.ESPECIE in detalle and "mapa_muestreo" in detalle and "mapas_modelo" in detalle
+    assert "se apartan o se borran" in detalle and "no entregues" in detalle
 
 
 @pytest.mark.parametrize("veredicto", ["no usar", "no se modela"])
@@ -1004,6 +1033,7 @@ def test_mapas_de_un_modelo_que_no_sirve(con_modelo, veredicto):
     _cambiar_modelo(carpeta, veredicto=veredicto, nom059="A")
     [(gravedad, detalle)] = _problemas_modelo(ruta)
     assert gravedad == "ALTA" and tm.ESPECIE in detalle and f"«{veredicto}»" in detalle and "mapa_idoneidad" in detalle
+    assert "se apartan o se borran" in detalle and "no entregues" in detalle
     shutil.rmtree(carpeta / "mapa_idoneidad")
     assert _problemas_modelo(ruta) == []
 

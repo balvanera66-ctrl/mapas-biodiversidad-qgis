@@ -707,6 +707,30 @@ def test_atrasado(corrido, monkeypatch):
     assert modelo.atrasado(ruta, carpeta) is True
 
 
+def test_atrasado_con_archivos_rotos(tmp_path):
+    """Sin elapid: modelo.json solo necesita la especie y la línea."""
+    ruta = proyecto(tmp_path)
+    p = proponer(ruta)
+    carpeta = modelo.carpeta(ruta, ESPECIE)
+    (carpeta / "modelo.json").write_text(json.dumps(p), encoding="utf-8")
+    assert modelo.atrasado(ruta, carpeta) is False
+    sin_rejilla = {k: v for k, v in p.items() if k != "rejilla"}  # así eran las de antes
+    for malo in (sin_rejilla, {}, [], None, {**p, "clima": []}, {**p, "rejilla": 3}, {**p, "grupo": "x"}, {**p, "area": "x"}):
+        (carpeta / "propuesta.json").write_text(json.dumps(malo), encoding="utf-8")
+        assert modelo.atrasado(ruta, carpeta) is True, malo
+    for malo in ("{", "[" * 200_000):
+        (carpeta / "propuesta.json").write_text(malo, encoding="utf-8")
+        assert modelo.atrasado(ruta, carpeta) is True
+    for malo in (b"a: [", b"\xff", b"- uno"):
+        (ruta / "proyecto.yaml").write_bytes(malo)
+        for f in (lambda: modelo.atrasado(ruta, carpeta), lambda: proponer(ruta)):
+            with pytest.raises(ValueError, match="proyecto.yaml no se puede leer"):
+                f()
+    (ruta / "proyecto.yaml").write_text("area: península", encoding="utf-8")
+    with pytest.raises(ValueError, match="Falta el área"):
+        proponer(ruta)
+
+
 def _veredicto(monkeypatch, cual):
     monkeypatch.setattr(maxent, "veredicto", lambda cuadros, medidas: (cual, ["AUC de 0.500, menor de 0.600"]))
 

@@ -44,7 +44,7 @@ def _json(ruta: Path, tipo):
         return None, None
     try:
         datos = json.loads(ruta.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         return None, f"{ruta.name} no se puede leer ({type(e).__name__})."
     if not isinstance(datos, tipo):
         return None, f"{ruta.name} tiene un formato inesperado."
@@ -56,7 +56,7 @@ def _config(ruta: Path):
         c = cargar_config(ruta)
     except FileNotFoundError:
         return {}, None
-    except (OSError, yaml.YAMLError, UnicodeDecodeError) as e:
+    except (OSError, yaml.YAMLError, UnicodeDecodeError, RecursionError) as e:
         return {}, f"proyecto.yaml no se puede leer ({type(e).__name__})."
     return (c, None) if isinstance(c, dict) else ({}, "proyecto.yaml tiene un formato inesperado.")
 
@@ -78,8 +78,8 @@ def _csv(ruta: Path, columnas):
 def _src_proyecto(config: dict) -> Optional[str]:
     if config.get("src"):
         return str(config["src"])
-    bbox = (config.get("area") or {}).get("bbox") or []
     try:
+        bbox = (config.get("area") or {}).get("bbox") or []
         return elegir_src([float(x) for x in bbox])[0] if len(bbox) == 4 else None
     except (TypeError, ValueError, AttributeError):
         return None
@@ -174,7 +174,7 @@ def _marcas_web(metas: dict, publico: bool):
     """(huella, comercial, {especie: nivel}) con que se generó la página; None si no se pueden leer."""
     try:
         niveles = json.loads(metas.get("niveles", "")) if publico else {}
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     huella, comercial = metas.get("huella"), metas.get("comercial")
     if (not huella or comercial not in ("si", "no") or not isinstance(niveles, dict)
@@ -253,19 +253,34 @@ def _mapa_web(ruta: Path, aprobadas: Optional[List[str]]):
     return salida
 
 
+def _texto(x: str) -> bool:
+    """No vacío, de un renglón y que se puede guardar en UTF-8 (JSON admite medios caracteres)."""
+    return bool(x.strip()) and len(x.splitlines()) == 1 and x == x.encode("utf-8", "ignore").decode("utf-8")
+
+
 def _leer_modelos(ruta: Path):
     """[(carpeta, modelo.json, error)] de 07_modelos/; con error, los datos no sirven. Solo la propuesta no cuenta."""
     salida = []
     for archivo in sorted((ruta / "07_modelos").glob("*/modelo.json")):
         m, error = _json(archivo, dict)
         if not error:
-            malos = [k for k, tipo in _CAMPOS_MODELO.items() if k not in m or not isinstance(m[k], tipo)]
+            malos = [k for k, tipo in _CAMPOS_MODELO.items() if k not in m or not isinstance(m[k], tipo)
+                     or isinstance(m[k], str) and not _texto(m[k])]
             if not malos and m["veredicto"] not in ("útil", "débil", "no usar", "no se modela"):
                 malos = ["veredicto"]
             if malos:
                 error = f"modelo.json tiene datos que faltan o no son válidos: {', '.join(malos)}."
         salida.append((archivo.parent, m, error))
     return salida
+
+
+def _parrafo_modelo(carpeta: Path) -> Optional[str]:
+    try:
+        texto = (carpeta / "metodos.md").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    m = re.search(r"^## Párrafo\n(.+?)(?=^## |\Z)", texto, re.M | re.S)
+    return m and m[1].strip()
 
 
 def _mapas_modelo(carpeta: Path) -> List[str]:
@@ -295,31 +310,35 @@ def _modelos(ruta: Path, aprobadas: Optional[List[str]]):
                                     f"{especie} está en la NOM-059 ({m['nom059']}) y falta aprobar que los mapas de su modelo "
                                     "se publiquen: pueden guiar a quien colecta.")
                            + f" Línea que falta: «{linea}»."))
+        apartar = ("pregunta al usuario si se apartan o se borran esas carpetas. Mientras estén, no entregues "
+                   f"07_modelos/{carpeta.name}/.")
         if m["veredicto"] in ("no usar", "no se modela"):
             if mapas:
                 salida.append(("ALTA", f"El veredicto del modelo de {especie} es «{m['veredicto']}» y quedan mapas de una corrida "
-                               f"anterior en 07_modelos/{carpeta.name}/ ({', '.join(mapas)}): no los uses."))
+                               f"anterior ({', '.join(mapas)}): no los uses y {apartar}"))
         else:
             huella = hashlib.sha256((carpeta / "modelo.json").read_bytes()).hexdigest().encode()
             marcas = {n: carpeta / n / "modelo.sha256" for n in mapas}
             ajenos = [n for n, marca in marcas.items() if not marca.is_file() or marca.read_bytes().strip() != huella]
             if ajenos:
                 salida.append(("ALTA", f"Los mapas del modelo de {especie} ({', '.join(ajenos)}) no corresponden al modelo de hoy "
-                               "o quedaron a medias: no los uses. Vuelve a correr mapasbio.qgis.modelo.mapas_modelo."))
+                               "o quedaron a medias: no los uses. Vuelve a correr mapasbio.qgis.modelo.mapas_modelo o "
+                               f"{apartar}"))
             if m["veredicto"] == "débil":
                 salida.append(("MEDIA", f"El modelo de {especie} es débil: dilo donde lo publiques."))
+        if not _parrafo_modelo(carpeta):
+            salida.append(("MEDIA", f"Falta el párrafo de métodos del modelo de {especie}: 07_modelos/{carpeta.name}/metodos.md no "
+                           "está o no se puede leer. Vuelve a correr modelo.ajustar."))
         if aprobadas is None and m["comercial"]:
             continue  # sin bitácora no se sabe qué registros entraban; ya hay un problema ALTA: Bitácora
-        rehacer = ("vuelve a correr modelo.proponer, enseña la propuesta al usuario para aprobar su línea y corre "
-                   "modelo.ajustar")
         try:
             if modelo.atrasado(ruta, carpeta):
                 salida.append(("MEDIA", f"El modelo de {especie} está atrasado: ya no corresponde a los registros, el área, la "
                                "tierra firme o la propuesta de hoy. Si hay correcciones de registros pendientes, primero se "
-                               f"aprueban o se rechazan. Después {rehacer}."))
+                               "aprueban o se rechazan. Después vuelve a correr modelo.proponer, enseña la propuesta al usuario "
+                               "para aprobar su línea y corre modelo.ajustar."))
         except Exception as e:  # el revisor informa de cualquier archivo roto; nunca se detiene
-            salida.append(("MEDIA", f"No se puede comprobar si el modelo de {especie} está al día ({_motivo(e)}): si "
-                           f"proyecto.yaml se lee bien, {rehacer}."))
+            salida.append(("MEDIA", f"No se puede comprobar si el modelo de {especie} está al día: {_motivo(e)}."))
     return salida
 
 
@@ -337,6 +356,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         return dato
 
     config = ok(_config(ruta), "Configuración") or {}
+    if not isinstance(config.get("area") or {}, dict):
+        add("ALTA", "Configuración", "proyecto.yaml: 'area' tiene un formato inesperado.")
     aprobadas, err_bitacora = _aprobadas(ruta)
     ok((aprobadas, err_bitacora), "Bitácora")
 
@@ -625,12 +646,7 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     modelos = []  # el párrafo de cada metodos.md, tal cual: ya trae sus citas
     for carpeta, m, error in _leer_modelos(ruta):
         pendientes |= error is not None or bool(_modelo_sin_aprobar(carpeta, m, aprobadas))
-        try:
-            texto = (carpeta / "metodos.md").read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            texto = ""
-        parrafo = re.search(r"^## Párrafo\n(.+?)(?=^## |\Z)", texto, re.M | re.S)
-        modelos.append(parrafo[1].strip() if parrafo else
+        modelos.append(_parrafo_modelo(carpeta) or
                        f"Falta el párrafo del modelo de *{carpeta.name.replace('_', ' ') if error else m['especie']}*: no se "
                        f"pudo leer en 07_modelos/{carpeta.name}/metodos.md.")
 

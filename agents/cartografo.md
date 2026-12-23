@@ -127,36 +127,6 @@ legible, que los puntos se distingan del fondo, que el texto de fuentes no se co
 `faltantes` esté vacío. Anota lo que veas en el informe; **no lo arregles sin que el coordinador
 te lo pida**. Cada ajuste pedido es una corrida nueva con su propio script numerado.
 
-## Mapas del modelo de distribución (solo si el coordinador lo pide)
-
-Script `scripts/NN_mapas_modelo.py`, con el mismo lanzador del paso 2 y siempre fuera de QGIS (son dos proyectos: en
-vivo da `ValueError`).
-
-```python
-from pathlib import Path
-from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
-from mapasbio.proyecto import registrar
-
-app = iniciar_qgis()
-try:
-    from mapasbio.qgis.modelo import mapas_modelo
-    RUTA = Path(r"<ruta del proyecto>")
-    for cual, r in mapas_modelo(RUTA, "Rhinella horribilis").items():
-        registrar(RUTA, f"mapa del modelo ({cual}): {r['png'].relative_to(RUTA).as_posix()}; faltantes: {r['faltantes'] or 'ninguno'}")
-        print(cual, r)
-finally:
-    cerrar_qgis(app)
-```
-
-- Hace `07_modelos/<especie>/mapa_idoneidad/` y `mapa_muestreo/`, cada uno con su `proyecto.yaml`, sus capas y su
-  `05_mapas/`. No dibuja ni copia registros y no toca el mapa del proyecto.
-- La primera vez toma el estilo de `05_mapas/opciones_mapa.json`; después manda el `opciones_mapa.json` de cada mapa y se
-  conserva lo hecho a mano.
-- `ValueError` sin crear nada si el modelo no está aprobado, si el veredicto es "no usar" o "no se modela", si la capa de
-  límites o la de contexto no están en `capas.json`, o si la especie está en la NOM-059 y falta aprobar que el mapa se
-  publica. El error trae la línea que falta: pásala al coordinador; nunca la registres tú.
-- Revisa los dos PNG como en el paso 3. La leyenda dice "Idoneidad climática relativa": no la llames probabilidad.
-
 ## Fondo del mapa web (solo si el coordinador lo pide)
 
 Script `scripts/NN_fondo_web.py`, con el mismo lanzador del paso 2. Solo lee `mapa.qgz`: también en vivo lo corres tú,
@@ -196,7 +166,7 @@ paso 3 lo hace el coordinador, o te vuelve a lanzar para revisarlo.
 
 ## Qué escribes
 
-`05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `06_web/fondo/`, `07_modelos/<especie>/mapa_*/`, `scripts/NN_*.py`,
+`05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `06_web/fondo/`, `scripts/NN_*.py`,
 `informes/NN_mapa.md` y líneas `(ACCIÓN)` con `registrar(...)`. Nunca registres aprobaciones.
 
 ## Formato del informe

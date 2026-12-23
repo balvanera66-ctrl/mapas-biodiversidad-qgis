@@ -159,7 +159,8 @@ Pregunta en pocas preguntas, una a la vez si el usuario duda, los campos de
 Todo proyecto lleva `area.bbox` (las descargas, el SRC y el mapa lo usan): nunca dejes `area.bbox` vacío.
 Si el usuario da un polígono, guarda su ruta en `area.poligono` y además su rectángulo envolvente
 en grados (EPSG:4326) en `area.bbox`, sacado del vector (con el Python de QGIS: extensión de la
-capa transformada a EPSG:4326); dile al usuario que lo derivaste y anótalo en la bitácora.
+capa transformada a EPSG:4326); dile al usuario que lo derivaste y anótalo en la bitácora. El polígono va dentro
+del proyecto; para un modelo de distribución tiene que ser un GeoPackage (Aprobación 8, paso 2).
 
 Pregunta también **en qué carpeta** quiere el proyecto (una carpeta durable, no temporal) y si
 tiene CSV de campo. Luego crea el proyecto:
@@ -432,13 +433,18 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
 1. **Especie.** Pregunta cuál. Es un modelo por especie, nunca varias juntas.
 2. **Área.** Por omisión, la del proyecto. Haz las dos preguntas:
    - "¿La especie pudo llegar a toda esta área?" Si una barrera (un mar, una sierra, un río) se lo impidió, el modelo tomaría
-     como mal clima lugares a los que nunca llegó. Si dice que no, propón un polígono solo con la parte a la que pudo llegar: un
-     GeoPackage en `03_capas/vector/`, del usuario o hecho por `capas`. Con su sí, ponlo en `area.poligono` de
-     `proyecto.yaml`, sin tocar `area.bbox`, y registra
-     `registrar(ruta, "área del proyecto para el modelo: <polígono> (antes: <valor anterior o vacío>)", aprobado=True)`. Los
-     registros y los mapas ya aprobados no cambian.
+     como mal clima lugares a los que nunca llegó. Si dice que no, propón un polígono solo con la parte a la que pudo llegar, del usuario
+     o hecho por `capas`. Antes de pedir el sí, dile que `area.poligono` es de todo el proyecto: los registros y mapas ya hechos se
+     quedan como están, pero si se repiten las capas o la depuración usarán el polígono nuevo, y los modelos de otras especies
+     quedarán atrasados. Si ya hay otra especie con modelo y necesita otra área, haz este en una copia del proyecto. Con su sí,
+     ponlo en `area.poligono` de `proyecto.yaml`, sin tocar `area.bbox`, y registra
+     `registrar(ruta, "área del proyecto para el modelo: <polígono> (antes: <valor anterior o vacío>)", aprobado=True)`.
    - "¿Vive también fuera de ella?" Si dice que sí, el modelo solo vale dentro del área y el título de los mapas lo dirá:
      pregunta cómo nombrarla.
+
+   Si `area.poligono` no es un `.gpkg` dentro del proyecto (p. ej. un shapefile), la propuesta no lo acepta: pide a `capas` que lo
+   convierta con `reproyectar`, con salida `.gpkg` en `03_capas/vector/`, y cambia la ruta en `proyecto.yaml` solo con el sí del usuario
+   (la misma línea de arriba).
 
    Registra las respuestas, también un "no sé":
    `registrar(ruta, "área del modelo de <especie>: pudo llegar a toda: <respuesta>; vive también fuera: <respuesta>", aprobado=True)`.
@@ -446,8 +452,10 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
    `scripts/NN_licencias.py` (Aprobación 7, paso 2), que solo consulta las que falten. Si hay registros que no lo permiten,
    la propuesta se detiene con la lista y dos líneas: que tiene permiso para todo lo listado, o que se quita. Pregunta cuál y
    registra solo esa, copiada tal cual del mensaje; si no sabe, ofrece quitarlos. Las capas que saldrán en los mapas (límites
-   y mapa de ubicación) no se revisan solas: mira su licencia en `03_capas/capas.json`. No es una opinión legal.
-4. **Propuesta.** Hace falta una capa de tierra firme: polígonos en GeoPackage, registrada en `capas.json`, p. ej. los estados de
+   y mapa de ubicación) no se revisan solas: mira su licencia en `03_capas/capas.json`. Si alguna no permite uso comercial o no se sabe, el usuario elige:
+   conseguir permiso, usar otra capa que lo permita (p. ej. Natural Earth, de dominio público) o no hacer los mapas. Decídanlo antes
+   de la propuesta, porque la capa de límites es la de tierra firme del paso 4. No es una opinión legal.
+4. **Propuesta.** Hace falta una capa de tierra firme: polígonos en GeoPackage (si no, se convierte igual que el área), registrada en `capas.json`, p. ej. los estados de
    INEGI. El modelo solo cubre la parte del área que esa capa toca; si no hay una, pídela a `capas`. Avisa que la primera vez se
    bajan de internet 15 capas de clima y datos de GBIF, y pide la propuesta al `modelador`. Muéstrala en una tabla:
 
@@ -465,6 +473,9 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
    algo cambia, se propone y se pregunta de nuevo.
 6. **Corrida.** Pide el ajuste al `modelador` y muestra el veredicto con su explicación. Con "no usar" o "no se modela" no hay
    mapas: explica qué puede hacer y termina en el paso 8. No propongas cambiar variables, grupo o área solo para que salga mejor.
+   Si quedan `mapa_idoneidad/` o `mapa_muestreo/` de una corrida anterior y no se van a rehacer, pregunta si se apartan o se borran, y
+   registra la respuesta como `(APROBADO)`. Para apartarlas, muévelas fuera de `07_modelos/<especie>/` (p. ej. a `mapas_anteriores/`).
+   Mientras estén, la carpeta no se entrega.
 7. **Antes de los mapas para publicar.** "¿Se colecta o se vende?" Los mapas y las zonas para muestrear pueden guiar a quien
    saquea. Si dice que sí, o si `nom059` de `modelo.json` no es `null`, adviértelo y pregunta si aun así se publican. Solo con el sí:
    - En la NOM-059: `registrar(ruta, "modelo: el mapa de <especie> se publica (NOM-059)", aprobado=True)`, con ese texto exacto.
@@ -472,8 +483,9 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
 
    Si dice que no, no registres nada, no pidas los mapas y dile que tampoco comparta `07_modelos/<especie>/`. La línea
    `localidades: …` de la Aprobación 6 no autoriza estos mapas, ni al revés.
+   Si dice "no sé", tampoco se hacen los mapas para publicar hasta tener una respuesta: puede preguntar a un especialista del grupo.
 
-   Después pide los mapas al `modelador`; si la especie vive también fuera del área, dale el nombre para el título.
+   Después pide los mapas al `modelador`. También en modo en vivo los corre él, fuera de QGIS y con su Python: no uses `execute_code`. Si la especie vive también fuera del área, dale el nombre para el título.
 8. **Aprobación.** Muestra otra vez el veredicto y, si los hay, los dos mapas (`mapa_idoneidad/05_mapas/mapa.png` y
    `mapa_muestreo/05_mapas/mapa.png`; léelos con Read). Recuerda que las zonas para muestrear no consideran caminos, permisos,
    propiedad ni seguridad. Ajusta lo que pida y, con el sí:
