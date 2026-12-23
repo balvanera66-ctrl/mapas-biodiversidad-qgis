@@ -29,7 +29,7 @@ comillas si QGIS no está instalado o no se pudo leer.
 ## Paso 2 — Revisión automática (Python normal, con Bash)
 
 ```
-python -c "
+python -X utf8 -c "
 from pathlib import Path
 from mapasbio.revision import revisar_proyecto, redactar_metodos
 RUTA = Path(r'<ruta del proyecto>')
@@ -49,8 +49,9 @@ imágenes sin crédito; especies de `01_taxonomia/nom059.csv` listadas en la NOM
 de cada categoría: repítela, no la des por confirmada), y, si el
 área toca México, que la NOM-059 se haya consultado (BAJA; las especies que falten en el archivo se buscan en
 el momento y las listadas dan el mismo MEDIA); scripts en `scripts/`; y, si hay páginas en `06_web/`, tema "Mapa
-web": ALTA si la pública no corresponde a los niveles aprobados o falta confirmar que ninguna capa se hizo con los
-registros, MEDIA si una página está atrasada o no se puede comprobar (repite el motivo y lo que hay que correr).
+web": ALTA si la pública no corresponde a los niveles aprobados, falta confirmar que ninguna capa se hizo con los
+registros o es la privada guardada con ese nombre, MEDIA si una página está atrasada o no se puede comprobar (repite
+el motivo y lo que hay que correr).
 La NOM-059 solo aplica en México y no estar en sus listas no significa que la especie no esté en riesgo.
 
 ## Paso 3 — Revisión a mano (solo leer)
@@ -80,7 +81,7 @@ Agrega a la lista los problemas que la función no ve, con la misma forma
 ## Paso 4 — Escribir el informe
 
 ```
-python -c "
+python -X utf8 -c "
 from pathlib import Path
 from mapasbio.revision import revisar_proyecto, redactar_metodos, escribir_informe
 RUTA = Path(r'<ruta del proyecto>')

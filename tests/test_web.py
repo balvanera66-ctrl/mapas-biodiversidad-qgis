@@ -12,12 +12,13 @@ from mapasbio.correcciones import MANUALES, PENDIENTES
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.mapa_opciones import guardar_opciones, huella_fondo
 from mapasbio.proyecto import registrar
-from mapasbio.web import (agrupar, generar, huella, linea_capas, linea_nivel, linea_permiso, proponer_niveles,
+from mapasbio.web import (agrupar, generar, guardar_titulares, huella, linea_capas, linea_nivel, linea_permiso, proponer_niveles,
                           sin_permiso_comercial)
 
 SE_QUITA = "mapa web: se quita lo que no permite uso comercial"
 LIBRE = {"ruta": "03_capas/vector/estados.gpkg", "nombre": "Estados", "fuente": "Natural Earth",
          "licencia": "dominio público"}
+PLANTILLA = Path(web.__file__).with_name("plantillas") / "mapa_web.html"
 ANP = {"ruta": "03_capas/vector/anp.gpkg", "nombre": "ANP", "fuente": "CONANP", "licencia": "CC BY-NC 2.5 MX"}
 
 
@@ -189,6 +190,15 @@ def test_oculta_con_autor_se_reconoce_sin_el():
     assert not web._nombra("Zona de A b", ["A b c"], ["A b"])
 
 
+@pytest.mark.parametrize("oculta", ["Rara cf. ficticia", "Rara aff. ficticia", "Rara sp. aff. ficticia", "Rara (Sub) ficticia",
+                                    "cf. Rara ficticia", "Rara cf ficticia (Pérez, 1900)"])
+def test_oculta_con_cf_aff_o_subgenero_se_reconoce_sin_ellos(oculta):
+    for texto in ("Zona de Rara ficticia", "R. ficticia", "rara_ficticia_anp", f"Zona de {oculta}"):
+        assert web._nombra(texto, [oculta], ["A b"]), texto
+    assert not web._nombra("Zona de Rara horribilis", [oculta], ["A b"])
+    assert not web._nombra("Zona de Rara ficticia", [oculta], ["Rara ficticia"])  # esa sí se muestra
+
+
 @pytest.mark.parametrize("texto, oculto", [("Zona de A b c", True), ("Zona de A b", False), ("Zona de Rara ficticiana", False)])
 def test_ocultas_y_visibles_que_se_contienen(tmp_path, texto, oculto):
     ruta = _proyecto(tmp_path, [{}, {"especie": "Rara ficticiana"}], titulo=texto)
@@ -282,6 +292,14 @@ def test_la_linea_de_capas_no_se_toma_por_un_nivel(tmp_path):
 
 
 # --- cuándo no se genera ---
+
+def test_licencia_de_una_capa_cambiada_despues_de_exportar_no_genera(tmp_path):
+    ruta = _proyecto(tmp_path)
+    (ruta / "03_capas").mkdir()
+    (ruta / "03_capas" / "capas.json").write_text(json.dumps([{**LIBRE, "licencia": "CC BY-NC 4.0"}]), encoding="utf-8")
+    with pytest.raises(ValueError, match="exportar_fondo"):
+        generar(ruta, "publico", True)
+
 
 def test_pendientes_o_fondo_atrasado_no_genera(tmp_path):
     ruta = _proyecto(tmp_path)
@@ -409,7 +427,65 @@ def test_nombre_de_licencia(texto, esperado):
     assert web._nombre_licencia(texto) == esperado
 
 
+# --- titulares para depositar junto a la pública ---
+
+def test_titulares_solo_lleva_fuente_licencia_y_titular(tmp_path):
+    secreto = {"lat": "19.123456", "lon": "-99.654321", "fecha": "2012-09-23", "institucion": "INSTITUCION-X",
+               "url_origen": "https://ejemplo.org/obs/777", "localidad": "CUEVA-Y"}
+    ruta = _proyecto(tmp_path, [{**secreto, "id_registro": str(98765 + i), "titular": "", **f} for i, f in enumerate([
+        {"fuente": "iNaturalist", "titular": " Zoe "}, {"license": ""}, {"license": "CC0_1_0", "titular": "Beto"},
+        {"license": "CC0_1_0", "titular": "Beto"}, {"titular": "  "}, {"fuente": "campo", "license": ""}])],
+        licencias=[["98766", "GBIF", "CC0_1_0", "Ana"]])
+    destino = guardar_titulares(ruta)
+    assert destino == ruta / "06_web" / "titulares.csv"
+    texto = destino.read_text(encoding="utf-8")
+    assert texto.splitlines() == ["fuente,license,titular", "GBIF,CC0 1.0,Ana", "GBIF,CC0 1.0,Beto", "iNaturalist,CC BY,Zoe"]
+    assert not any(v in texto for v in [*secreto.values(), "9876", "19.12", "99.65", "A b"])
+    assert [a.name for a in destino.parent.iterdir() if a.suffix == ".tmp"] == []
+
+
+def test_titulares_con_los_filtros_de_la_pagina_publica(tmp_path):
+    ruta = _proyecto(tmp_path, [
+        {"license": "rancho X 19.29,-99.19", "fuente": "Libreta Juan", "titular": "Ana"},
+        {"license": "http://creativecommons.org/licenses/by-nc/4.0/legalcode", "fuente": "iNaturalist/NaturaLista",
+         "titular": "Beto"},
+        {"license": "", "fuente": "iNaturalist", "titular": "Carla"},
+        {"especie": "Rara ficticia", "titular": "Dora"}], niveles={"A b": "0.1°", "Rara ficticia": "no mostrar"})
+    assert guardar_titulares(ruta).read_text(encoding="utf-8").splitlines() == [
+        "fuente,license,titular", "datos propios,otra licencia,Ana", "iNaturalist,CC BY-NC 4.0,Beto",
+        "iNaturalist,sin licencia declarada (derechos reservados),Carla"]
+    registrar(ruta, linea_nivel("Rara ficticia", "1°"), aprobado=True)  # vale el último nivel
+    assert "Dora" in guardar_titulares(ruta).read_text(encoding="utf-8")
+
+
+def test_titulares_sin_nivel_aprobado_o_con_pendientes_no_se_escriben(tmp_path):
+    ruta = _proyecto(tmp_path, niveles=None)
+    with pytest.raises(ValueError, match="mapa web público: A b a 0.01°"):  # podría ser una que no se muestra
+        guardar_titulares(ruta)
+    registrar(ruta, linea_nivel("A b", "1°"), aprobado=True)
+    pd.DataFrame([{"id_registro": "1", "accion": "borrar"}]).to_csv(ruta / PENDIENTES, index=False)
+    with pytest.raises(ValueError, match="pendiente"):
+        guardar_titulares(ruta)
+    assert not (ruta / "06_web" / "titulares.csv").exists()
+
+
 # --- la página ---
+
+def test_el_pie_nombra_las_fuentes_de_los_registros(tmp_path):
+    ruta = _proyecto(tmp_path, [
+        {}, {"fuente": "gbif "}, {"fuente": "GBIF"}, {"fuente": "iNaturalist/NaturaLista"}, {"fuente": "Libreta de Juan"},
+        {"fuente": "SNIB", "coord_oculta": True}, {"fuente": "UNAM", "especie": "Rara ficticia"}],
+        niveles={"A b": "0.1°", "Rara ficticia": "no mostrar"})
+    assert _datos(_leer(ruta))["fuentes"] == [["GBIF", 3], ["datos propios", 1], ["iNaturalist", 1]]
+    assert ["Libreta de Juan", 1] in _datos(_leer(ruta, "privado"))["fuentes"]
+    assert "D.fuentes" in PLANTILLA.read_text(encoding="utf-8")
+
+
+def test_el_estado_solo_se_escribe_si_cambia():
+    """Es una región viva: reescribir lo mismo al mover el mapa hace que el lector de pantalla lo repita."""
+    codigo = re.search(r"function contarVisibles\(\) \{.*?\n\}", PLANTILLA.read_text(encoding="utf-8"), re.S)[0]
+    assert re.search(r"if \(\$\('estado'\)\.textContent !== (\w+)\) \$\('estado'\)\.textContent = \1;", codigo)
+
 
 def test_textos_con_codigo_quedan_inertes(tmp_path):
     malo = "</script><img src=x onerror=alert(1)>"

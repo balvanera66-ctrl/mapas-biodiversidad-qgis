@@ -9,7 +9,7 @@ import pandas as pd
 import requests
 
 from mapasbio.descarga import URL_GBIF, URL_INAT, _pedir
-from mapasbio.proyecto import escribir_atomico
+from mapasbio.proyecto import clave_fuente, escribir_atomico
 
 _CLAVE = ["id_registro", "fuente"]
 _DATOS = ["license", "titular"]
@@ -36,8 +36,8 @@ def _leer_csv(archivo: Path) -> pd.DataFrame:
 
 
 def _claves(df: pd.DataFrame) -> list[tuple[str, str]]:
-    """(id_registro, fuente en minúsculas): el mismo id puede existir en GBIF y en iNaturalist."""
-    return [(str(i), str(f).lower()) for i, f in zip(df["id_registro"], df["fuente"])]
+    """(id_registro, clave de la fuente): el mismo id puede existir en GBIF y en iNaturalist."""
+    return [(str(i), clave_fuente(f)) for i, f in zip(df["id_registro"], df["fuente"])]
 
 
 def _consultadas(ruta: Path) -> pd.DataFrame:
@@ -111,15 +111,3 @@ def completar_licencias(ruta: Path, obtener=requests.get, dormir=time.sleep) -> 
     todas = pd.concat([previas, pd.DataFrame(filas, columns=_CLAVE + _DATOS)], ignore_index=True)
     return escribir_atomico(Path(ruta) / "02_depuracion" / "licencias.csv",
                             lambda archivo: todas.to_csv(archivo, index=False, encoding="utf-8"))
-
-
-def guardar_titulares(ruta: Path) -> Path:
-    """Escribe 06_web/titulares.csv (fuente, license, titular) para dar crédito junto al mapa público.
-
-    Es para publicarse: solo esas tres columnas de limpio.csv y licencias.csv, sin repetir y en orden alfabético (el
-    orden de los registros también es un dato). Los registros sin titular no salen."""
-    df = leer_licencias(ruta, _leer_csv(Path(ruta) / "02_depuracion" / "limpio.csv"))[["fuente", *_DATOS]]
-    df = df.apply(lambda c: c.str.strip())
-    df = df[df["titular"] != ""].drop_duplicates().sort_values(["fuente", *_DATOS])
-    return escribir_atomico(Path(ruta) / "06_web" / "titulares.csv",
-                            lambda archivo: df.to_csv(archivo, index=False, encoding="utf-8"))

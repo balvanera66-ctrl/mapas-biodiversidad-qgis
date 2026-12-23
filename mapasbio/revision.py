@@ -18,7 +18,7 @@ import yaml
 from mapasbio.correcciones import aplicar_correcciones, coordenada_valida
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.nom059 import consultar, mayor_riesgo, nombres_por_especie
-from mapasbio.proyecto import aprobaciones, cargar_config
+from mapasbio.proyecto import aprobaciones, cargar_config, clave_fuente
 from mapasbio.src import MEXICO, elegir_src
 from mapasbio.taxonomia import nombres_aprobados
 
@@ -153,15 +153,24 @@ class _Metas(HTMLParser):
             self.datos.setdefault(a["name"][len("mapasbio-"):], a.get("content") or "")
 
 
-def _marcas_web(archivo: Path, publico: bool):
-    """(huella, comercial, {especie: nivel}) con que se generó la página; None si no se pueden leer."""
-    lector = _Metas()
+def _leer_web(archivo: Path):
+    """(texto, {marca: valor}) de una página web; vacíos o incompletos si no se puede leer."""
+    texto, lector = "", _Metas()
     try:
-        lector.feed(archivo.read_text(encoding="utf-8"))
-        niveles = json.loads(lector.datos.get("niveles", "")) if publico else {}
+        texto = archivo.read_text(encoding="utf-8")
+        lector.feed(texto)
     except (OSError, ValueError, AssertionError):  # AssertionError: HTMLParser con "<![x["
+        pass
+    return texto, lector.datos
+
+
+def _marcas_web(metas: dict, publico: bool):
+    """(huella, comercial, {especie: nivel}) con que se generó la página; None si no se pueden leer."""
+    try:
+        niveles = json.loads(metas.get("niveles", "")) if publico else {}
+    except ValueError:
         return None
-    huella, comercial = lector.datos.get("huella"), lector.datos.get("comercial")
+    huella, comercial = metas.get("huella"), metas.get("comercial")
     if (not huella or comercial not in ("si", "no") or not isinstance(niveles, dict)
             or not all(isinstance(n, str) for n in niveles.values())):
         return None
@@ -179,10 +188,19 @@ def _mapa_web(ruta: Path, aprobadas: Optional[List[str]]):
         if not archivo.exists():
             continue
         publico = version == "publico"
-        marcas = _marcas_web(archivo, publico)
+        texto, metas = _leer_web(archivo)
+        # la privada no lleva niveles; en la pública, un texto de un registro llevaría las comillas escapadas
+        if publico and ('"version":"privado"' in texto
+                        or {"huella", "comercial"} <= set(metas) and "niveles" not in metas):
+            salida.append(("ALTA", f"06_web/{nombre} es la versión privada guardada con el nombre de la pública: "
+                           "contiene localidades exactas. No lo compartas: bórralo y genera la pública con "
+                           "mapasbio.web.generar."))
+            continue
+        marcas = _marcas_web(metas, publico)
         if marcas is None:
             salida.append(("MEDIA", f"06_web/{nombre} no se puede leer o no trae las marcas de mapasbio: no se sabe si "
-                           "está al día. Vuelve a generarlo con mapasbio.web.generar."))
+                           f"está al día. {'No lo compartas hasta volver a generarlo' if publico else 'Vuelve a generarlo'} "
+                           "con mapasbio.web.generar."))
             continue
         huella, comercial, niveles = marcas
         if aprobadas is None and (publico or comercial):
@@ -353,11 +371,6 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     return sorted(ps, key=lambda p: _ORDEN.index(p["gravedad"]))  # sorted es estable
 
 
-def _clave_fuente(f) -> str:
-    """"iNaturalist/NaturaLista" (proyecto.yaml) y "iNaturalist" (prefijo del crudo) son la misma fuente."""
-    return str(f).split("/")[0].strip().casefold()
-
-
 def _n(n: int, sing: str, plur: str) -> str:
     return f"{n} {sing if n == 1 else plur}"
 
@@ -365,14 +378,14 @@ def _n(n: int, sing: str, plur: str) -> str:
 def _gbif_sin_evaluar(ruta: Path, usados) -> bool:
     """Hay registros de GBIF en limpio.csv de una descarga sin informationWithheld (proyectos de antes)."""
     limpio, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["lat", "lon"])
-    if limpio is None or "fuente" not in limpio or not (limpio["fuente"].str.lower() == "gbif").any():
+    if limpio is None or "fuente" not in limpio or not (limpio["fuente"].map(clave_fuente) == "gbif").any():
         return False
     if "informationWithheld" not in limpio:
         return True
     # con crudos viejos y nuevos mezclados la columna existe: se mira la cabecera de cada crudo de GBIF usado
     for p in (ruta / "00_originales").glob("*.csv"):
         m = _ORIGINAL.match(p.name)
-        if m and _clave_fuente(m.group(1)) == "gbif" and (usados is None or p.name in usados):
+        if m and clave_fuente(m.group(1)) == "gbif" and (usados is None or p.name in usados):
             with open(p, encoding="utf-8", errors="replace") as f:
                 if "informationWithheld" not in f.readline():
                     return True
@@ -393,12 +406,12 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     nombre = {}
     fuentes = config.get("fuentes") or []
     for f in fuentes if _lista_str(fuentes) else []:
-        nombre.setdefault(_clave_fuente(f), f)
+        nombre.setdefault(clave_fuente(f), f)
     originales = ruta / "00_originales"
     for p in sorted(originales.glob("*.csv")) if originales.is_dir() else []:
         m = _ORIGINAL.match(p.name)
         if m and (usados is None or p.name in usados):
-            k = _clave_fuente(m.group(1))
+            k = clave_fuente(m.group(1))
             nombre.setdefault(k, m.group(1))
             if m.group(2) not in fechas.setdefault(k, []):  # varias descargas del mismo día: una sola fecha
                 fechas[k].append(m.group(2))

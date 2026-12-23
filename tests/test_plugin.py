@@ -55,6 +55,8 @@ def test_aprobacion_7_dice_los_limites():
         assert texto in ap7
     assert "Aprobación 7" in _seccion("Aprobación 6 — ") and "todavía no está disponible" not in _skill()
     fin = _seccion("Al terminar")
+    assert "from mapasbio.web import guardar_titulares" in fin
+    assert all(p in fin for p in ("coordenadas", "lugares", "teléfonos", "correos"))
     assert "guardar_titulares(" in fin and "leer_licencias" not in _skill()  # esa devuelve también las coordenadas
     assert "mapas web," not in fin and "DOI" in fin and "publico_mapa.html" in fin
 
@@ -64,7 +66,7 @@ def test_codigo_de_los_mapas_web_se_puede_correr():
     cartografo = (RAIZ / "agents" / "cartografo.md").read_text(encoding="utf-8")
     ap7 = _seccion("Aprobación 7 — ")
     bloques = [re.sub(r"^ {3}", "", b, flags=re.M) for b in re.findall(r"```python\n(.*?)```", ap7 + _seccion("Al terminar"), re.S)]
-    bloques += re.findall(r'python -c "(.*?)"\n', ap7)
+    bloques += re.findall(r'python -X utf8 -c "(.*?)"\n', ap7)
     bloques += re.findall(r"```python\n(.*?)```", cartografo.split("## Fondo del mapa web")[1], re.S)
     assert len(bloques) == 6
     for codigo in bloques:
@@ -72,6 +74,13 @@ def test_codigo_de_los_mapas_web_se_puede_correr():
             if isinstance(n, ast.ImportFrom) and n.module.startswith("mapasbio") and ".qgis" not in n.module:
                 modulo = __import__(n.module, fromlist=["x"])
                 assert all(hasattr(modulo, a.name) for a in n.names)
+
+
+def test_python_c_que_imprime_lleva_utf8():
+    """Sin -X utf8, en Git Bash los acentos salen rotos."""
+    for archivo in [RAIZ / "skills" / "mapas-biodiversidad" / "SKILL.md", *(RAIZ / "agents").glob("*.md")]:
+        for codigo in re.findall(r'python -c "(.*?)"', archivo.read_text(encoding="utf-8"), re.S):
+            assert "print" not in codigo, archivo.name
 
 
 def test_leaflet_en_fuentes():

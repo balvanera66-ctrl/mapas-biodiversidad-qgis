@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 
 import pandas as pd
@@ -792,7 +793,28 @@ def test_web_sin_marcas_o_ilegible_es_una_media(tmp_path, contenido):
     p = _con_web(tmp_path, ["publico"])
     (p / "06_web" / "publico_mapa.html").write_bytes(contenido)
     [(gravedad, detalle)] = _problemas_web(p)
-    assert gravedad == "MEDIA" and "publico_mapa.html" in detalle
+    assert gravedad == "MEDIA" and "publico_mapa.html" in detalle and "No lo compartas" in detalle
+
+
+@pytest.mark.parametrize("cambiar", [
+    lambda h: h,
+    lambda h: re.sub(r'<meta name="mapasbio-[^>]*>', "", h),  # sin marcas: quedan los datos
+    lambda h: h.replace('"version":"privado"', '"version":""')])  # sin los datos: quedan las marcas, sin niveles
+def test_web_privado_guardado_con_el_nombre_del_publico_es_alta(tmp_path, cambiar):
+    p = _con_web(tmp_path)
+    html = (p / "06_web" / "PRIVADO_mapa.html").read_text(encoding="utf-8")
+    (p / "06_web" / "publico_mapa.html").write_text(cambiar(html), encoding="utf-8")
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "ALTA" and "publico_mapa.html" in detalle and "privada" in detalle and "No lo compartas" in detalle
+    (p / "bitacora.md").write_bytes(b"\xff")  # aunque la bitácora no se pueda leer
+    assert [g for g, _ in _problemas_web(p)] == ["ALTA"]
+
+
+def test_web_privado_sin_marcas_no_pide_no_compartirlo_por_publico(tmp_path):
+    p = _con_web(tmp_path, ["privado"])
+    (p / "06_web" / "PRIVADO_mapa.html").write_text("<html>", encoding="utf-8")
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "MEDIA" and "compartas" not in detalle
 
 
 def test_web_lee_las_marcas_aunque_cambie_la_escritura(tmp_path):

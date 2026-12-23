@@ -25,8 +25,8 @@ from mapasbio.licencias import leer_licencias, permite_comercial
 from mapasbio.mapa_opciones import huella_fondo, leer_opciones
 from mapasbio.mapa_textos import PALETA, leer_capas
 from mapasbio.nom059 import consultar, nombres_por_especie
-from mapasbio.proyecto import aprobaciones, cargar_config, escribir_atomico
-from mapasbio.revision import _clave_fuente, _gbif_sin_evaluar
+from mapasbio.proyecto import aprobaciones, cargar_config, clave_fuente, escribir_atomico
+from mapasbio.revision import _gbif_sin_evaluar
 
 NIVELES = {"0.01°": 0.01, "0.1°": 0.1, "1°": 1.0, "no mostrar": None}
 ARCHIVOS = {"privado": "PRIVADO_mapa.html", "publico": "publico_mapa.html"}
@@ -55,6 +55,7 @@ _HORA = re.compile(r"(?<=\d)(?:T|\s+\d{1,2}:)[^/]*", re.I)  # "/" separa los ext
 _CC = re.compile(r"(?:https?-creativecommons-org-licenses|cc)-(by(?:-nc)?(?:-sa|-nd)?)(?:-(\d)-(\d))?(?:-legalcode)?"
                  r"|(?:https?-creativecommons-org-publicdomain-zero|cc-?0|cc-zero)(?:-(\d)-(\d))?(?:-legalcode)?")
 _DOMINIO = re.compile(r"dominio-p[uú]blico|public-domain|https?-creativecommons-org-publicdomain-mark(-\d-\d)?")
+_DUDA = re.compile(r"\([^)]*\)|\b(?:sp\.?\s*)?(?:cf|aff)\b\.?", re.I)  # "Rara cf. ficticia", "Rara (Sub) ficticia"
 
 
 def _una_linea(texto) -> str:
@@ -102,7 +103,7 @@ def _etiqueta_licencia(licencia: str, fuente: str, consultada: bool) -> str:
     """`consultada`: el registro trae titular o ya se corrió completar_licencias; si no, vacía no significa reservada."""
     if licencia:
         return _nombre_licencia(licencia)
-    clave = _clave_fuente(fuente)
+    clave = clave_fuente(fuente)
     if not consultada and clave in ("gbif", "inaturalist"):
         return "licencia sin consultar"
     return "sin licencia declarada (derechos reservados)" if clave == "inaturalist" else "licencia desconocida"
@@ -122,7 +123,7 @@ def _anios(fechas) -> list[int]:
 
 
 def _fuente_publica(fuente) -> str:
-    return _FUENTES_PUBLICAS.get(re.sub(r"[\s_-]+", "-", _clave_fuente(fuente)), "datos propios")
+    return _FUENTES_PUBLICAS.get(re.sub(r"[\s_-]+", "-", clave_fuente(fuente)), "datos propios")
 
 
 def agrupar(df: pd.DataFrame, niveles: dict[str, str]) -> tuple[list[dict], dict[str, int]]:
@@ -148,7 +149,7 @@ def agrupar(df: pd.DataFrame, niveles: dict[str, str]) -> tuple[list[dict], dict
 
 
 def _enlace(r: dict) -> str:
-    fuente, ident = _clave_fuente(r["fuente"]), r["id_registro"].strip()
+    fuente, ident = clave_fuente(r["fuente"]), r["id_registro"].strip()
     if re.fullmatch(r"[0-9]+", ident):
         if fuente == "gbif":
             return f"https://www.gbif.org/occurrence/{ident}"
@@ -193,7 +194,8 @@ def _fondo(ruta: Path) -> tuple[dict, bytes]:
     except FileNotFoundError as e:
         raise ValueError(f"Falta {Path(e.filename).name} en 05_mapas: haz el mapa con componer_mapa y luego {correr}") from e
     if not al_dia:
-        raise ValueError(f"El mapa cambió después de exportar el fondo web: {correr}")
+        raise ValueError("El mapa o capas.json cambiaron después de exportar el fondo web, o se exportó con una versión "
+                         f"anterior del plugin: {correr}")
     return fondo, crudo
 
 
@@ -341,6 +343,24 @@ def _para_uso_comercial(ruta: Path, df: pd.DataFrame, fondo: dict) -> pd.DataFra
     return df[[bool(permite_comercial(li)) for li in df["license"]]].reset_index(drop=True)
 
 
+# --- titulares ---
+
+def guardar_titulares(ruta: Path) -> Path:
+    """Escribe 06_web/titulares.csv (fuente, license, titular) para dar crédito junto al mapa público.
+
+    Es para publicarse: la fuente y la licencia salen como en la página pública y las especies "no mostrar" no cuentan
+    (ValueError si a alguna le falta su nivel). Sin repetir y en orden alfabético: el orden de los registros también es
+    un dato. `titular` sale como lo escribió la fuente: hay que revisarlo."""
+    ruta = Path(ruta)
+    df = _registros(ruta)
+    niveles = _niveles_aprobados(ruta, sorted(df["especie"].unique()))
+    df = df[[NIVELES[niveles[e]] is not None for e in df["especie"]]]
+    filas = sorted({(_fuente_publica(f), _licencia_publica(li, e), _una_linea(t))
+                    for f, li, e, t in zip(df["fuente"], df["license"], df["etiqueta"], df["titular"]) if t.strip()})
+    tabla = pd.DataFrame(filas, columns=["fuente", "license", "titular"])
+    return escribir_atomico(ruta / "06_web" / "titulares.csv", lambda t: tabla.to_csv(t, index=False, encoding="utf-8"))
+
+
 # --- la página ---
 
 def _titulo(texto: str) -> list[list]:
@@ -370,8 +390,9 @@ def _clave_nombre(texto: str) -> str:
 def _nombra(texto: str, ocultas, visibles) -> bool:
     """True si texto nombra, o parece nombrar, una especie oculta: completa, abreviada, pegada o con subgénero."""
     texto, visibles = _clave_nombre(texto), {_clave_nombre(v) for v in visibles}
-    ocultas = {_clave_nombre(n) for n in ocultas}
-    ocultas = (ocultas | {" ".join(n.split()[:2]) for n in ocultas}) - visibles - {""}  # también sin autor o subespecie
+    limpias = {_clave_nombre(_DUDA.sub(" ", n)) for n in ocultas}
+    sin_autor = {" ".join(n.split()[:2]) for n in limpias}  # ni subespecie
+    ocultas = ({_clave_nombre(n) for n in ocultas} | limpias | sin_autor) - visibles - {""}
 
     def esta(nombre: str) -> bool:
         genero, _, resto = nombre.partition(" ")
@@ -467,11 +488,14 @@ def _datos(ruta: Path, version: str, comercial: bool) -> tuple[dict, str]:
     if usados.empty:
         raise ValueError(f"No queda ningún registro que dibujar en el mapa {version}: revisa los niveles aprobados, las "
                          "coordenadas ocultas y lo que se quitó por su licencia.")
-    conteo = usados["etiqueta"].value_counts()
-    datos["licencias"] = [[k, int(n)] for k, n in sorted(conteo.items(), key=lambda x: (-x[1], x[0]))]
+    contar = lambda valores: [[k, int(n)] for k, n in sorted(valores.value_counts().items(),
+                                                             key=lambda x: (-x[1], x[0]))]
+    datos["licencias"] = contar(usados["etiqueta"])
+    datos["fuentes"] = contar(usados["fuente"].map(_fuente_publica) if publico
+                              else usados["fuente"].replace("", "sin fuente"))
     exclusiones = ruta / "02_depuracion" / "exclusiones.json"
     crudos = json.loads(exclusiones.read_text(encoding="utf-8")).get("crudos") if exclusiones.exists() else None
-    datos["gbif_sin_evaluar"] = bool((usados["fuente"].map(_clave_fuente) == "gbif").any()
+    datos["gbif_sin_evaluar"] = bool((usados["fuente"].map(clave_fuente) == "gbif").any()
                                      and _gbif_sin_evaluar(ruta, set(crudos) if crudos else None))
     return datos, hashlib.sha256(_json(datos).encode("utf-8") + crudo).hexdigest()
 

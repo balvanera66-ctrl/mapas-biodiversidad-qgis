@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 import requests
 
-from mapasbio.licencias import completar_licencias, guardar_titulares, leer_licencias, permite_comercial
+from mapasbio.licencias import completar_licencias, leer_licencias, permite_comercial
 
 
 class Resp:
@@ -145,19 +145,16 @@ def test_fallo_de_red_no_escribe_ni_cambia_licencias(tmp_path):
     assert [a.name for a in archivo.parent.iterdir() if a.suffix == ".tmp"] == []
 
 
-def test_titulares_solo_lleva_fuente_licencia_y_titular(tmp_path):
-    secreto = {"especie": "Especiea secreta", "lat": "19.123456", "lon": "-99.654321", "fecha": "2012-09-23",
-               "url_origen": "https://ejemplo.org/obs/777", "institucion": "INSTITUCION-X", "localidad": "CUEVA-Y"}
-    ruta = proyecto(tmp_path, [
-        fila(98765, "iNaturalist", **secreto, license="cc-by", titular=" Zoe "),
-        fila(98766, "GBIF", **secreto), fila(98767, "GBIF", **secreto, license="CC0_1_0", titular="Beto"),
-        fila(98768, "GBIF", **secreto, license="CC0_1_0", titular="Beto"),
-        fila(98769, "GBIF", **secreto, license="CC0_1_0", titular="  "), fila(98770, "campo", **secreto)])
-    (ruta / "02_depuracion" / "licencias.csv").write_text(
-        "id_registro,fuente,license,titular\n98766,GBIF,CC0_1_0,Ana\n", encoding="utf-8")
-    destino = guardar_titulares(ruta)
-    assert destino == ruta / "06_web" / "titulares.csv"
-    texto = destino.read_text(encoding="utf-8")
-    assert texto.splitlines() == ["fuente,license,titular", "GBIF,CC0_1_0,Ana", "GBIF,CC0_1_0,Beto",
-                                  "iNaturalist,cc-by,Zoe"]
-    assert not any(v in texto for v in [*secreto.values(), "9876", "19.12", "99.65"])
+def test_fuente_escrita_de_otra_forma_tambien_se_consulta(tmp_path):
+    ruta = proyecto(tmp_path, [fila(1, "GBIF "), fila(2, "iNaturalist/NaturaLista"), fila(3, "gbif", license="", titular="")])
+    obtener, llamadas = servicio(gbif=[{"gbifID": "1", "license": "CC0_1_0", "rightsHolder": "Museo"}],
+                                 inat=[{"id": 2, "license_code": "cc-by", "user": {"login": "lupe"}}])
+    completar_licencias(ruta, obtener=obtener, dormir=lambda s: None)
+    limpio = pd.read_csv(ruta / "02_depuracion" / "limpio.csv", dtype=str)
+    assert leer_licencias(ruta, limpio)[["license", "titular"]].values.tolist() == [
+        ["CC0_1_0", "Museo"], ["cc-by", "lupe"], ["", ""]]
+    # licencias.csv y limpio.csv pueden nombrar la misma fuente de otra forma
+    out = leer_licencias(ruta, limpio.assign(fuente=["gbif", "iNaturalist", "GBIF"]))
+    assert out["titular"].tolist() == ["Museo", "lupe", ""]
+    completar_licencias(ruta, obtener=obtener)
+    assert len(llamadas) == 2  # no se repite lo consultado

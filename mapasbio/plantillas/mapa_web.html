@@ -454,7 +454,9 @@ if (!EXACTO) D.especies.forEach((e, i) => {
 if (D.gbif_sin_evaluar) avisos.push(parrafo('Hay registros de GBIF descargados sin el dato que dice si su coordenada fue ' +
   'desplazada a propósito: alguno podría estar fuera de su lugar.'));
 if (D.quitados) avisos.push(parrafo('Se quitaron los registros cuya licencia no permite uso comercial o no se conoce.'));
-bloque('Registros por licencia', el('ul', {}, ...D.licencias.map(([l, n]) => el('li', {}, mayuscula(l) + ': ' + registros(n)))), ...avisos);
+bloque('Fuentes y licencias de los registros',
+  parrafo('Registros: ' + D.fuentes.map(([f, n]) => f + ' (' + miles(n) + ')').join(', ') + '.'),
+  el('ul', {}, ...D.licencias.map(([l, n]) => el('li', {}, mayuscula(l) + ': ' + registros(n)))), ...avisos);
 const creditos = D.capas.map(c => el('li', {}, c.nombre + ': ' + (c.fuente || 'fuente no registrada') + ' (' + (c.licencia || 'licencia desconocida') + ')'));
 bloque('Capas', ...(creditos.length ? [el('ul', {}, ...creditos)] : [parrafo('Sin capas.')]),
   ...(D.omitidas || []).map(o => parrafo('No se incluyó la capa ' + o.nombre + ': ' + o.motivo + '.')),
@@ -478,7 +480,8 @@ function aplicar() {
 }
 function contarVisibles() {
   const n = visibles.reduce((s, m) => s + (m.n || 1), 0);
-  $('estado').textContent = n === total ? 'Se muestran los ' + registros(n) + '.' : 'Se muestran ' + miles(n) + ' de ' + registros(total) + '.';
+  const texto = n === total ? 'Se muestran los ' + registros(n) + '.' : 'Se muestran ' + miles(n) + ' de ' + registros(total) + '.';
+  if ($('estado').textContent !== texto) $('estado').textContent = texto;  // un lector de pantalla repetiría lo mismo
 }
 aplicar();
 

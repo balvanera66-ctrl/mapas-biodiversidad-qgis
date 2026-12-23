@@ -37,7 +37,8 @@ normales (`C:/Users/...`; conviértela una vez con `cygpath -m "<ruta>"`).
 
 - **Python normal** (taxonomía, descargas, depuración, SRC, satélite, revisión): comprueba con
   `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar
-  (`python -m pip install -e "<RAIZ_PLUGIN>"`).
+  (`python -m pip install -e "<RAIZ_PLUGIN>"`). Corre los scripts con `python -X utf8`: sin eso, en Git Bash los
+  acentos salen rotos.
 - **Python de QGIS** (cargar puntos, reproyectar, recortar, marcar puntos en el mar, componer y
   exportar el mapa). **Usa solo el lanzador `correr_en_qgis.py`**, en Bash (Git Bash), en una
   sola línea:
@@ -74,7 +75,7 @@ nunca se pide ni se escribe en el chat, el repositorio ni la bitácora.
 **Regla: en QGIS solo corre un script guardado.** Escribe `scripts/NN_*.py`, saca su línea con
 
 ```bash
-python -c "from pathlib import Path; from mapasbio.qgis.vivo import linea_correr; print(linea_correr(Path(r'<ruta completa del script>')))"
+python -X utf8 -c "from pathlib import Path; from mapasbio.qgis.vivo import linea_correr; print(linea_correr(Path(r'<ruta completa del script>')))"
 ```
 
 y pasa a `execute_code` **solo esa línea**. Nunca pegues otro código. Los subagentes no tienen el
@@ -339,12 +340,15 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
    registrar(RUTA, "licencias de los registros consultadas -> 02_depuracion/licencias.csv")
    ```
 
-   Después pide al `cartografo` el fondo del mapa web. Hay que repetirlo si cambia el mapa.
+   Antes de exportar, copia lo hecho a mano en QGIS, también en la capa "Registros": en vivo, con «Copiar lo hecho a
+   mano» (ver «Modo en vivo»); si no, con el proyecto guardado y cerrado, vuelve a correr `componer_mapa(RUTA)`. Si quedan
+   correcciones pendientes, primero se aprueban o se rechazan y se vuelve a componer el mapa.
+   Después pide al `cartografo` el fondo del mapa web. Hay que repetirlo si cambia el mapa o `03_capas/capas.json`.
 3. **Solo si es comercial.** Cada vez que se genere una página, aunque ya haya una línea aprobada, muestra lo que
    no permite ese uso o cuya licencia no se conoce:
 
    ```bash
-   python -c "from pathlib import Path; from mapasbio.web import sin_permiso_comercial; print(sin_permiso_comercial(Path(r'<ruta del proyecto>')))"
+   python -X utf8 -c "from pathlib import Path; from mapasbio.web import sin_permiso_comercial; print(sin_permiso_comercial(Path(r'<ruta del proyecto>')))"
    ```
 
    Pregunta si tiene permiso para todo lo listado o si se quita, y registra solo la línea de su respuesta:
@@ -359,6 +363,8 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
    pregunta: "¿Alguna de estas capas se hizo con los registros?". Da ejemplos: círculos o zonas alrededor de los
    registros (enteros o recortados por la costa), polígonos que los envuelven, cuadrículas de presencia o riqueza,
    imágenes de densidad y modelos de distribución. Dejarían ver las localidades, y el programa no reconoce todas.
+   Pregunta también si alguna señala el sitio de colecta (un predio, una parcela, una imagen recortada a su alrededor):
+   se trata igual que un sí.
    - Si dice que no: `registrar(ruta, mapasbio.web.linea_capas(ruta), aprobado=True)`. Vale solo para ese
      fondo: si se exporta otro distinto, se vuelve a preguntar.
    - Si dice que sí, o duda de alguna: no registres nada. Pide el fondo otra vez con esas capas en `sin_capas`
@@ -368,7 +374,7 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
 5. **Solo para la pública: el nivel de cada especie.** Saca la propuesta:
 
    ```bash
-   python -c "from pathlib import Path; from mapasbio.web import proponer_niveles; print(proponer_niveles(Path(r'<ruta del proyecto>')))"
+   python -X utf8 -c "from pathlib import Path; from mapasbio.web import proponer_niveles; print(proponer_niveles(Path(r'<ruta del proyecto>')))"
    ```
 
    Muestra cada especie con su nivel y el porqué: 0.1° si está en la NOM-059 (también si está por confirmar),
@@ -414,7 +420,7 @@ Zenodo, figshare o Dryad). Lo hace el usuario con su cuenta; el plugin no sube n
 
    ```python
    from pathlib import Path
-   from mapasbio.licencias import guardar_titulares
+   from mapasbio.web import guardar_titulares
    from mapasbio.proyecto import registrar
 
    RUTA = Path(r"<ruta del proyecto>")
@@ -422,7 +428,9 @@ Zenodo, figshare o Dryad). Lo hace el usuario con su cuenta; el plugin no sube n
    registrar(RUTA, "lista de titulares -> 06_web/titulares.csv")
    ```
 
-   Solo lleva fuente, licencia y titular. El usuario la abre y la revisa antes de subirla.
+   Solo lleva fuente, licencia y titular, sin las especies que se aprobó no mostrar. El usuario la abre y revisa la
+   columna `titular` antes de subirla: sale como la escribió cada fuente y puede traer coordenadas, lugares, teléfonos o
+   correos. Si hay alguno, lo borra de la lista (o quita la fila) y vuelve a revisar.
 2. Subir solo `06_web/publico_mapa.html` y `06_web/titulares.csv`. Nunca la carpeta del proyecto, `PRIVADO_mapa.html`
    ni otro CSV.
 3. En la descripción, poner las fuentes y licencias que da el pie de la página, y elegir una licencia compatible con

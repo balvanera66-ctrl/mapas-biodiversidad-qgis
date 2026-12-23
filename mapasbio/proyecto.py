@@ -51,6 +51,11 @@ def cargar_config(ruta: Path) -> dict:
     return yaml.safe_load(texto) or {}
 
 
+def clave_fuente(f) -> str:
+    """"iNaturalist/NaturaLista" (proyecto.yaml) y "iNaturalist" (prefijo del crudo) son la misma fuente."""
+    return str(f).split("/")[0].strip().casefold()
+
+
 def escribir_temporal(archivo: Path, escribir) -> Path:
     """Llama escribir(temporal) con un archivo junto a archivo y da el temporal (para reemplazar)."""
     archivo = Path(archivo)
