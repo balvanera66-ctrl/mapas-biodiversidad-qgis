@@ -23,6 +23,7 @@ MARCO = "00_originales/capas/marco.gpkg"
 ESPECIES = ["Triatoma dimidiata", "Triatoma barberi", "Dipetalogaster maxima"]
 COLORES = ["#fee5d9", "#fcae91", "#fb6a4a", "#de2d26", "#a50f15"]
 # (clave, casos, clase): una unidad por clase, el cero y «sin dato»
+TASA, CASOS = "Tasa por 100 000 hab., por municipio", "Casos, por municipio"
 UNIDADES = [("06001", 0, "0"), ("06002", 1, "1"), ("06007", 4, "sin dato"), ("14039", 8, "3"), ("14098", 15, "4"),
             ("14120", 30, "5")]
 
@@ -67,7 +68,7 @@ def _textos(layout):
 
 def _simbolos(res):
     p, _ = _leer(res)
-    capa = p.mapLayersByName("Por municipio")[0]
+    capa = p.mapLayersByName(TASA)[0]
     return p, {c.value(): c.symbol().clone() for c in capa.renderer().categories()}  # las categorías son copias
 
 
@@ -89,11 +90,11 @@ def test_coropleta(hecho):
     textos = _textos(layout)
     for t in ("0", "> 0 a 2", "> 2 a 5", "> 5 a 9", "> 9 a 20", "> 20 a 40", "Sin dato"):
         assert t in textos, textos
-    assert layout.itemById("leyenda").title() == "Tasa por 100 000 hab."
+    assert layout.itemById("leyenda").title() == "Simbología" and TASA in textos
     assert "Chagas" in layout.itemById("titulo").text()
     fuentes = layout.itemById("fuentes").text()
     assert "Marco Geoestadístico" in fuentes and "no mide relación" in fuentes and "tabla propia" in fuentes
-    capa = p.mapLayersByName("Por municipio")[0]
+    capa = p.mapLayersByName(TASA)[0]
     assert capa.featureCount() == 6 and capa.crs().authid() == "EPSG:6372"
     assert {f["clave"]: f["clase"] for f in capa.getFeatures()} == {k: c for k, _, c in UNIDADES}
 
@@ -102,7 +103,7 @@ def test_casos_en_vez_de_tasa(tmp_path):
     raiz, carpeta = _proyecto(tmp_path, medida="casos", cortes=(1, 4, 9))
     _, layout = _leer(coropleta.mapa_zoonosis(raiz, carpeta))
     textos = _textos(layout)
-    assert layout.itemById("leyenda").title() == "Casos"
+    assert CASOS in textos
     assert [t for t in textos if t in ("0", "1", "2–4", "5–9", "Sin dato")] == ["0", "1", "2–4", "5–9", "Sin dato"], textos
 
 
@@ -130,6 +131,15 @@ def test_varias_especies(hecho):
     assert puntos.splitlines()[0] == "id_registro,especie,lat,lon" and "Otra especie" not in puntos
 
 
+@pytest.mark.parametrize("del_mapa, sale", [({}, 1.2), ({"tamano_punto": 0.8}, 0.8), ({"tamano_punto": 3}, 1.2)])
+def test_puntos_chicos(tmp_path, del_mapa, sale):
+    raiz, carpeta = _proyecto(tmp_path, ESPECIES[:1])
+    (raiz / "05_mapas" / "opciones_mapa.json").write_text(json.dumps(del_mapa), encoding="utf-8")
+    p, _ = _leer(coropleta.mapa_zoonosis(raiz, carpeta))
+    assert leer_opciones(carpeta / "mapa")["tamano_punto"] == sale
+    assert p.mapLayersByName("Registros")[0].renderer().categories()[0].symbol().size() == sale
+
+
 def test_no_toca_lo_demas(hecho):
     raiz, _, antes, _ = hecho
     assert (_estado(raiz / "05_mapas"), _estado(raiz / "07_modelos"),
@@ -140,7 +150,7 @@ def test_sin_especie(tmp_path):
     raiz, carpeta = _proyecto(tmp_path)
     res = coropleta.mapa_zoonosis(raiz, carpeta)
     p, _ = _leer(res)
-    assert [c.name() for c in p.mapLayers().values()] == ["Por municipio"]
+    assert [c.name() for c in p.mapLayers().values()] == [TASA]
     assert not (carpeta / "mapa" / "02_depuracion").exists()
     assert not (carpeta / "mapa" / "05_mapas" / "registros.gpkg").exists()
 
@@ -180,9 +190,9 @@ def test_con_modelo(tmp_path):
     res = coropleta.mapa_zoonosis(raiz, carpeta)
     p, layout = _leer(res)
     nombre = "Idoneidad climática relativa"
-    assert [c.name() for c in layout.itemById("mapa").layers()] == ["Por municipio", nombre]
+    assert [c.name() for c in layout.itemById("mapa").layers()] == [TASA, nombre]
     assert p.mapLayersByName(nombre)[0].opacity() == 1 and not p.mapLayersByName("Registros")
-    render = p.mapLayersByName("Por municipio")[0].renderer()
+    render = p.mapLayersByName(TASA)[0].renderer()
     simbolos = {c.value(): c.symbol().clone() for c in render.categories()}
     lineas = {k: s.symbolLayer(0) for k, s in simbolos.items()}
     assert all(s.symbolLayerCount() == 1 and lineas[k].layerType() == "SimpleLine" and lineas[k].drawInsidePolygon()
@@ -191,6 +201,11 @@ def test_con_modelo(tmp_path):
     assert lineas["0"].color().name() == "#cccccc"
     assert lineas["sin dato"].color().name() == "#777777" and lineas["sin dato"].penStyle() == Qt.DashLine
     assert "(modelo débil)" in layout.itemById("titulo").text()
+    layout.itemById("titulo").setText("Mi título")
+    p.write()
+    del p, layout
+    _, layout = _leer(coropleta.mapa_zoonosis(raiz, carpeta))
+    assert layout.itemById("titulo").text().startswith("Mi título") and "(modelo débil)" in layout.itemById("titulo").text()
     fuentes = layout.itemById("fuentes").text()
     assert "CHELSA" in fuentes and "no es probabilidad de presencia" in fuentes
     with zipfile.ZipFile(res["qgz"]) as z:
@@ -230,7 +245,7 @@ def test_repetir_conserva_lo_manual(tmp_path):
     assert layout.itemById("titulo").text() == "Mi título"
     assert p.mapLayersByName("Mis estados")
     # lo que sale de la propuesta sí cambia
-    assert layout.itemById("leyenda").title() == "Casos" and "21–40" in _textos(layout)
+    assert p.mapLayersByName(CASOS) and "21–40" in _textos(layout)
     assert "> 0 a 2" not in _textos(layout)
     del p, layout
 

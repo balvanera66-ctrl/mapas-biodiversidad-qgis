@@ -42,7 +42,8 @@ _PUNTOS = ["#0072B2", "#F0E442", "#009E73", "#56B4E9", "#000000"]
 _CASOS = "03_capas/vector/casos.gpkg"
 _PUNTOS_CSV = "02_depuracion/puntos.csv"
 # opciones que salen de la propuesta: mandan cuando cambia la propuesta; si no, se respeta lo editado a mano
-_DE_LA_PROPUESTA = ("titulo", "leyenda", "capas", "mostrar_puntos", "puntos", "paleta_puntos")
+_DE_LA_PROPUESTA = ("titulo", "capas", "mostrar_puntos", "puntos", "paleta_puntos",
+                    "tamano_punto")
 
 
 def _revisar(ruta: Path, carpeta: Path) -> tuple[dict, list[dict]]:
@@ -228,7 +229,8 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
     fuente, licencia = _fuente_casos(d)
     registrar_capa(destino, gpkg, src, f"{registro['fuente']}; {fuente}", f"{registro['licencia']}; {licencia}")
     nivel = "Por estado" if d["nivel"] == "estado" else "Por municipio"
-    capas = [{"ruta": _CASOS, "nombre": nivel, "estilo": qml.relative_to(destino).as_posix()}]
+    medida = "Tasa por 100 000 hab." if d["medida"] == "tasa" else "Casos"
+    capas = [{"ruta": _CASOS, "nombre": f"{medida}, {nivel.lower()}", "estilo": qml.relative_to(destino).as_posix()}]
     if del_modelo:
         origen, m, _ = del_modelo
         raster = reproyectar(origen / "idoneidad.tif", src, destino / "03_capas" / "raster" / "idoneidad.tif")
@@ -262,8 +264,9 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
         registros += "La superposición no mide relación entre la especie y los casos."
     calculado = {
         "titulo": titulo,
-        "leyenda": {**(del_mapa.get("leyenda") or {}),
-                    "titulo": "Tasa por 100 000 hab." if d["medida"] == "tasa" else "Casos"},
+        "leyenda": del_mapa.get("leyenda"),
+        # chicos: con el tamaño de un mapa de especies tapan la coropleta
+        "tamano_punto": min(float(del_mapa.get("tamano_punto") or 2.4), 1.2),
         "capas": capas, "mostrar_puntos": con_puntos, "puntos": _PUNTOS_CSV if con_puntos else None,
         "paleta_puntos": _PUNTOS if con_puntos else None, "extension": _extension(gpkg), "contexto": contexto,
         "texto_registros": registros or "Casos: conteos agregados por unidad."}
