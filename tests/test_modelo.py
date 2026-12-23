@@ -922,7 +922,7 @@ def test_zona_sin_evaluar_se_informa(corrido, monkeypatch):
     assert "zona 2" in (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("donde", ["escribir", "apartar", "reemplazar"])
+@pytest.mark.parametrize("donde", ["escribir", "conservar", "apartar", "reemplazar"])
 def test_reanuda(corrido, monkeypatch, donde):
     """Si falla a la mitad queda la corrida anterior completa, sin archivos a medias ni mezclados."""
     ruta, _ = corrido
@@ -938,8 +938,8 @@ def test_reanuda(corrido, monkeypatch, donde):
             raise PermissionError("abierto en Excel")
         real(origen, destino)
 
-    if donde == "escribir":
-        monkeypatch.setattr(modelo, "_metodos", lambda *a: 1 / 0)
+    if donde in ("escribir", "conservar"):
+        monkeypatch.setattr(modelo, {"escribir": "_metodos", "conservar": "_apartar_metodos"}[donde], lambda *a: 1 / 0)
     else:
         monkeypatch.setattr("os.replace", fallar)
     with pytest.raises((ZeroDivisionError, PermissionError)):

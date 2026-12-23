@@ -540,7 +540,7 @@ def _publicar(destino: Path, escribir: dict) -> Path | None:
     Los archivos viejos se apartan antes de poner los nuevos, modelo.json primero: nunca se ven mezclados. Las carpetas
     mapa_* no se tocan. Da dónde quedó el metodos.md anterior, si el autor pudo haber escrito en él.
     """
-    pares, conservado = _temporales(destino, escribir), _apartar_metodos(destino)
+    conservado, pares = _apartar_metodos(destino), _temporales(destino, escribir)
     nombres = ("modelo.json", "metodos.md", *MAPAS, *(f"{n}.aux.xml" for n in MAPAS))  # .aux.xml: estadísticas de QGIS
     viejos = [(destino / n, conservado if n == "metodos.md" and conservado else destino / f"{n}.viejo")
               for n in nombres if (destino / n).exists()]
