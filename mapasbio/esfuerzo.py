@@ -25,7 +25,8 @@ def proponer_grupo(especie: str, bbox: list[float], obtener=requests.get, dormir
     """El grupo más cercano (de género hacia arriba) en el que la especie es 5 % o menos de los registros.
 
     `opciones` trae todos los grupos con registros en el área, del más cercano al más amplio. Si ninguno
-    cumple, `cumple` es False y se propone el más amplio para que el usuario elija.
+    cumple, `cumple` es False y se propone el más amplio para que el usuario elija. Sin registros de la
+    especie ninguno cumple: la proporción no dice nada.
     """
     oeste, sur, este, norte = bbox
     m = _pedir(obtener, URL, {"scientificName": _limpiar(especie), "checklistKey": COL_XR}, "GBIF, nombres", dormir)
@@ -36,19 +37,29 @@ def proponer_grupo(especie: str, bbox: list[float], obtener=requests.get, dormir
     i = rangos.index("SPECIES")
 
     def contar(clave):
-        return _pedir(obtener, URL_OCURRENCIAS, {
+        datos = _pedir(obtener, URL_OCURRENCIAS, {
             "taxonKey": clave, "checklistKey": COL_XR,
             "decimalLatitude": f"{sur},{norte}", "decimalLongitude": f"{oeste},{este}",
             "hasCoordinate": "true", "occurrenceStatus": "PRESENT", "limit": 0},
-            f"GBIF, conteo de {clave}", dormir)["count"]
+            f"GBIF, conteo de {clave}", dormir)
+        try:
+            return datos["count"]
+        except (KeyError, TypeError) as e:
+            raise RuntimeError(f"respuesta sin conteo del servicio GBIF, conteo de {clave}") from e
 
     propios = contar(taxones[i]["key"])
     opciones = []
-    for t in reversed(taxones[:i]):
+    # de género hacia arriba: un subgénero, sección o serie es un grupo demasiado parecido a la especie
+    if "GENUS" in rangos[:i]:
+        arriba = taxones[:rangos.index("GENUS") + 1]
+    else:
+        arriba = [t for t in taxones[:i] if not any(p in t["rank"] for p in ("SUBGENUS", "SECTION", "SERIES"))]
+    for t in reversed(arriba):
         total = contar(t["key"])
         if total:
             opciones.append({"clave": t["key"], "nombre": t["name"], "rango": t["rank"], "registros": total,
-                             "proporcion": propios / total, "cumple": propios / total <= _PROPORCION_MAXIMA})
+                             "proporcion": propios / total,
+                             "cumple": propios > 0 and propios / total <= _PROPORCION_MAXIMA})
     if not opciones:
         raise ValueError(f"GBIF no tiene en el área registros de ningún grupo de «{especie}».")
     elegido = next((o for o in opciones if o["cumple"]), opciones[-1])
@@ -126,6 +137,8 @@ def celdas_con_registros(clave: str, bbox: list[float], transform: Affine, forma
     El servicio de mapas incluye también los registros con coordenada oculta o imprecisa del grupo.
     """
     oeste, sur, este, norte = bbox
+    if oeste >= este or sur >= norte:
+        raise ValueError(f"bbox inválido {bbox}: debe ser [lon_min, lat_min, lon_max, lat_max].")
     mosaicos = [(x, y)
                 for x in range(int((oeste + 180) // _LADO), min(int((este + 180) // _LADO), 127) + 1)
                 for y in range(int((90 - norte) // _LADO), min(int((90 - sur) // _LADO), 63) + 1)]
@@ -136,7 +149,7 @@ def celdas_con_registros(clave: str, bbox: list[float], transform: Affine, forma
         resp = _pedir(obtener, URL_MOSAICOS.format(x=x, y=y),
                       {"srs": "EPSG:4326", "taxonKey": clave, "checklistKey": COL_XR}, fuente, dormir, lambda r: r)
         if resp.status_code == 204:  # sin registros en este mosaico
-            return []
+            return None
         try:
             puntos = _puntos(resp.content)
         except (ValueError, IndexError, KeyError, TypeError, AttributeError) as e:
@@ -147,9 +160,13 @@ def celdas_con_registros(clave: str, bbox: list[float], transform: Affine, forma
 
     rejilla = np.zeros(forma, dtype=bool)
     with ThreadPoolExecutor(4) as hilos:
-        for puntos in hilos.map(bajar, mosaicos):
-            for lon, lat in puntos:
-                columna, fila = ~transform * (lon, lat)
-                if oeste <= lon <= este and sur <= lat <= norte and 0 <= fila < forma[0] and 0 <= columna < forma[1]:
-                    rejilla[int(fila), int(columna)] = True
+        bajados = list(hilos.map(bajar, mosaicos))
+    # una clave que el servicio no conoce también da 204; el grupo propuesto siempre tiene registros en el área
+    if all(puntos is None for puntos in bajados):
+        raise RuntimeError(f"ningún mosaico del área trae registros del grupo {clave}; revisa la clave y el área.")
+    for puntos in bajados:
+        for lon, lat in puntos or []:
+            columna, fila = ~transform * (lon, lat)
+            if oeste <= lon <= este and sur <= lat <= norte and 0 <= fila < forma[0] and 0 <= columna < forma[1]:
+                rejilla[int(fila), int(columna)] = True
     return rejilla

@@ -76,6 +76,34 @@ def test_grupo_sin_registros_en_el_area():
         esfuerzo.proponer_grupo("Nada raro", BBOX, gbif({"4D82R": 0, "CVNXY": 0, "RN": 0, "CCQKT": 0}))
 
 
+@pytest.mark.parametrize("con_genero", [True, False])
+def test_nunca_propone_subgenero_ni_seccion(con_genero):
+    arriba = [("FAMILY", "F", "Culicidae")] + ([("GENUS", "G", "Aedes")] if con_genero else [])
+    clasificacion = [{"rank": r, "key": k, "name": n} for r, k, n in arriba + [
+        ("SUBGENUS", "SG", "Stegomyia"), ("SECTION", "SE", "s"), ("SERIES", "SR", "r"),
+        ("SPECIES", "E", "Aedes aegypti")]]
+    g = esfuerzo.proponer_grupo("Aedes aegypti", BBOX, gbif(
+        {"E": 1, "SG": 100, "SE": 100, "SR": 100, "G": 100, "F": 1000}, clasificacion=clasificacion))
+    assert g["clave"] == ("G" if con_genero else "F")
+    assert [o["clave"] for o in g["opciones"]] == (["G", "F"] if con_genero else ["F"])
+
+
+def test_especie_sin_registros_ningun_grupo_cumple():
+    g = esfuerzo.proponer_grupo("x y", BBOX, gbif({"4D82R": 0, "CVNXY": 100, "RN": 200, "CCQKT": 300}))
+    assert g["cumple"] is False and not any(o["cumple"] for o in g["opciones"])
+    assert (g["clave"], g["registros_especie"], len(g["opciones"])) == ("CCQKT", 0, 3)
+
+
+def test_conteo_sin_count():
+    def obtener(url, params=None, **kw):
+        if "species/match" in url:
+            return Resp({"diagnostics": {"matchType": "EXACT"}, "classification": CLASIFICACION})
+        return Resp({"message": "otra cosa"})
+
+    with pytest.raises(RuntimeError, match="conteo"):
+        esfuerzo.proponer_grupo("x y", BBOX, obtener)
+
+
 # --- celdas con registros ---
 
 def varint(n):
@@ -155,8 +183,23 @@ def test_varios_mosaicos_y_parametros():
 
 
 def test_204_es_cero():
-    r = esfuerzo.celdas_con_registros("CCQKT", VENTANA, T, FORMA, mapas({}), SIN_ESPERA)
-    assert r.shape == FORMA and not r.any()
+    r = esfuerzo.celdas_con_registros("CCQKT", VENTANA, T, FORMA, mapas({(22, 12): mosaico([(256, 256)])}),
+                                      SIN_ESPERA)
+    assert r.shape == FORMA and r.sum() == 1  # los demás mosaicos (204) quedan en cero
+
+
+def test_todos_los_mosaicos_vacios_detiene():
+    with pytest.raises(RuntimeError, match="ningún mosaico"):
+        esfuerzo.celdas_con_registros("ZZZ", VENTANA, T, FORMA, mapas({}), SIN_ESPERA)
+
+
+@pytest.mark.parametrize("bbox", [[-114, 52, -119, 57], [-119, 57, -114, 52], [-119, 52, -119, 57],
+                                  [-119, 52, -114, 52]])
+def test_bbox_invertido(bbox):
+    pedidos = []
+    with pytest.raises(ValueError, match="bbox"):
+        esfuerzo.celdas_con_registros("CCQKT", bbox, T, FORMA, mapas({}, pedidos), SIN_ESPERA)
+    assert not pedidos
 
 
 def test_error_detiene():

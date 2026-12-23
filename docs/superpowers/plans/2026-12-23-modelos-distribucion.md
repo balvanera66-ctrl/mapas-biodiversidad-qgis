@@ -111,7 +111,7 @@ def test_borde_del_mosaico():            # coordenada fuera de 0..511 (margen de
   que usa este servicio (sin dependencia nueva). Hasta 4 peticiones a la vez y los mismos reintentos que `_pedir` (que hoy
   regresa JSON: sacar de ahí la parte común que regresa la respuesta, sin cambiar su comportamiento). El grupo se busca de
   género hacia arriba en `classification`, con `decimalLatitude`/`decimalLongitude` del área.
-- [ ] **Step 4:** Pasan, también `tests/test_descarga.py`. En vivo: *Paraphidippus aurantius* en México propone Arachnida; anotar
+- [ ] **Step 4:** Pasan, también `tests/test_descarga.py`. En vivo: *Paraphidippus aurantius* en México propone Araneae (conteos comparables de GBIF); anotar
   celdas y segundos.
 - [ ] **Step 5: Commit** `feat(esfuerzo): grupo de comparación y celdas con registros desde GBIF`
 

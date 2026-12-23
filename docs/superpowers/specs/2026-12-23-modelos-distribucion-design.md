@@ -28,7 +28,7 @@ abundancia, vegetación o uso de suelo como variables, y la publicación del mod
 ```
 Modelo de Paraphidippus aurantius          (valores de ejemplo)
   Registros usados     4 770 de 5 206 → 2 435 cuadros de 1 km
-  Comparado contra     arañas registradas en GBIF   
+  Comparado contra     arañas registradas en GBIF
   Variables            6 de 15
   Validación           5 zonas separadas · AUC 0.00 · Boyce 0.00 · omisión 00 %
   Veredicto            útil / débil / no usar, y por qué
