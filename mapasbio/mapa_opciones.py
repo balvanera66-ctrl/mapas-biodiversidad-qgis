@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 ARCHIVO = "05_mapas/opciones_mapa.json"
+_FORMATO_FONDO = b"fondo 2\n"  # el 1 podía llevar los límites exactos del mapa: hay que exportarlo de nuevo
 
 
 def leer_opciones(proyecto: Path) -> dict:
@@ -30,6 +31,9 @@ def guardar_opciones(proyecto: Path, opciones: dict) -> Path:
 
 
 def huella_fondo(ruta: Path) -> str:
-    """sha256 de opciones_mapa.json y mapa.qgz: si no es la de fondo.json, el fondo del mapa web está atrasado."""
-    return hashlib.sha256((Path(ruta) / ARCHIVO).read_bytes()
-                          + (Path(ruta) / "05_mapas" / "mapa.qgz").read_bytes()).hexdigest()
+    """sha256 de opciones_mapa.json, mapa.qgz y capas.json (fuentes y licencias; puede faltar): si no es la de
+    fondo.json, el fondo del mapa web está atrasado."""
+    ruta = Path(ruta)
+    capas = ruta / "03_capas" / "capas.json"
+    return hashlib.sha256(_FORMATO_FONDO + (ruta / ARCHIVO).read_bytes() + (ruta / "05_mapas" / "mapa.qgz").read_bytes()
+                          + (capas.read_bytes() if capas.exists() else b"")).hexdigest()

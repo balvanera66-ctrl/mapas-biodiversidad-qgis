@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from mapasbio import mapa_opciones
@@ -22,7 +24,7 @@ def test_leer_opciones_no_objeto(tmp_path):
         mapa_opciones.leer_opciones(tmp_path)
 
 
-def test_huella_fondo_cambia_con_cualquiera_de_los_dos(tmp_path):
+def test_huella_fondo_cambia_con_cualquiera_de_sus_archivos(tmp_path):
     mapa_opciones.guardar_opciones(tmp_path, {"titulo": "A"})
     qgz = tmp_path / "05_mapas" / "mapa.qgz"
     qgz.write_bytes(b"uno")
@@ -31,4 +33,16 @@ def test_huella_fondo_cambia_con_cualquiera_de_los_dos(tmp_path):
     qgz.write_bytes(b"dos")
     segunda = mapa_opciones.huella_fondo(tmp_path)
     mapa_opciones.guardar_opciones(tmp_path, {"titulo": "B"})
-    assert len({primera, segunda, mapa_opciones.huella_fondo(tmp_path)}) == 3
+    tercera = mapa_opciones.huella_fondo(tmp_path)
+    (tmp_path / "03_capas").mkdir()
+    (tmp_path / "03_capas" / "capas.json").write_text("[]", encoding="utf-8")
+    cuarta = mapa_opciones.huella_fondo(tmp_path)
+    (tmp_path / "03_capas" / "capas.json").write_text('[{"licencia": "CC0"}]', encoding="utf-8")
+    assert len({primera, segunda, tercera, cuarta, mapa_opciones.huella_fondo(tmp_path)}) == 5
+
+
+def test_huella_fondo_no_reconoce_la_de_otro_formato(tmp_path):
+    """Los fondo.json de antes podían llevar límites exactos: su huella ya no vale."""
+    archivo = mapa_opciones.guardar_opciones(tmp_path, {"titulo": "A"})
+    (tmp_path / "05_mapas" / "mapa.qgz").write_bytes(b"uno")
+    assert mapa_opciones.huella_fondo(tmp_path) != hashlib.sha256(archivo.read_bytes() + b"uno").hexdigest()

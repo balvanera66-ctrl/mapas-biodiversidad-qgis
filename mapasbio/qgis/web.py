@@ -258,18 +258,17 @@ def _geojson(capa: QgsVectorLayer, qp: QgsProject) -> str | None:
 
 
 def _ajustes(item: QgsLayoutItemMap, opciones: dict, qp: QgsProject) -> QgsMapSettings:
-    """Imagen EPSG:3857 de la extensión del mapa, sin etiquetas y con los grosores a la escala del impreso."""
+    """Imagen EPSG:3857 de la extensión del mapa, abierta al grado entero, sin etiquetas y con los grosores a la
+    escala del impreso."""
     web, grados = QgsCoordinateReferenceSystem("EPSG:3857"), QgsCoordinateReferenceSystem("EPSG:4326")
     propia = opciones.get("extension")
     extension = QgsRectangle(*propia) if propia else item.extent()
-    if propia:
-        caja = QgsCoordinateTransform(item.crs(), web, qp).transformBoundingBox(extension)
-    else:
-        # componer_mapa la centró en los puntos: sus límites exactos dejarían calcular los registros extremos (y
-        # con uno solo, su localidad). Se abre al grado entero, el nivel más grueso de la versión pública.
-        g = QgsCoordinateTransform(item.crs(), grados, qp).transformBoundingBox(extension)
-        caja = QgsCoordinateTransform(grados, web, qp).transformBoundingBox(QgsRectangle(
-            math.floor(g.xMinimum()), math.floor(g.yMinimum()), math.ceil(g.xMaximum()), math.ceil(g.yMaximum())))
+    # Casi siempre está centrada en los puntos, también la de las opciones (la sincronización la anota sola al cambiar
+    # la escala a mano): sus límites exactos dejarían calcular los registros extremos y, con uno solo, su localidad.
+    # Se abre al grado entero, el nivel más grueso de la versión pública.
+    g = QgsCoordinateTransform(item.crs(), grados, qp).transformBoundingBox(extension)
+    caja = QgsCoordinateTransform(grados, web, qp).transformBoundingBox(QgsRectangle(
+        math.floor(g.xMinimum()), math.floor(g.yMinimum()), math.ceil(g.xMaximum()), math.ceil(g.yMaximum())))
     if not caja.isFinite() or caja.isEmpty():
         raise ValueError("La extensión del mapa no se puede pasar a la proyección de los mapas web (EPSG:3857, "
                          "entre 85° S y 85° N).")
@@ -280,7 +279,8 @@ def _ajustes(item: QgsLayoutItemMap, opciones: dict, qp: QgsProject) -> QgsMapSe
     ajustes.setTransformContext(qp.transformContext())
     ajustes.setExtent(caja)
     ajustes.setOutputSize(tamano)
-    milimetros = extension.width() / item.extent().width() * item.rect().width()
+    del_mapa = QgsCoordinateTransform(item.crs(), web, qp).transformBoundingBox(extension)
+    milimetros = caja.width() / del_mapa.width() * extension.width() / item.extent().width() * item.rect().width()
     ajustes.setOutputDpi(tamano.width() / milimetros * 25.4)
     ajustes.setFlag(QgsMapSettings.DrawLabeling, False)  # también los diagramas
     ajustes.setExpressionContext(QgsExpressionContext([QgsExpressionContextUtils.globalScope(),

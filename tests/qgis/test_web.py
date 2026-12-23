@@ -58,7 +58,7 @@ def _proyecto(raiz, extra=(), **opciones):
     for c in ("02_depuracion", "03_capas/vector", "05_mapas"):
         (raiz / c).mkdir(parents=True, exist_ok=True)
     (raiz / "proyecto.yaml").write_text(yaml.safe_dump({
-        "especies": ["Bufo marinus"], "area": {"bbox": [-89.5, 20.5, -88.5, 21.3]}, "src": "EPSG:4326",
+        "especies": ["Bufo marinus"], "area": {"bbox": [-89.5, 20.5, -88.5, 21.3]}, "src": opciones.pop("src", "EPSG:4326"),
         "autor": "Ana", "fuentes": ["GBIF"]}), encoding="utf-8")
     (raiz / "02_depuracion" / "limpio.csv").write_text(
         "especie,lat,lon\n" + "".join(f"Bufo marinus,{la},{lo}\n" for la, lo in opciones.pop("puntos", PUNTOS)),
@@ -125,10 +125,10 @@ def test_capas_limites_y_huella(basico):
         {"ruta": "03_capas/vector/anp.geojson", "nombre": "ANP federales", "fuente": "", "licencia": ""}]
     [fondo] = datos["imagenes"]
     assert (fondo["archivo"], fondo["nombre"], fondo["apagable"]) == ("fondo.jpg", "Fondo", False)
-    assert [round(v, 2) for esquina in fondo["limites"] for v in esquina] == [19.5, -90.5, 22.5, -87.5]
+    assert [round(v, 2) for esquina in fondo["limites"] for v in esquina] == [19, -91, 23, -87]  # al grado entero
     img = QImage(str(raiz / "06_web" / "fondo" / "fondo.jpg"))
     assert max(img.width(), img.height()) == 4096
-    metros = 3 * 111319.49 / img.width()
+    metros = 4 * 111319.49 / img.width()
     assert 156543.034 / 2 ** datos["zoom_max"] >= metros / 4 > 156543.034 / 2 ** (datos["zoom_max"] + 1)
     assert datos["huella"] == huella_fondo(raiz)
 
@@ -326,6 +326,37 @@ def test_sin_extension_los_limites_no_delatan_los_registros(tmp_path):
     (s, o), (n, e) = datos["imagenes"][0]["limites"]
     assert all(abs(v - round(v)) < 0.01 for v in (s, o, n, e))
     assert s < 21.0123 < n and o < -89.0456 < e
+
+
+@pytest.mark.parametrize("src", ["EPSG:4326", "EPSG:6372"])
+def test_escala_cambiada_a_mano_no_delata_el_registro(tmp_path, src):
+    """La sincronización anota sola `extension`, centrada en el único registro: exacta, daría la localidad."""
+    raiz = _proyecto(tmp_path / "p", puntos=[(21.2123, -89.3456)], extension=None, src=src)
+    qgz = raiz / "05_mapas" / "mapa.qgz"
+    qp = QgsProject()
+    assert qp.read(str(qgz))
+    item = qp.layoutManager().layoutByName("Mapa").itemById("mapa")
+    item.setScale(item.scale() * 3)
+    assert qp.write()
+    mapa.componer_mapa(raiz, exportar=False)
+    assert "extension" in json.loads((raiz / "05_mapas" / "opciones_mapa.json").read_text(encoding="utf-8"))
+    (s, o), (n, e) = _exportar(raiz)["imagenes"][0]["limites"]
+    # menos de un píxel de más, por redondear el tamaño de la imagen; el centro queda a medios grados
+    assert all(abs(v - round(v)) < (n - s) / 4096 for v in (s, o, n, e)), (s, o, n, e)
+    assert s < 21.2123 < n and o < -89.3456 < e
+
+
+@pytest.mark.parametrize("extension", [[-89.4, 20.8, -89.1, 21.1], None])
+def test_grosores_a_la_escala_del_impreso(tmp_path, extension):
+    """La imagen abarca más que el mapa: los milímetros de una línea deben medir los mismos grados que en el PDF."""
+    raiz = _proyecto(tmp_path / "p", extension=extension)
+    qp = QgsProject()
+    assert qp.read(str(raiz / "05_mapas" / "mapa.qgz"))
+    item = qp.layoutManager().layoutByName("Mapa").itemById("mapa")
+    ajustes = web._ajustes(item, {"extension": extension} if extension else {}, qp)
+    (_, o), (_, e) = web._limites(ajustes, qp)
+    pixeles_por_mm = ajustes.outputSize().width() / (e - o) * item.extent().width() / item.rect().width()
+    assert ajustes.outputDpi() == pytest.approx(pixeles_por_mm * 25.4, rel=0.01)
 
 
 def test_categorizada_y_tramada_salen_como_imagen_apagable(tmp_path):
