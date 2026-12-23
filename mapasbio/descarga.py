@@ -33,13 +33,15 @@ _REINTENTOS = 3  # esperas de 1, 2 y 4 s (o lo que pida Retry-After)
 _ESPERA_MAX = 60  # si el servicio pide esperar más, se falla con un error claro en vez de colgarse
 
 
-def _pedir(obtener, url, params, fuente, dormir=time.sleep):
-    """JSON de una petición; reintenta timeouts, caídas de conexión, 429 y 5xx. `fuente` nombra la página."""
+def _pedir(obtener, url, params, fuente, dormir=time.sleep, leer=lambda r: r.json()):
+    """JSON de una petición (o lo que saque `leer` de la respuesta);
+    reintenta timeouts, caídas de conexión, 429 y 5xx. `fuente` nombra la página.
+    """
     for intento in range(_REINTENTOS + 1):
         try:
             resp = obtener(url, params=params, headers=_CABECERAS, timeout=30)
             resp.raise_for_status()
-            return resp.json()
+            return leer(resp)
         except requests.RequestException as e:
             codigo = getattr(e.response, "status_code", None)
             pasajero = isinstance(e, (requests.Timeout, requests.ConnectionError)) or codigo == 429 or \
