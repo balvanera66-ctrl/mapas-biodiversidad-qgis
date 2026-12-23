@@ -1,6 +1,7 @@
 import csv
 import json
 import struct
+import zipfile
 
 import pytest
 
@@ -8,7 +9,8 @@ pytestmark = pytest.mark.qgis
 pytest.importorskip("qgis.core")
 
 import yaml  # noqa: E402
-from qgis.core import QgsProject, QgsRectangle  # noqa: E402
+from osgeo import gdal  # noqa: E402
+from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, edit  # noqa: E402
 from qgis.PyQt.QtGui import QImage  # noqa: E402
 
 from mapasbio.mapa_opciones import guardar_opciones  # noqa: E402
@@ -902,19 +904,98 @@ def test_sin_puntos(tmp_path):
     assert ids[0] == ids[1]
 
 
+def _con_rastro(carpeta, textos):
+    """Archivos de la carpeta (y lo que llevan dentro los .qgz) donde sale alguno de los textos."""
+    hallados = set()
+    for f in (f for f in carpeta.rglob("*") if f.is_file()):
+        datos = [f.read_bytes()]
+        if f.suffix == ".qgz":
+            with zipfile.ZipFile(f) as z:
+                datos = [z.read(n) for n in z.namelist()]
+        if any(t.encode() in d for t in textos for d in datos):
+            hallados.add(f.name)
+    return hallados
+
+
 def test_quitar_y_volver_a_poner_los_puntos(tmp_path):
+    from mapasbio import correcciones  # aquí: con pandas cargado antes que QGIS, Python se cae al terminar pytest
+
     raiz = _proyecto(tmp_path)
+    ids, orillas, adentro = ("reg-uno", "reg-dos", "reg-tres"), ("-89.323456", "-88.723456"), "-89.012345"
+    (raiz / "02_depuracion" / "limpio.csv").write_text(
+        f"id_registro,especie,lat,lon\n{ids[0]},A b,20.812345,{orillas[0]}\n{ids[1]},A b,21.234567,{orillas[1]}\n"
+        f"{ids[2]},A b,21.112233,{adentro}\n", encoding="utf-8")
     opciones = {**_SIN_PUNTOS, "puntos": "02_depuracion/limpio.csv"}
     del opciones["mostrar_puntos"]
-    mapa.componer_mapa(raiz, opciones, exportar=False)
-    for valor, capas in ((False, ["tierra"]), (True, ["Registros", "tierra"])):
-        guardar_opciones(raiz, {**opciones, "mostrar_puntos": valor})
-        r = mapa.componer_mapa(raiz, exportar=False)
-        p, layout = _layout(r["qgz"])
-        assert sorted(c.name() for c in p.mapLayers().values()) == sorted(capas)
-        assert [c.name() for c in layout.itemById("mapa").layers()] == capas
-        assert [c.name() for c in layout.itemById("leyenda").model().rootGroup().findLayers()] == capas
-        assert r["manuales"] == []
+    r = mapa.componer_mapa(raiz, opciones, exportar=False)
+    p = _layout(r["qgz"])[0]  # el usuario mueve un registro
+    capa = p.mapLayersByName("Registros")[0]
+    fila = next(f for f in capa.getFeatures() if f["id_registro"] == ids[2])
+    with edit(capa):
+        capa.changeGeometry(fila.id(), QgsGeometry.fromPointXY(QgsPointXY(300000, 2300000)))
+    del fila, capa, p
+
+    guardar_opciones(raiz, {**opciones, "mostrar_puntos": False})
+    with pytest.raises(ValueError, match="aprobación"):
+        mapa.componer_mapa(raiz, exportar=False)
+    assert (raiz / "05_mapas" / "registros.gpkg").exists()  # sin decidir no se borra nada
+    correcciones.aprobar(raiz, [ids[2]], "coordenada corregida")
+    r = mapa.componer_mapa(raiz, exportar=False)
+    p, layout = _layout(r["qgz"])
+    assert [c.name() for c in p.mapLayers().values()] == ["tierra"]
+    assert [c.name() for c in layout.itemById("mapa").layers()] == ["tierra"]
+    assert [c.name() for c in layout.itemById("leyenda").model().rootGroup().findLayers()] == ["tierra"]
+    del p, layout
+    for nombre in ("registros.gpkg", "estado/puntos.csv", "estado/capa.csv", "estado/rechazadas.csv"):
+        assert not (raiz / "05_mapas" / nombre).exists()
+    assert _con_rastro(raiz / "05_mapas", (*ids, adentro)) == set()
+    # el respaldo solo guarda la extensión de la capa; la corrida siguiente lo reemplaza
+    assert _con_rastro(raiz / "05_mapas", orillas) <= {"mapa_anterior.qgz"}
+    mapa.componer_mapa(raiz, exportar=False)
+    assert _con_rastro(raiz / "05_mapas", (*ids, adentro, *orillas)) == set()
+
+    guardar_opciones(raiz, {**opciones, "mostrar_puntos": True})
+    r = mapa.componer_mapa(raiz, exportar=False)
+    assert not any("puntos" in x or "registros" in x for x in r["manuales"])
+    p, layout = _layout(r["qgz"])
+    for quien in (layout.itemById("mapa").layers(), layout.itemById("leyenda").model().rootGroup().findLayers()):
+        assert [c.name() for c in quien] == ["Registros", "tierra"]
+    lugar = {f["id_registro"]: f.geometry().asPoint() for f in p.mapLayersByName("Registros")[0].getFeatures()}
+    assert set(lugar) == set(ids)
+    assert abs(lugar[ids[2]].x() - 300000) < 0.1 and abs(lugar[ids[2]].y() - 2300000) < 0.1  # la corrección aprobada
+
+
+def test_registros_en_uso_no_se_borran_y_se_avisa(tmp_path):
+    raiz = _proyecto(tmp_path)
+    opciones = {**_SIN_PUNTOS, "puntos": "02_depuracion/limpio.csv", "mostrar_puntos": True}
+    r = mapa.componer_mapa(raiz, opciones, exportar=False)
+    p = _layout(r["qgz"])[0]
+    copia = p.mapLayersByName("Registros")[0].clone()
+    copia.setName("copia")
+    p.addMapLayer(copia)
+    p.write()
+    del copia, p
+    guardar_opciones(raiz, {**opciones, "mostrar_puntos": False})
+    r = mapa.componer_mapa(raiz, exportar=False)
+    assert (raiz / "05_mapas" / "registros.gpkg").exists()
+    assert any("registros.gpkg todavía tiene" in x for x in r["manuales"])
+
+
+def test_leyenda_de_un_raster_sin_puntos(tmp_path):
+    """Se quita el nombre de la banda que va antes de la rampa; en un RGB no se quita nada."""
+    raiz = _proyecto(tmp_path)
+    for nombre, bandas in (("rgb.tif", 3), ("gris.tif", 1)):
+        d = gdal.GetDriverByName("GTiff").Create(str(raiz / "03_capas" / nombre), 4, 4, bandas, gdal.GDT_Byte)
+        d.SetGeoTransform((200000, 1000, 0, 2300000, 0, -1000))
+        for b in range(bandas):
+            d.GetRasterBand(b + 1).WriteRaster(0, 0, 4, 4, bytes(range(16)))
+        d.FlushCache()
+        del d
+    r = mapa.componer_mapa(raiz, {**_SIN_PUNTOS, "capas": ["03_capas/rgb.tif", "03_capas/gris.tif"]}, exportar=False)
+    _p, layout = _layout(r["qgz"])
+    modelo = layout.itemById("leyenda").model()
+    tipos = {n.name(): [type(x).__name__ for x in modelo.layerLegendNodes(n)] for n in modelo.rootGroup().findLayers()}
+    assert len(tipos["rgb"]) == 3 and tipos["gris"] == ["QgsColorRampLegendNode"]
 
 
 _CON_IDS = ("leyenda", "capas_mapa", "capas_ubicacion", "registros")  # llevan ids al azar: cambian en cada corrida

@@ -10,20 +10,22 @@ pytest.importorskip("qgis.core")
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 from osgeo import gdal, osr  # noqa: E402
-from qgis.core import QgsLayoutPoint, QgsProject, QgsRasterLayer, QgsUnitTypes  # noqa: E402
+from qgis.core import QgsLayoutPoint, QgsProject, QgsRasterLayer, QgsRectangle, QgsUnitTypes  # noqa: E402
 
 from mapasbio.proyecto import registrar  # noqa: E402
+from mapasbio.mapa_opciones import guardar_opciones, leer_opciones  # noqa: E402
 from mapasbio.qgis import mapa, modelo  # noqa: E402
+from mapasbio.src import elegir_src  # noqa: E402
 
 ESPECIE = "Rhinella horribilis"
 LINEA = f"modelo de {ESPECIE}: área 03_capas/vector/tierra.geojson; variables bio01; comparado con Anura (datos 0a1b2c3d)"
 CLAVE = "registro-secreto-77"
 
 
-def _tif(archivo, a, nodata):
+def _tif(archivo, a, nodata, oeste=-90):
     d = gdal.GetDriverByName("GTiff").Create(str(archivo), a.shape[1], a.shape[0], 1,
                                              gdal.GDT_Float32 if a.dtype == np.float32 else gdal.GDT_Byte)
-    d.SetGeoTransform((-90, 0.05, 0, 22, 0, -0.05))
+    d.SetGeoTransform((oeste, 0.05, 0, 22, 0, -0.05))
     srs = osr.SpatialReference()
     srs.ImportFromEPSG(4326)
     d.SetProjection(srs.ExportToWkt())
@@ -87,7 +89,7 @@ def hecho(tmp_path_factory):
     raiz, destino = _proyecto(tmp_path_factory.mktemp("proy"))
     mapa.componer_mapa(raiz, {
         "titulo": "Registros", "puntos": "02_depuracion/limpio.csv", "color_puntos": "#c05cd6", "hemisferios": "es",
-        "titulo_formato": {"tamano": 30, "alineacion": "centro"}, "leyenda": {"titulo": "Simbología"},
+        "titulo_formato": {"tamano": 30, "alineacion": "centro"}, "leyenda": {"titulo": "Simbología", "fondo": False},
         "extension": [200000, 2200000, 420000, 2440000], "texto_registros": "Registros: GBIF (1).",
         "autor_extra": "Fondo decorativo", "quitados": ["leyenda", "norte"]})
     antes = _estado(raiz / "05_mapas")
@@ -113,7 +115,7 @@ def test_mapas_modelo(hecho):
         assert "CHELSA" in fuentes and "CC0" in fuentes and "Anura" in fuentes and "INEGI (2016) (Libre uso MX)" in fuentes
         assert "No es probabilidad de presencia" in fuentes and "GBIF (1)" not in fuentes
         assert "decorativo" not in layout.itemById("autor").text()
-        assert layout.itemById("leyenda").title() == "Simbología"
+        assert layout.itemById("leyenda").title() == "Simbología" and layout.itemById("leyenda").hasBackground()
         assert not any("anda" in str(t) or "Band" in str(t) for n in _nodos(layout.itemById("leyenda")) for t in n)
         assert all(c.crs().authid() == "EPSG:32616" for c in p.mapLayers().values())
 
@@ -231,3 +233,80 @@ def test_repetir_conserva_lo_manual(tmp_path):
     p, layout = _leer(r)
     assert "débil" not in layout.itemById("titulo").text()
     assert r["manuales"] == []
+
+
+def _marco(res):
+    p, layout = _leer(res)
+    return QgsRectangle(layout.itemById("mapa").extent())
+
+
+def _datos(res):
+    return QgsRasterLayer(str(next((res["qgz"].parents[1] / "03_capas" / "raster").glob("*.tif")))).extent()
+
+
+def test_varias_veces_en_el_mismo_proceso(tmp_path):
+    raiz, _ = _proyecto(tmp_path)
+    for _ in range(3):
+        assert modelo.mapas_modelo(raiz, ESPECIE)["muestreo"]["manuales"] == []
+
+
+def test_opcion_mala_del_proyecto_no_se_queda(tmp_path):
+    raiz, destino = _proyecto(tmp_path)
+    guardar_opciones(raiz, {"titulo": "R", "hemisferios": "fr"})
+    with pytest.raises(ValueError, match="hemisferios"):
+        modelo.mapas_modelo(raiz, ESPECIE)
+    assert not (destino / "mapa_idoneidad" / "05_mapas" / "opciones_mapa.json").exists()
+    guardar_opciones(raiz, {"titulo": "R", "hemisferios": "es"})
+    assert modelo.mapas_modelo(raiz, ESPECIE)["idoneidad"]["png"].exists()
+    assert leer_opciones(destino / "mapa_idoneidad")["hemisferios"] == "es"
+
+
+def test_lo_calculado_se_recalcula(tmp_path):
+    raiz, destino = _proyecto(tmp_path)
+    r = modelo.mapas_modelo(raiz, ESPECIE)["idoneidad"]
+    antes = _marco(r)
+    ancho = np.tile(np.linspace(0, 1, 100, dtype="float32"), (40, 1))
+    _tif(destino / "idoneidad.tif", ancho, float("nan"), oeste=-93)  # el modelo se rehace con un área mayor
+    cfg = yaml.safe_load((raiz / "proyecto.yaml").read_text(encoding="utf-8"))
+    (raiz / "proyecto.yaml").write_text(yaml.safe_dump({**cfg, "fuentes": ["GBIF", "UNAM"]}), encoding="utf-8")
+    guardar_opciones(raiz, {"titulo": "R", "contexto": "03_capas/vector/tierra.geojson"})
+    r = modelo.mapas_modelo(raiz, ESPECIE)["idoneidad"]
+    assert not antes.contains(_datos(r)) and _marco(r).contains(_datos(r))
+    assert r["manuales"] == []
+    p, layout = _leer(r)
+    assert "GBIF, UNAM." in layout.itemById("fuentes").text()
+    assert [c.name() for c in layout.itemById("mapa_ubicacion").layers()] == ["contexto_tierra"]
+
+
+def test_extension_movida_a_mano_se_conserva_y_avisa(tmp_path):
+    raiz, destino = _proyecto(tmp_path)
+    r = modelo.mapas_modelo(raiz, ESPECIE)["idoneidad"]
+    p, layout = _leer(r)
+    layout.itemById("mapa").zoomToExtent(QgsRectangle(250000, 2250000, 350000, 2320000))
+    p.write()
+    suyo = QgsRectangle(layout.itemById("mapa").extent())
+    del p, layout
+    r = modelo.mapas_modelo(raiz, ESPECIE)
+    e = _marco(r["idoneidad"])
+    assert all(abs(a - b) < 1 for a, b in ((e.xMinimum(), suyo.xMinimum()), (e.yMaximum(), suyo.yMaximum())))
+    assert any("deja fuera" in x for x in r["idoneidad"]["manuales"]) and r["muestreo"]["manuales"] == []
+
+
+def test_cambio_de_src_no_deja_nada_a_medias(tmp_path):
+    raiz, _ = _proyecto(tmp_path)
+    modelo.mapas_modelo(raiz, ESPECIE)
+    cfg = yaml.safe_load((raiz / "proyecto.yaml").read_text(encoding="utf-8"))
+    (raiz / "proyecto.yaml").write_text(yaml.safe_dump({**cfg, "src": "EPSG:6372"}), encoding="utf-8")
+    antes = _estado(raiz)
+    with pytest.raises(ValueError, match="Cambió el SRC"):
+        modelo.mapas_modelo(raiz, ESPECIE)
+    assert _estado(raiz) == antes
+
+
+def test_sin_src_usa_el_area_del_proyecto(tmp_path):
+    raiz, destino = _proyecto(tmp_path, area={"bbox": [-118, 14, -86, 33]})
+    cfg = yaml.safe_load((raiz / "proyecto.yaml").read_text(encoding="utf-8"))
+    (raiz / "proyecto.yaml").write_text(yaml.safe_dump({**cfg, "src": ""}), encoding="utf-8")
+    modelo.mapas_modelo(raiz, ESPECIE)
+    suyo = yaml.safe_load((destino / "mapa_idoneidad" / "proyecto.yaml").read_text(encoding="utf-8"))
+    assert suyo["src"] == elegir_src(cfg["area"]["bbox"])[0] != elegir_src([-118, 14, -86, 33])[0]

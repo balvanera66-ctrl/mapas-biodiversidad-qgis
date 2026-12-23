@@ -34,15 +34,17 @@ from qgis.core import (
     QgsPrintLayout,
     QgsProject,
     QgsRasterLayer,
+    QgsRasterSymbolLegendNode,
     QgsRectangle,
     QgsRendererCategory,
     QgsScaleBarSettings,
+    QgsSimpleLegendNode,
     QgsTextFormat,
     QgsUnitTypes,
     QgsVectorFileWriter,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import QSizeF, Qt
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QSizeF, Qt
 from qgis.PyQt.QtGui import QColor, QFont
 
 from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se reexporta)
@@ -424,7 +426,9 @@ def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list, con_puntos: boo
         for nodo in raiz.findLayers():
             if isinstance(nodo.layer(), QgsRasterLayer):
                 nodos = nodo.layer().legend().createLayerTreeModelLegendNodes(nodo)
-                QgsMapLayerLegendUtils.setLegendNodeOrder(nodo, list(range(1, len(nodos))))
+                if len(nodos) > 1 and isinstance(nodos[0], QgsSimpleLegendNode) \
+                        and isinstance(nodos[1], (QgsColorRampLegendNode, QgsRasterSymbolLegendNode)):
+                    QgsMapLayerLegendUtils.setLegendNodeOrder(nodo, list(range(1, len(nodos))))
                 for i, n in enumerate(nodos):
                     if isinstance(n, QgsColorRampLegendNode):  # la de QGIS es tan baja que el 0 y el 1 casi se tocan
                         QgsMapLayerLegendUtils.setLegendNodeSymbolSize(nodo, i, QSizeF(7, 24))
@@ -523,6 +527,31 @@ def _escribir_registros(qp: QgsProject, proyecto: Path, temporal: QgsVectorLayer
 
     (proyecto / RECHAZADAS).unlink(missing_ok=True)  # lo rechazado ya no está en la capa
     return gpkg
+
+
+def _soltar_archivos() -> None:
+    """QGIS cierra los archivos de sus capas cuando Qt atiende los borrados pendientes; en un script no hay quien los
+    atienda y Windows no deja borrarlos ni reemplazarlos. En vivo los atiende la ventana."""
+    if not en_vivo():
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def _borrar_registros(qp: QgsProject, proyecto: Path, avisar) -> None:
+    """Un mapa sin puntos no guarda sus coordenadas: si se vuelven a poner, los archivos se rehacen con el CSV de
+    "puntos" y las correcciones aprobadas."""
+    from mapasbio.correcciones import CAPA, PUNTOS, RECHAZADAS
+
+    _soltar_archivos()
+    gpkg = "05_mapas/registros.gpkg"
+    # una copia de la capa que el usuario dejó en el mapa sigue leyendo el archivo
+    quedan = [gpkg] if (proyecto / gpkg).exists() and _capas_previas(qp, None, proyecto) else []
+    for archivo in (PUNTOS, CAPA, RECHAZADAS, *(() if quedan else (gpkg, f"{gpkg}-wal", f"{gpkg}-shm"))):
+        try:
+            (proyecto / archivo).unlink(missing_ok=True)
+        except OSError:  # abierto en otro programa
+            quedan.append(archivo)
+    avisar(bool(quedan), f"{', '.join(quedan)} todavía tiene las coordenadas de los registros: quita del proyecto las "
+                         "capas que lo usan, ciérralo en otros programas y vuelve a correr componer_mapa")
 
 
 def _recargar(capa: QgsVectorLayer) -> None:
@@ -938,6 +967,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         raise
     if guardar_nuevas:
         guardar_opciones(proyecto, opciones)
+    if not con_puntos:
+        _borrar_registros(qp, proyecto, avisar)
     if v1:
         que = ("composición rehecha sin estado anterior (faltaba 05_mapas/estado/aplicado.json)" if habia_foto
                else "composición de la v1 rehecha")

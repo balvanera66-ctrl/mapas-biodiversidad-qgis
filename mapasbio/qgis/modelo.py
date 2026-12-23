@@ -9,11 +9,13 @@ from pathlib import Path
 import yaml
 from qgis.core import (
     QgsColorRampShader,
+    QgsCoordinateReferenceSystem,
     QgsFillSymbol,
     QgsGradientColorRamp,
     QgsGradientStop,
     QgsPalettedRasterRenderer,
     QgsRasterShader,
+    QgsRectangle,
     QgsSimpleFillSymbolLayer,
     QgsSingleBandPseudoColorRenderer,
     QgsSingleSymbolRenderer,
@@ -25,8 +27,8 @@ from mapasbio.mapa_opciones import guardar_opciones, leer_opciones
 from mapasbio.mapa_textos import leer_capas
 from mapasbio.proyecto import aprobaciones, cargar_config, escribir_atomico
 from mapasbio.qgis.capas import _abrir, reproyectar
-from mapasbio.qgis.estado import sincronizar_cambios
-from mapasbio.qgis.mapa import componer_mapa
+from mapasbio.qgis.estado import leer_aplicado, leer_foto, sincronizar_cambios
+from mapasbio.qgis.mapa import _mismo_src, _soltar_archivos, componer_mapa
 from mapasbio.qgis.vivo import en_vivo, proyecto_destino
 from mapasbio.src import elegir_src
 
@@ -38,6 +40,7 @@ _ESTILO = ("tamano", "dpi", "hemisferios", "extension", "titulo_formato", "marco
 _VIRIDIS = ("#440154", "#482475", "#414487", "#355f8d", "#2a788e", "#21918c", "#22a884", "#44bf70", "#7ad151", "#bddf26",
             "#fde725")
 _DEBIL = " (modelo débil)"
+_CALCULADO = "05_mapas/estado/calculado.json"  # lo que puso el código en las opciones: si sigue igual, se recalcula
 
 
 def _capa_registrada(ruta: Path, capa: str) -> dict:
@@ -110,16 +113,40 @@ def _titulo(texto: str, debil: bool) -> str:
     return texto[:len(texto) - len(cierre)] + _DEBIL + cierre
 
 
-def _opciones(ruta: Path, destino: Path, especie: str, texto: str, cfg: dict, raster: Path, contexto: str | None) -> dict:
+def _leer_calculado(destino: Path) -> dict:
+    archivo = destino / _CALCULADO
+    return json.loads(archivo.read_text(encoding="utf-8")) if archivo.exists() else {}
+
+
+def _calcular(cfg: dict, raster: Path, contexto: str | None) -> dict:
+    e = _abrir(raster)[0].extent()
+    e.grow(0.03 * max(e.width(), e.height()))
+    fuentes = ", ".join(str(f) for f in cfg.get("fuentes") or []) or "(sin fuentes)"
+    return {"extension": [e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()], "contexto": contexto,
+            "texto_registros": f"Registros: consultados en {fuentes}. No es probabilidad de presencia."}
+
+
+def _deja_fuera(destino: Path, raster: Path) -> bool:
+    """El encuadre corta celdas con datos (las esquinas vacías que deja la reproyección no cuentan)."""
+    import numpy as np
+    from osgeo import gdal
+
+    d = gdal.Open(str(raster))
+    a, nodata, (x, dx, _, y, _, dy) = d.ReadAsArray(), d.GetRasterBand(1).GetNoDataValue(), d.GetGeoTransform()
+    filas, columnas = np.nonzero(~np.isnan(a) & (a != nodata))
+    marco = (leer_foto(destino) or {}).get("extension")
+    return bool(marco and filas.size) and not QgsRectangle(*marco).contains(QgsRectangle(
+        x + dx * int(columnas.min()), y + dy * (int(filas.max()) + 1), x + dx * (int(columnas.max()) + 1),
+        y + dy * int(filas.min())))
+
+
+def _opciones(ruta: Path, destino: Path, especie: str, texto: str, raster: Path, calculado: dict) -> dict:
     """Las del mapa del proyecto que valen aquí, con las capas y los textos del modelo."""
     del_mapa = leer_opciones(ruta)
     o = {k: del_mapa[k] for k in _ESTILO if del_mapa.get(k) is not None}
     if "extension" not in o:  # escala y barra eran para el encuadre de los puntos
         for k in ("escala_fija", "escala_numerica", "barra_escala"):
             o.pop(k, None)
-        e = _abrir(raster)[0].extent()
-        e.grow(0.03 * max(e.width(), e.height()))
-        o["extension"] = [e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()]
     if o.get("escala_numerica"):
         o["autor_extra"] = f"Escala válida al imprimir en {o.get('tamano', 'A4')} al 100 %"
     o["quitados"] = [i for i in o.get("quitados", []) if i not in ("titulo", "leyenda", "fuentes")]
@@ -136,13 +163,13 @@ def _opciones(ruta: Path, destino: Path, especie: str, texto: str, cfg: dict, ra
     o["titulo_formato"] = {**formato, "tamano": tamano}
     capas = [{"ruta": f"03_capas/raster/{raster.name}", "nombre": texto, "estilo": f"03_capas/raster/{raster.stem}.qml"},
              {"ruta": "03_capas/vector/limites.gpkg", "nombre": "Límites", "estilo": "03_capas/vector/limites.qml"}]
-    fuentes = ", ".join(str(f) for f in cfg.get("fuentes") or []) or "(sin fuentes)"
-    return {**o, "mostrar_puntos": False, "capas": capas, **({"contexto": contexto} if contexto else {}),
-            "titulo": f'<i>{especie}</i>\n<span style="font-size:{round(tamano * 0.55)}pt">{texto}</span>',
-            "texto_registros": f"Registros: consultados en {fuentes}. No es probabilidad de presencia."}
+    return {**{k: v for k, v in calculado.items() if v}, **o, "mostrar_puntos": False, "capas": capas,
+            "leyenda": {**(o.get("leyenda") or {}), "fondo": True},  # puede quedar encima de la costa
+            "titulo": f'<i>{especie}</i>\n<span style="font-size:{round(tamano * 0.55)}pt">{texto}</span>'}
 
 
 def _mapa(ruta: Path, origen: Path, m: dict, cual: str, cfg: dict) -> dict:
+    _soltar_archivos()  # los de una llamada anterior en este proceso
     archivo, texto = _MAPAS[cual]
     destino, src = origen / f"mapa_{cual}", cfg["src"]
     raster = reproyectar(origen / archivo, src, destino / "03_capas" / "raster" / archivo)
@@ -156,8 +183,8 @@ def _mapa(ruta: Path, origen: Path, m: dict, cual: str, cfg: dict) -> dict:
     contexto = leer_opciones(ruta).get("contexto")
     if contexto:
         capa, tipo = _abrir(ruta / contexto)
-        copia = reproyectar(ruta / contexto, src,
-                            destino / "03_capas" / "vector" / f"contexto{'.gpkg' if tipo == 'vector' else '.tif'}")
+        nombre = f"contexto_{Path(contexto.split('|')[0]).stem}{'.gpkg' if tipo == 'vector' else '.tif'}"
+        copia = reproyectar(ruta / contexto, src, destino / "03_capas" / "vector" / nombre)
         capa.saveNamedStyle(str(copia.with_suffix(".qml")))  # junto a la capa: QGIS lo aplica al abrirla
         capas.append((copia, _capa_registrada(ruta, contexto)))
         contexto = copia.relative_to(destino).as_posix()
@@ -169,12 +196,39 @@ def _mapa(ruta: Path, origen: Path, m: dict, cual: str, cfg: dict) -> dict:
     qgz, manuales = destino / "05_mapas" / "mapa.qgz", []
     if qgz.exists():  # antes de leer las opciones: el título pudo cambiar a mano en QGIS
         manuales = sincronizar_cambios(destino, proyecto_destino(qgz))
-    opciones = leer_opciones(destino)
-    if not opciones.get("titulo"):
-        opciones = {**_opciones(ruta, destino, m["especie"], texto, cfg, raster, contexto), **opciones}
-    guardar_opciones(destino, {**opciones, "titulo": _titulo(opciones["titulo"], m["veredicto"] == "débil")})
-    r = componer_mapa(destino)
+    opciones, antes, calculado = leer_opciones(destino), _leer_calculado(destino), _calcular(cfg, raster, contexto)
+    primera = not opciones.get("titulo")
+    if primera:
+        opciones = {**_opciones(ruta, destino, m["especie"], texto, raster, calculado), **opciones}
+    else:
+        for k in antes:
+            if opciones.get(k) == antes[k]:  # nadie lo cambió a mano
+                opciones[k] = calculado[k]
+    opciones = {k: v for k, v in opciones.items() if v is not None}
+    opciones.setdefault("extension", calculado["extension"])
+    opciones["titulo"] = _titulo(opciones["titulo"], m["veredicto"] == "débil")
+    escribir_atomico(destino / _CALCULADO, lambda t: t.write_text(
+        json.dumps(calculado, ensure_ascii=False), encoding="utf-8"))
+    if not primera:
+        guardar_opciones(destino, opciones)
+    # la primera vez las guarda componer_mapa, solo si el mapa sale: una mala heredada del proyecto no se queda aquí
+    r = componer_mapa(destino, opciones if primera else None)
+    if _deja_fuera(destino, raster):
+        manuales.append(f"(MANUAL) revisar a mano: el encuadre del mapa de {cual} deja fuera parte del modelo; para verlo "
+                        "completo, quita 'extension' (y 'escala_fija', si está) de su opciones_mapa.json")
     return {**r, "manuales": manuales + r["manuales"]}
+
+
+def _revisar_src(destino: Path, src: str) -> None:
+    """ValueError si el mapa ya está hecho en otro SRC, antes de reproyectar o escribir nada."""
+    qgz, aplicado = destino / "05_mapas" / "mapa.qgz", leer_aplicado(destino)
+    if qgz.exists() and aplicado:
+        qp = proyecto_destino(qgz)
+        layout = qp.layoutManager().layoutByName("Mapa")
+        if layout is not None:
+            o, calculado = leer_opciones(destino), _leer_calculado(destino)
+            _mismo_src(layout, qp, QgsCoordinateReferenceSystem(src),
+                       {} if o.get("extension") == calculado.get("extension") else o, aplicado)
 
 
 def mapas_modelo(ruta: Path, especie: str) -> dict[str, dict]:
@@ -182,7 +236,8 @@ def mapas_modelo(ruta: Path, especie: str) -> dict[str, dict]:
     proyecto de QGIS; da {"idoneidad": ..., "muestreo": ...} con lo que regresa componer_mapa.
 
     La primera vez toman el estilo del mapa del proyecto (05_mapas/opciones_mapa.json, si existe); después manda el
-    opciones_mapa.json de cada uno y se conserva lo hecho a mano. No lee ni copia registros y no toca 05_mapas/ del
+    opciones_mapa.json de cada uno y se conserva lo hecho a mano; la extensión del ráster, la línea de los registros y
+    el mapa de contexto se recalculan mientras nadie los cambie. No lee ni copia registros y no toca 05_mapas/ del
     proyecto. ValueError, sin crear nada, si el modelo no está aprobado o no sirve, o si la especie está en la NOM-059
     y falta aprobar que se publique.
     """
@@ -193,7 +248,11 @@ def mapas_modelo(ruta: Path, especie: str) -> dict[str, dict]:
             _capa_registrada(ruta, capa)
             _abrir(ruta / capa)
     cfg = cargar_config(ruta)
-    cfg = {**cfg, "especies": [especie], "src": cfg.get("src") or elegir_src(m["area"]["bbox"])[0]}
+    bbox = (cfg.get("area") or {}).get("bbox") or []  # el mismo orden que el mapa del proyecto
+    cfg = {**cfg, "especies": [especie],
+           "src": cfg.get("src") or elegir_src(bbox if len(bbox) == 4 else m["area"]["bbox"])[0]}
+    for cual in _MAPAS:
+        _revisar_src(origen / f"mapa_{cual}", cfg["src"])
     mapas = {}
     for cual in _MAPAS:
         mapas[cual] = _mapa(ruta, origen, m, cual, cfg)
