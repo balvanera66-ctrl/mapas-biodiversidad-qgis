@@ -26,7 +26,7 @@ from qgis.PyQt.QtXml import QDomDocument
 
 from mapasbio import cambios
 from mapasbio.mapa_opciones import guardar_opciones, leer_opciones
-from mapasbio.mapa_textos import leer_capas
+from mapasbio.mapa_textos import capas_por_omision, leer_capas
 from mapasbio.proyecto import escribir_atomico, registrar
 from mapasbio.qgis.vivo import en_grupo_de_trabajo
 
@@ -320,8 +320,8 @@ def sincronizar_cambios(proyecto: Path, qp: QgsProject) -> list[str]:
         lineas.append("(MANUAL) composición 'Mapa' borrada: se vuelve a armar")
     opciones = leer_opciones(proyecto)
     base = dict(opciones)
-    if "capas" not in base:  # sin "capas" el mapa usa todas las de capas.json
-        base["capas"] = [c["ruta"] for c in leer_capas(proyecto)]
+    if "capas" not in base:  # sin "capas" el mapa usa las de capas_por_omision
+        base["capas"] = [c["ruta"] for c in capas_por_omision(leer_capas(proyecto))]
     nuevas, pendientes = cambios.aplicar_diferencias(base, difs)
     for d in difs:
         linea = cambios.linea_bitacora(d)

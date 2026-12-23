@@ -81,6 +81,14 @@ def test_detecta_src_distinto(tmp_path):
     assert _temas(p) == [("MEDIA", "SRC")]
 
 
+def test_original_en_otro_src_no_es_hallazgo(tmp_path):
+    p = _limpio(tmp_path)
+    _json(p / "03_capas" / "capas.json",
+          [{"ruta": "00_originales/capas/chelsa/bio01_ab.tif", "crs": "EPSG:4326", "fuente": "CHELSA",
+            "licencia": "CC0 1.0", "fecha": "x"}])
+    assert _temas(p) == []
+
+
 def test_detecta_capa_sin_fuente_o_licencia(tmp_path):
     p = _limpio(tmp_path)
     _json(p / "03_capas" / "capas.json",

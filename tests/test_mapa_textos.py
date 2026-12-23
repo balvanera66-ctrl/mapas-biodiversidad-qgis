@@ -100,3 +100,9 @@ def test_registrar_credito_no_repite_la_misma_silueta(tmp_path):
     with open(tmp_path / "05_mapas" / "creditos.csv", encoding="utf-8", newline="") as f:
         filas = list(csv.reader(f))
     assert filas == [["imagen", "credito"], ["siluetas/jaguar.svg", "Autor A"], ["siluetas/jaguar.svg", "Autor B"]]
+
+
+def test_capas_por_omision_sin_originales():
+    # los originales registrados (p. ej. el clima de CHELSA) se citan pero no se dibujan
+    capas = [{"ruta": "00_originales/capas/chelsa/bio01_ab.tif"}, {"ruta": "03_capas/vector/estados.gpkg"}]
+    assert mt.capas_por_omision(capas) == capas[1:]

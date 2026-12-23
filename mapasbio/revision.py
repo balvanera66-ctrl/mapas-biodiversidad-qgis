@@ -341,7 +341,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         capas = [c for c in capas if isinstance(c, dict)]
     src = _src_proyecto(config)
     for c in capas:
-        if src and c.get("crs") != src:
+        # los originales (clima de CHELSA) no se dibujan: se quedan en su SRC
+        if src and c.get("crs") != src and not str(c.get("ruta", "")).startswith("00_originales/"):
             add("MEDIA", "SRC", f"La capa {c.get('ruta')} está en {c.get('crs')} y el proyecto usa {src}.")
     sin = [str(c.get("ruta", "?")) for c in capas if not c.get("fuente") or not c.get("licencia")]
     if sin:

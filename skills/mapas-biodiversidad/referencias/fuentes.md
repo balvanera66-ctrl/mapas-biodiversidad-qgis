@@ -113,9 +113,26 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - Atribución obligatoria: `© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
   provided under COPERNICUS by the European Union and ESA; all rights reserved`.
 
-### WorldClim
+### CHELSA-bioclim 2.1 (clima, 1981–2010, ~1 km)
+- URL: https://www.chelsa-climate.org/datasets/chelsa_bioclim
+- Licencia: CC0 1.0 (según esa página, consultada el 2026-12-23).
+- Cómo citar (la página pide datos y artículo): `Brun, P., Zimmermann, N. E., Hari, C., Pellissier, L. y
+  Karger, D. N. (2022). CHELSA-BIOCLIM+ A novel set of global climate-related predictors at
+  kilometre-resolution. EnviDat. https://doi.org/10.16904/envidat.332` y `Brun, P., Zimmermann, N. E.,
+  Hari, C., Pellissier, L. y Karger, D. N. (2022). Global climate-related predictors at kilometer
+  resolution for the past and future. *Earth System Science Data*, 14, 5573–5603.
+  https://doi.org/10.5194/essd-14-5573-2022`.
+- `mapasbio.clima.bajar_clima` baja solo el recorte del área a `00_originales/capas/chelsa/` y lo registra
+  en `capas.json`; no se dibuja en el mapa salvo que se pida en `opciones["capas"]`.
+- Se usan 15 de las 19 variables. Quedan fuera bio8, bio9, bio18 y bio19, que combinan temperatura y lluvia
+  por trimestres y pueden dar saltos bruscos. Booth, T. H. (2022). *Austral Ecology*, 47(7), 1506–1514.
+  https://doi.org/10.1111/aec.13234 recomienda no usarlas **si hay discontinuidades en el área de estudio**;
+  revisó WorldClim, no CHELSA. Quitarlas siempre es una decisión de precaución del plugin.
+
+### WorldClim (el plugin no lo descarga)
 - URL: https://www.worldclim.org/
-- Licencia: verificar la licencia vigente en el sitio.
+- Licencia: uso académico y no comercial; no se permite redistribuir ni uso comercial sin permiso
+  (https://www.worldclim.org/about.html, 2026-12-23). Sí permite publicar mapas en artículos académicos.
 - Cómo citar (versión 2.1): Fick, S. E. y Hijmans, R. J. (2017). WorldClim 2: new 1-km spatial
   resolution climate surfaces for global land areas. *International Journal of Climatology*,
   37(12), 4302–4315.

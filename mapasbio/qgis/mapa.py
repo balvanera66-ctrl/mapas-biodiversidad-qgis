@@ -45,6 +45,7 @@ from qgis.PyQt.QtGui import QColor, QFont
 from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se reexporta)
     ELEMENTOS_OBLIGATORIOS,
     PALETA,
+    capas_por_omision,
     guardar_resultado,
     intervalo_grados,
     leer_capas,
@@ -658,7 +659,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     capas_json = leer_capas(proyecto)
     pedidas = opciones.get("capas")
     if pedidas is None:
-        pedidas = [c["ruta"] for c in capas_json]
+        pedidas = [c["ruta"] for c in capas_por_omision(capas_json)]
     # cada capa: ruta (con "|layername=x" para una tabla de GeoPackage), o {"ruta", "nombre" (para la
     # leyenda), "leyenda": False (solo fondo), "estilo" (.qml), "filtro"}
     pedidas = [c if isinstance(c, dict) else {"ruta": c} for c in pedidas]

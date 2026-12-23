@@ -23,7 +23,7 @@ from mapasbio.areas import _si
 from mapasbio.correcciones import MANUALES, PENDIENTES, aplicar_correcciones, coordenada_valida, leer
 from mapasbio.licencias import leer_licencias, permite_comercial
 from mapasbio.mapa_opciones import huella_fondo, leer_opciones
-from mapasbio.mapa_textos import PALETA, leer_capas
+from mapasbio.mapa_textos import PALETA, capas_por_omision, leer_capas
 from mapasbio.nom059 import consultar, nombres_por_especie
 from mapasbio.proyecto import aprobaciones, cargar_config, clave_fuente, escribir_atomico
 from mapasbio.revision import _gbif_sin_evaluar
@@ -333,7 +333,7 @@ def _para_uso_comercial(ruta: Path, df: pd.DataFrame, fondo: dict) -> pd.DataFra
         presentes = {str(c["ruta"]) for c in fondo["capas"]}
         pedidas = leer_opciones(ruta).get("capas")
         pedidas = [c if isinstance(c, dict) else {"ruta": c}
-                   for c in (leer_capas(ruta) if pedidas is None else pedidas)]
+                   for c in (capas_por_omision(leer_capas(ruta)) if pedidas is None else pedidas)]
         nombres = {c["nombre"] for c in falta["capas"]} | {
             c.get("nombre") or Path(str(c["ruta"]).split("|layername=")[-1]).stem
             for c in pedidas if str(c["ruta"]) not in presentes}

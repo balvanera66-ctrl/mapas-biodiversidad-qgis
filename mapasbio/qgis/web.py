@@ -33,7 +33,7 @@ from qgis.PyQt.QtCore import QSize, Qt
 from qgis.PyQt.QtGui import QColor, QImage, QPainter
 
 from mapasbio.mapa_opciones import huella_fondo, leer_opciones
-from mapasbio.mapa_textos import leer_capas
+from mapasbio.mapa_textos import capas_por_omision, leer_capas
 from mapasbio.qgis.capas import _abrir
 from mapasbio.qgis.vivo import _leer
 
@@ -64,7 +64,7 @@ def _capas_del_mapa(proyecto: Path, item: QgsLayoutItemMap, opciones: dict) -> l
     """[(entrada de las opciones con "ruta" y "nombre", capa de mapa.qgz)], de abajo hacia arriba."""
     pedidas = opciones.get("capas")
     if pedidas is None:  # igual que componer_mapa
-        pedidas = [c["ruta"] for c in leer_capas(proyecto)]
+        pedidas = [c["ruta"] for c in capas_por_omision(leer_capas(proyecto))]
     faltan = []
     for c in pedidas:
         c = dict(c) if isinstance(c, dict) else {"ruta": str(c)}

@@ -32,6 +32,11 @@ def leer_capas(ruta_proyecto: Path) -> list:
     return json.loads(archivo.read_text(encoding="utf-8"))
 
 
+def capas_por_omision(capas: list) -> list:
+    """Las de capas.json que se dibujan si no se eligen: los originales (p. ej. el clima) solo se registran."""
+    return [c for c in capas if not str(c["ruta"]).startswith("00_originales/")]
+
+
 def texto_fuentes(capas: list, fuentes_registros: list, creditos_siluetas: list = None) -> str:
     vistas = []
     for c in capas:

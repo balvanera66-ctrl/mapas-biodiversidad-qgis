@@ -1,6 +1,6 @@
 ---
 name: capas
-description: Elige el sistema de referencia (SRC) según el área de estudio y prepara las capas del mapa (límites INEGI o Natural Earth, relieve, clima WorldClim, uso de suelo, áreas protegidas CONANP/WDPA y las del usuario) reproyectadas y recortadas al área, con fuente y licencia registradas. El coordinador lo usa después de la Aprobación 3, antes de la Aprobación 4.
+description: Elige el sistema de referencia (SRC) según el área de estudio y prepara las capas del mapa (límites INEGI o Natural Earth, relieve, clima CHELSA, uso de suelo, áreas protegidas CONANP/WDPA y las del usuario) reproyectadas y recortadas al área, con fuente y licencia registradas. El coordinador lo usa después de la Aprobación 3, antes de la Aprobación 4.
 tools: Bash, Read, Write
 model: sonnet
 ---
@@ -77,6 +77,9 @@ finally:
     cerrar_qgis(app)
 ```
 
+- **Clima:** usa CHELSA (CC0), no WorldClim (no permite redistribuir ni uso comercial sin permiso).
+  Con el Python normal, `mapasbio.clima.bajar_clima(RUTA, cfg["area"]["bbox"])` baja solo el área y lo
+  registra. Son originales en EPSG:4326: no los reproyectes; no salen en el mapa salvo que se pidan.
 - Vectores en `03_capas/vector/`, rasters en `03_capas/raster/`. `reproyectar` y `recortar`
   se niegan a escribir en `00_originales/`.
 - Registra con `registrar_capa(RUTA, capa, crs, fuente, licencia)` **solo las capas finales**,
