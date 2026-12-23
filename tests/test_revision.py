@@ -783,7 +783,7 @@ def test_web_con_datos_faltantes_o_rotos_es_media_y_no_excepcion(tmp_path, rompe
 
 
 @pytest.mark.parametrize("contenido", [
-    b"", b"<html><head></head></html>", b"\xff\xfe\x00", b'<meta name="mapasbio-huella" content="x">',
+    b"", b"<![x[", b"<![ a", b"<html><head></head></html>", b"\xff\xfe\x00", b'<meta name="mapasbio-huella" content="x">',
     b'<meta name="mapasbio-huella" content="x"><meta name="mapasbio-comercial" content="no">'
     b'<meta name="mapasbio-niveles" content="[1">',
     b'<meta name="mapasbio-huella" content="x"><meta name="mapasbio-comercial" content="no">'

@@ -113,7 +113,7 @@ mi-proyecto/
 ├── 03_capas/           raster/, vector/, capas.json
 ├── 04_satelite/        escenas y productos
 ├── 05_mapas/           mapa.png, mapa.pdf, mapa.qgz, mapa.json, creditos.csv
-├── 06_web/             PRIVADO_mapa.html, publico_mapa.html, fondo/
+├── 06_web/             PRIVADO_mapa.html, publico_mapa.html, titulares.csv, fondo/
 ├── scripts/            scripts numerados para regenerar el mapa
 └── informes/           informes de cada fase, areas_uicn.csv y revision.md
 ```

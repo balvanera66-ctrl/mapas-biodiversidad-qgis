@@ -295,7 +295,7 @@ exacta que da el problema:
 `registrar(ruta, "localidades: <especie> se publican (NOM-059: <categoría>)", aprobado=True)`.
 Si la respuesta es no, **no registres esa línea**. Dile que toda la carpeta del proyecto contiene localidades y
 no debe compartirse así; lo más fácil de compartir por error es `05_mapas/mapa.png`, `mapa.pdf`, `mapa.qgz`, la
-capa "Registros" (`05_mapas/registros.gpkg`), los CSV, `informes/` y `bitacora.md`. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
+capa "Registros" (`05_mapas/registros.gpkg`), `06_web/PRIVADO_mapa.html`, los CSV, `informes/` y `bitacora.md`. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
 "Registros" y aprueba esos borrados con `mapasbio.correcciones.aprobar` (ver «Modo en vivo»); después vuelve a
 componer el mapa y corre `guardar_areas`. Eso la saca del mapa, la capa y las áreas, no del resto de la
 carpeta. Si es la única especie del mapa no se puede quitar (`componer_mapa` lanza "No hay puntos que mapear" y
@@ -350,7 +350,9 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
    Pregunta si tiene permiso para todo lo listado o si se quita, y registra solo la línea de su respuesta:
    - Tiene permiso: `registrar(ruta, mapasbio.web.linea_permiso(ruta), aprobado=True)`. Vale solo para esa lista.
    - Se quita: `registrar(ruta, mapasbio.web.SE_QUITA, aprobado=True)`. Los registros se quitan solos; si hay capas
-     en la lista, pide al `cartografo` el fondo con sus nombres en `sin_capas`.
+     en la lista, pide al `cartografo` el fondo con sus nombres en `sin_capas`, junto con las ya quitadas.
+   - No sabe, o tiene permiso solo para una parte: no registres permiso. Ofrece quitar lo listado o no generar para uso
+     comercial.
 
    Esto ayuda a cumplir las licencias; no es una opinión legal.
 4. **Solo para la pública: las capas.** Muestra las capas del fondo, con su fuente (las da el `cartografo`), y
@@ -360,7 +362,8 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
    - Si dice que no: `registrar(ruta, mapasbio.web.linea_capas(ruta), aprobado=True)`. Vale solo para ese
      fondo: si se exporta otro distinto, se vuelve a preguntar.
    - Si dice que sí, o duda de alguna: no registres nada. Pide el fondo otra vez con esas capas en `sin_capas`
-     (junto con las que ya se habían quitado: cada exportación empieza de cero) y repite la pregunta.
+     (junto con las ya quitadas: cada exportación empieza de cero) y repite la pregunta. Si alguna estaba en la lista
+     del paso 3, el permiso deja de valer: vuelve a ese paso.
    - Si el fondo no tiene capas, no hay nada que preguntar.
 5. **Solo para la pública: el nivel de cada especie.** Saca la propuesta:
 
@@ -372,7 +375,8 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
    0.01° si no. La norma no mide el riesgo de saqueo: pregunta por cada especie si se colecta o se vende. Opciones:
    0.01° (cuadros de ~1 km), 0.1° (~10 km), 1° (~100 km) o no mostrar. Por cada respuesta:
    `registrar(ruta, mapasbio.web.linea_nivel("<especie>", "<nivel>"), aprobado=True)`, con el nivel escrito
-   `0.01°`, `0.1°`, `1°` o `no mostrar`.
+   `0.01°`, `0.1°`, `1°` o `no mostrar`. Si no sabe, no generes la pública hasta tener su respuesta, aunque haya un
+   nivel aprobado antes (seguiría valiendo); como salida prudente ofrece 1° o no mostrar.
 6. **Generar y aprobar.** Script `scripts/NN_mapa_web.py` (Python normal):
 
    ```python
@@ -390,12 +394,12 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
 
    Si `generar` lanza `ValueError`, el mensaje dice qué falta correr o aprobar: pregúntalo, no lo apruebes tú. El
    usuario abre cada archivo en su navegador. Con su sí: `registrar(ruta, "mapa web aprobado: <archivo>", aprobado=True)`.
+   Si no lo aprueba, no se comparte: corrige lo que pida y vuelve a generarlo. Después de generar, y siempre antes de
+   depositar, corre el `revisor`: su tema "Mapa web" avisa si una página quedó atrasada o no corresponde a lo aprobado.
 
 La página pública no nombra a los titulares, y licencias como CC BY piden darles crédito. Si la va a publicar, que
-deposite junto a ella la lista de titulares y licencias (`mapasbio.licencias.leer_licencias`), sin `id_registro`,
-que lleva a la localidad exacta; o el DOI de un derived dataset de GBIF para esos registros
-(`referencias/fuentes.md`); o que la dé a quien la pida. Si después cambian los registros, el mapa o lo aprobado, el
-`revisor` avisa con el tema "Mapa web".
+deposite junto a ella la lista de titulares (ver «Al terminar») o el DOI de un derived dataset de GBIF para esos
+registros (`referencias/fuentes.md`), o que dé la lista a quien la pida.
 
 ## Al terminar
 
@@ -406,10 +410,25 @@ distribución, zoonosis) se anota como pendiente para la versión 2.
 Si hay mapa web público y es para un artículo, explica cómo depositarlo en un repositorio que dé un DOI (p. ej.
 Zenodo, figshare o Dryad). Lo hace el usuario con su cuenta; el plugin no sube nada a internet:
 
-1. Subir solo `06_web/publico_mapa.html` y, si la preparó, la lista de titulares. Nunca la carpeta del proyecto ni
-   `PRIVADO_mapa.html`.
-2. En la descripción, poner las fuentes y licencias que da el pie de la página, y elegir una licencia compatible con
+1. Preparar la lista de titulares, con el script `scripts/NN_titulares.py` (Python normal):
+
+   ```python
+   from pathlib import Path
+   from mapasbio.licencias import guardar_titulares
+   from mapasbio.proyecto import registrar
+
+   RUTA = Path(r"<ruta del proyecto>")
+   print(guardar_titulares(RUTA))
+   registrar(RUTA, "lista de titulares -> 06_web/titulares.csv")
+   ```
+
+   Solo lleva fuente, licencia y titular. El usuario la abre y la revisa antes de subirla.
+2. Subir solo `06_web/publico_mapa.html` y `06_web/titulares.csv`. Nunca la carpeta del proyecto, `PRIVADO_mapa.html`
+   ni otro CSV.
+3. En la descripción, poner las fuentes y licencias que da el pie de la página, y elegir una licencia compatible con
    la más restrictiva. No todos los repositorios las aceptan todas: Dryad publica todo con CC0,
-   que no sirve si hay registros o capas con otra licencia.
-3. Revisarlo antes de publicar: lo publicado con DOI normalmente ya no se puede borrar.
-4. Citar el DOI en el artículo.
+   que no sirve si hay registros o capas con otra licencia. Avisa si el pie dice "derechos reservados",
+   "licencia desconocida" u "otra licencia": el usuario no puede dar una licencia nueva a esos registros. Que lo
+   aclare en la descripción o consulte al repositorio; esto no es una opinión legal.
+4. Revisarlo antes de publicar: lo publicado con DOI normalmente ya no se puede borrar.
+5. Citar el DOI en el artículo.

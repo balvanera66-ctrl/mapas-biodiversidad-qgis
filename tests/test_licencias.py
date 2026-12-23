@@ -1,7 +1,8 @@
 import pandas as pd
 import pytest
+import requests
 
-from mapasbio.licencias import completar_licencias, leer_licencias, permite_comercial
+from mapasbio.licencias import completar_licencias, guardar_titulares, leer_licencias, permite_comercial
 
 
 class Resp:
@@ -114,3 +115,49 @@ def test_leer_licencias_sin_archivo_ni_columnas(tmp_path):
     out = leer_licencias(tmp_path, df)
     assert out[["license", "titular"]].values.tolist() == [["", ""]]
     assert list(df.columns) == ["id_registro", "fuente"]  # no muta
+
+
+@pytest.mark.parametrize("respuesta", [{}, {"results": None}, {"error": "mantenimiento"}, [], None])
+@pytest.mark.parametrize("fuente", ["GBIF", "iNaturalist"])
+def test_respuesta_sin_resultados_falla_y_no_escribe(tmp_path, fuente, respuesta):
+    ruta = proyecto(tmp_path, [fila(1, fuente)])
+    with pytest.raises(RuntimeError, match=f"{fuente}.*no se guardó nada"):
+        completar_licencias(ruta, obtener=lambda *a, **k: Resp(respuesta), dormir=lambda s: None)
+    assert not (ruta / "02_depuracion" / "licencias.csv").exists()
+
+
+def test_fallo_de_red_no_escribe_ni_cambia_licencias(tmp_path):
+    ruta = proyecto(tmp_path, [fila(1, "GBIF"), fila(2, "iNaturalist")])
+    archivo = ruta / "02_depuracion" / "licencias.csv"
+
+    def obtener(url, params=None, headers=None, timeout=None):  # GBIF responde; iNaturalist no
+        if "gbif" in url:
+            return Resp({"results": [{"gbifID": "1", "license": "CC0_1_0"}]})
+        raise requests.ConnectionError("sin red")
+    with pytest.raises(RuntimeError, match="iNaturalist"):
+        completar_licencias(ruta, obtener=obtener, dormir=lambda s: None)
+    assert not archivo.exists()
+    archivo.write_text("id_registro,fuente,license,titular\n9,GBIF,CC0_1_0,Museo\n", encoding="utf-8")
+    antes = archivo.read_bytes()
+    with pytest.raises(RuntimeError, match="iNaturalist"):
+        completar_licencias(ruta, obtener=obtener, dormir=lambda s: None)
+    assert archivo.read_bytes() == antes
+    assert [a.name for a in archivo.parent.iterdir() if a.suffix == ".tmp"] == []
+
+
+def test_titulares_solo_lleva_fuente_licencia_y_titular(tmp_path):
+    secreto = {"especie": "Especiea secreta", "lat": "19.123456", "lon": "-99.654321", "fecha": "2012-09-23",
+               "url_origen": "https://ejemplo.org/obs/777", "institucion": "INSTITUCION-X", "localidad": "CUEVA-Y"}
+    ruta = proyecto(tmp_path, [
+        fila(98765, "iNaturalist", **secreto, license="cc-by", titular=" Zoe "),
+        fila(98766, "GBIF", **secreto), fila(98767, "GBIF", **secreto, license="CC0_1_0", titular="Beto"),
+        fila(98768, "GBIF", **secreto, license="CC0_1_0", titular="Beto"),
+        fila(98769, "GBIF", **secreto, license="CC0_1_0", titular="  "), fila(98770, "campo", **secreto)])
+    (ruta / "02_depuracion" / "licencias.csv").write_text(
+        "id_registro,fuente,license,titular\n98766,GBIF,CC0_1_0,Ana\n", encoding="utf-8")
+    destino = guardar_titulares(ruta)
+    assert destino == ruta / "06_web" / "titulares.csv"
+    texto = destino.read_text(encoding="utf-8")
+    assert texto.splitlines() == ["fuente,license,titular", "GBIF,CC0_1_0,Ana", "GBIF,CC0_1_0,Beto",
+                                  "iNaturalist,cc-by,Zoe"]
+    assert not any(v in texto for v in [*secreto.values(), "9876", "19.12", "99.65"])

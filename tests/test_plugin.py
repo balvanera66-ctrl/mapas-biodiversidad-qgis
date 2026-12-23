@@ -55,6 +55,7 @@ def test_aprobacion_7_dice_los_limites():
         assert texto in ap7
     assert "Aprobación 7" in _seccion("Aprobación 6 — ") and "todavía no está disponible" not in _skill()
     fin = _seccion("Al terminar")
+    assert "guardar_titulares(" in fin and "leer_licencias" not in _skill()  # esa devuelve también las coordenadas
     assert "mapas web," not in fin and "DOI" in fin and "publico_mapa.html" in fin
 
 
@@ -62,10 +63,10 @@ def test_codigo_de_los_mapas_web_se_puede_correr():
     """El Python de los textos compila y solo importa nombres que existen (los de QGIS se corren aparte)."""
     cartografo = (RAIZ / "agents" / "cartografo.md").read_text(encoding="utf-8")
     ap7 = _seccion("Aprobación 7 — ")
-    bloques = [re.sub(r"^ {3}", "", b, flags=re.M) for b in re.findall(r"```python\n(.*?)```", ap7, re.S)]
+    bloques = [re.sub(r"^ {3}", "", b, flags=re.M) for b in re.findall(r"```python\n(.*?)```", ap7 + _seccion("Al terminar"), re.S)]
     bloques += re.findall(r'python -c "(.*?)"\n', ap7)
     bloques += re.findall(r"```python\n(.*?)```", cartografo.split("## Fondo del mapa web")[1], re.S)
-    assert len(bloques) == 5
+    assert len(bloques) == 6
     for codigo in bloques:
         for n in ast.walk(ast.parse(codigo)):
             if isinstance(n, ast.ImportFrom) and n.module.startswith("mapasbio") and ".qgis" not in n.module:

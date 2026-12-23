@@ -159,7 +159,7 @@ def _marcas_web(archivo: Path, publico: bool):
     try:
         lector.feed(archivo.read_text(encoding="utf-8"))
         niveles = json.loads(lector.datos.get("niveles", "")) if publico else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, AssertionError):  # AssertionError: HTMLParser con "<![x["
         return None
     huella, comercial = lector.datos.get("huella"), lector.datos.get("comercial")
     if (not huella or comercial not in ("si", "no") or not isinstance(niveles, dict)

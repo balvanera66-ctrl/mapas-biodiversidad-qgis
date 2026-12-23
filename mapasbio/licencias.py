@@ -60,21 +60,29 @@ def leer_licencias(ruta: Path, df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _resultados(datos, servicio: str) -> list:
+    """Los `results` de la respuesta. Sin esa lista es un error, no un "no existe": quedaría vacío para siempre."""
+    if not isinstance(datos, dict) or not isinstance(datos.get("results"), list):
+        raise RuntimeError(f"{servicio}: la respuesta no trae la lista de registros; vuelve a intentarlo más tarde "
+                           "(no se guardó nada).")
+    return datos["results"]
+
+
 def _gbif(ids: list[str], obtener, dormir, pagina: int) -> dict:
-    datos = _pedir(obtener, URL_GBIF, [("gbifId", i) for i in ids] + [("limit", 300)],
-                   f"GBIF, licencias, bloque {pagina}", dormir)
+    servicio = f"GBIF, licencias, bloque {pagina}"
+    datos = _pedir(obtener, URL_GBIF, [("gbifId", i) for i in ids] + [("limit", 300)], servicio, dormir)
     return {str(r.get("gbifID", r.get("key"))): (r.get("license"), r.get("rightsHolder") or r.get("recordedBy"))
-            for r in datos.get("results", [])}
+            for r in _resultados(datos, servicio)}
 
 
 def _inaturalist(ids: list[str], obtener, dormir, pagina: int) -> dict:
     if pagina > 1:
         dormir(1)  # iNaturalist pide no más de una petición por segundo
-    datos = _pedir(obtener, URL_INAT, {"id": ",".join(ids), "per_page": 200},
-                   f"iNaturalist, licencias, bloque {pagina}", dormir)
+    servicio = f"iNaturalist, licencias, bloque {pagina}"
+    datos = _pedir(obtener, URL_INAT, {"id": ",".join(ids), "per_page": 200}, servicio, dormir)
     return {str(r["id"]): (r.get("license_code"), (r.get("user") or {}).get("name")
                            or (r.get("user") or {}).get("login"))
-            for r in datos.get("results", [])}
+            for r in _resultados(datos, servicio)}
 
 
 def completar_licencias(ruta: Path, obtener=requests.get, dormir=time.sleep) -> Path:
@@ -103,3 +111,15 @@ def completar_licencias(ruta: Path, obtener=requests.get, dormir=time.sleep) -> 
     todas = pd.concat([previas, pd.DataFrame(filas, columns=_CLAVE + _DATOS)], ignore_index=True)
     return escribir_atomico(Path(ruta) / "02_depuracion" / "licencias.csv",
                             lambda archivo: todas.to_csv(archivo, index=False, encoding="utf-8"))
+
+
+def guardar_titulares(ruta: Path) -> Path:
+    """Escribe 06_web/titulares.csv (fuente, license, titular) para dar crédito junto al mapa público.
+
+    Es para publicarse: solo esas tres columnas de limpio.csv y licencias.csv, sin repetir y en orden alfabético (el
+    orden de los registros también es un dato). Los registros sin titular no salen."""
+    df = leer_licencias(ruta, _leer_csv(Path(ruta) / "02_depuracion" / "limpio.csv"))[["fuente", *_DATOS]]
+    df = df.apply(lambda c: c.str.strip())
+    df = df[df["titular"] != ""].drop_duplicates().sort_values(["fuente", *_DATOS])
+    return escribir_atomico(Path(ruta) / "06_web" / "titulares.csv",
+                            lambda archivo: df.to_csv(archivo, index=False, encoding="utf-8"))
