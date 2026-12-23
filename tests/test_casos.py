@@ -552,6 +552,15 @@ def test_dengue_base_historica_sin_bajar(tmp_path):
     assert p["anios_casos"] == [2019, 2019]
 
 
+@pytest.mark.parametrize("fuente", ["tabla", "dengue"])
+def test_base_de_casos_fuera_de_su_carpeta(tmp_path, fuente):
+    ruta = _proyecto(tmp_path)
+    shutil.copy(ruta / TABLA, ruta / "00_originales/pacientes.csv")
+    for donde in ("00_originales/pacientes.csv", "00_originales/casos/../pacientes.csv"):
+        with pytest.raises(ValueError, match="copia 00_originales/pacientes.csv a 00_originales/casos/"):
+            _proponer(ruta, fuente=fuente, tabla=donde)
+
+
 def test_dengue_por_estado_cuenta_municipio_sin_especificar(tmp_path):
     archivo = _csv(tmp_path, "ENTIDAD_RES,MUNICIPIO_RES,FECHA_SIGN_SINTOMAS,ESTATUS_CASO\n"
                              "06,999,2019-02-01,2\n06,001,2019-02-01,2\n")

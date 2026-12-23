@@ -372,6 +372,14 @@ def _en_proyecto(ruta: Path, donde, que: str) -> tuple[Path, str]:
     return archivo, relativa
 
 
+def _en_casos(ruta: Path, donde, que: str) -> str:
+    """Ruta relativa de una base de casos: puede ser por paciente y solo vive en 00_originales/casos/."""
+    relativa = _en_proyecto(ruta, donde, que)[1]
+    if not relativa.startswith("00_originales/casos/"):
+        raise ValueError(f"{que}: copia {relativa} a 00_originales/casos/ y da esa ruta.")
+    return relativa
+
+
 def _marco(ruta: Path, limites: str, nivel: str) -> dict[str, tuple[str, list[tuple]]]:
     """{CVEGEO: (NOMGEO, [(oeste, sur, este, norte) de cada polígono, en grados])} de la capa del nivel."""
     donde, _, capa = str(limites).partition("|layername=")
@@ -627,12 +635,12 @@ def proponer(ruta: Path, enfermedad: str, fuente: str, nivel: str, anios: list[i
     if fuente == "tabla":
         if not tabla:
             raise ValueError("Falta `tabla`: la ruta de tu tabla dentro del proyecto (00_originales/casos/).")
-        archivos = [_en_proyecto(ruta, tabla, "tabla")[1]]
+        archivos = [_en_casos(ruta, tabla, "tabla")]
     elif fuente == "anuario":
         bajados = bajar_anuario(ruta, anios, obtener)
         archivos = [bajados[a].relative_to(ruta).as_posix() for a in anios]
     elif tabla:  # base histórica de dengue que da el usuario, con las mismas columnas
-        archivos = [_en_proyecto(ruta, tabla, "dengue")[1]]
+        archivos = [_en_casos(ruta, tabla, "dengue")]
     else:
         archivos = [bajar_dengue(ruta, obtener).relative_to(ruta).as_posix()]
     decisiones = {

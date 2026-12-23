@@ -559,7 +559,7 @@ con el Python de QGIS. En este orden:
    - **Anuario de Morbilidad de la DGE:** solo por estado. Chagas y otras enfermedades vienen en varios diagnósticos:
      pregunta cuáles sumar, con la lista que saque el `epidemiologo`.
    - **Base abierta de dengue de la DGE:** la vigente solo trae el año en curso. Para años anteriores, el usuario puede dar
-     una base histórica de la DGE con las mismas columnas. Por omisión, solo confirmados; pregunta si suma los probables.
+     una base histórica de la DGE con las mismas columnas, copiada a `00_originales/casos/`. Por omisión, solo confirmados; pregunta si suma los probables.
 
    Bajar el Anuario o el dengue pide permiso al usuario la primera vez: di qué archivo, de dónde y cuánto pesa.
 3. **Nivel:** estado o municipio. Los límites son el Marco Geoestadístico del INEGI del **último año del

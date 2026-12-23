@@ -135,7 +135,7 @@ print("\n".join(p["avisos"]) or "sin avisos")
 Escribe `08_zoonosis/<enfermedad>_<periodo>/propuesta.json`; léelo para el informe.
 
 - **Dengue:** la base abierta vigente solo trae el año en curso (el año sale de la fecha de inicio de síntomas). Para años
-  anteriores, el usuario puede dar una base histórica de la DGE con las mismas columnas en `tabla`; una sola base por
+  anteriores, el usuario puede dar una base histórica de la DGE con las mismas columnas (cópiala a `00_originales/casos/` y pásala en `tabla`); una sola base por
   corrida. Por omisión cuentan solo los confirmados.
 - **Claves sin unir** (`sin_unir`): lístalas con su año y casos, y que el usuario diga si se sigue sin ellas.
 - **Avisos:** cópialos todos. De 1 a 4 casos se muestran tal cual; con medida «tasa» se avisa que su tasa es inestable.
