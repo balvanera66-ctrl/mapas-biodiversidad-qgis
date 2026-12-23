@@ -27,7 +27,7 @@ test = ["pytest"]
 packages = ["mapasbio", "mapasbio.qgis"]
 
 [tool.setuptools.package-data]
-mapasbio = ["datos/*.csv"]
+mapasbio = ["datos/*.csv", "plantillas/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
