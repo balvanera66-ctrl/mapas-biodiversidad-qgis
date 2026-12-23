@@ -342,7 +342,8 @@ líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
 
    Antes de exportar, copia lo hecho a mano en QGIS, también en la capa "Registros": en vivo, con «Copiar lo hecho a
    mano» (ver «Modo en vivo»); si no, con el proyecto guardado y cerrado, vuelve a correr `componer_mapa(RUTA)`. Si quedan
-   correcciones pendientes, primero se aprueban o se rechazan y se vuelve a componer el mapa.
+   correcciones pendientes, primero se aprueban o se rechazan y se vuelve a componer el mapa. Si hubo cambios, `mapa.png` y
+   `mapa.pdf` ya no son los aprobados: muestra otra vez `mapa.png` y pide su aprobación (Aprobación 5) antes de seguir.
    Después pide al `cartografo` el fondo del mapa web. Hay que repetirlo si cambia el mapa o `03_capas/capas.json`.
 3. **Solo si es comercial.** Cada vez que se genere una página, aunque ya haya una línea aprobada, muestra lo que
    no permite ese uso o cuya licencia no se conoce:
