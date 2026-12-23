@@ -1,6 +1,7 @@
 """Modelo de distribución: propuesta aprobada, corrida y resultados. Las corridas piden elapid y si no está se omiten."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -32,6 +33,7 @@ MAR = -99.75  # al oeste de aquí no hay tierra
 CLASES = [("CLASS", "CCQKT", "Arachnida"), ("FAMILY", "CVNXY", "Salticidae"), ("SPECIES", "4D82R", ESPECIE)]
 MAPAS = {"idoneidad.tif", "confianza.tif", "zonas_muestreo.tif", "zonas_muestreo.csv", "variables.csv", "respuestas.png"}
 ENTRADAS = {"propuesta.json", "esfuerzo.tif"}
+ZONAS = [{"zona": 0, "presencias": 90, "fondo": 900, "evaluada": True}, {"zona": 1, "presencias": 6, "fondo": 9, "evaluada": False}]
 
 
 # --- mundo virtual: cálido hacia el este, lluvioso hacia el norte; la especie vive en la esquina noreste ---
@@ -475,6 +477,47 @@ def test_comercial(tmp_path):
     assert r["quitados"]["sin_permiso_comercial"] == 5 and r["usados"] == 145
 
 
+def _modelo_minimo(ruta, **cambios):
+    """modelo.json aprobado y al día, sin ajustar nada: para lo que solo usa la especie y la línea."""
+    c = modelo.carpeta(ruta, ESPECIE)
+    m = json.loads((c / "propuesta.json").read_text(encoding="utf-8"))
+    (c / "modelo.json").write_text(json.dumps({**m, **cambios}), encoding="utf-8")
+    return c
+
+
+def test_proponer_con_un_modelo_al_dia_pide_rehacer(tmp_path, monkeypatch):
+    ruta = proyecto(tmp_path)
+    proponer(ruta)
+    _modelo_minimo(ruta)
+    todo = lambda: {a: (a.read_bytes(), a.stat().st_mtime_ns) for a in ruta.rglob("*") if a.is_file()}  # noqa: E731
+    antes, pedidos = todo(), []
+    with monkeypatch.context() as m:
+        m.setattr(modelo, "bajar_clima", None)
+        with pytest.raises(ValueError, match="aprobado y al día.*rehacer=True"):
+            proponer(ruta, gbif(celdas_del_grupo(3999), pedidos=pedidos))
+    assert todo() == antes and not pedidos
+    assert proponer(ruta, gbif(celdas_del_grupo(3999)), rehacer=True)["linea"]
+    assert modelo.atrasado(ruta, modelo.carpeta(ruta, ESPECIE)) is True
+    proponer(ruta)  # con el modelo atrasado no hace falta
+
+
+def test_proponer_con_modelo_json_danado(tmp_path):
+    ruta = proyecto(tmp_path)
+    proponer(ruta)
+    for malo in ("{", "[]", "{}"):
+        (modelo.carpeta(ruta, ESPECIE) / "modelo.json").write_text(malo, encoding="utf-8")
+        proponer(ruta)
+
+
+def test_linea_final(tmp_path):
+    ruta = proyecto(tmp_path)
+    codigo = re.search(r"\(datos ([0-9a-f]{8})\)$", proponer(ruta)["linea"])[1]
+    c = _modelo_minimo(ruta)
+    assert modelo.linea_final(c) == f"modelo aprobado: Rara ficticia (datos {codigo})"
+    _modelo_minimo(ruta, linea="de una versión sin código")
+    assert modelo.linea_final(c).startswith("modelo aprobado: Rara ficticia (datos ")
+
+
 def test_sin_elapid_ajustar_lo_dice(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "elapid", None)
     ruta = proyecto(tmp_path)
@@ -680,7 +723,12 @@ def test_modelo_json(corrido):
     p = json.loads((modelo.carpeta(ruta, ESPECIE) / "propuesta.json").read_text(encoding="utf-8"))
     assert m == json.loads((modelo.carpeta(ruta, ESPECIE) / "modelo.json").read_text(encoding="utf-8"))
     assert m["linea"] == p["linea"] and "huella" not in m and m["prioridad"] == p["prioridad"] == []
-    assert len(m["ajustes"]) == 9 and m["elegido"]["funciones"] and {"auc", "boyce", "omision", "zonas"} <= set(m)
+    assert len(m["ajustes"]) == 9 and m["elegido"]["funciones"] and {"auc", "boyce", "omision"} <= set(m)
+    assert "zonas" not in m  # los conteos por zona nadie los usa y ayudan a deducir registros
+    medidas = [x for d in (m, *m["ajustes"]) for k in ("auc", "boyce", "omision") for x in d[k].values()]
+    assert len(medidas) == 100 and all(x == round(x, 3) for x in medidas)
+    metodos = (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_bytes()
+    assert m["metodos_sha256"] == hashlib.sha256(metodos).hexdigest()
     assert m["versiones"]["elapid"] and m["nom059"] is None and m["registros"] == p["registros"]
 
 
@@ -801,18 +849,63 @@ def test_metodos_odmap(corrido):
 @pytest.mark.parametrize("menor, se_dice", [(0.0099, True), (0.01, False)])
 def test_variable_que_casi_no_pesa(corrido, menor, se_dice):
     importancia = pd.DataFrame({"variable": ["bio01", "bio12"], "nombre": ["a", "b"], "importancia": [0.2, menor]})
-    assert ("no significa que ese clima no importe" in modelo._metodos(corrido[1], importancia)) is se_dice
+    assert ("no significa que ese clima no importe" in modelo._metodos(corrido[1], importancia, ZONAS)) is se_dice
 
 
 def test_metodos_al_azar_prioridad_y_barras(corrido):
     ruta, m = corrido
-    assert "al azar" not in m["linea"] and "elegidas al azar entre" not in modelo._metodos(m, None)
+    assert "al azar" not in m["linea"] and "elegidas al azar entre" not in modelo._metodos(m, None, ZONAS)
     m = {**m, "comparacion": {"celdas": 59947, "usadas": 10000}, "prioridad": ["bio04"],
          "area": {**m["area"], "poligono": "03_capas/a.gpkg|layername=b"}}
-    texto = modelo._metodos(m, None)
+    texto = modelo._metodos(m, None, ZONAS)
     assert "10000 celdas elegidas al azar entre las 59947" in texto and "prioridad a bio04" in texto
     tabla = [f for f in texto.splitlines() if f.startswith("| ")]
     assert len(tabla) > 15 and {len(re.findall(r"(?<!\\)\|", f)) for f in tabla} == {4}
+
+
+def test_metodos_bastan_para_repetir(corrido):
+    ruta, m = corrido
+    texto = (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
+    assert "en una copia" in texto.split("## ")[0]
+    for esperado in ("k-means", "hasta 5 grupos", "menos de 5 cuadros", "al menos 30 de comparación",
+                     "lineales; lineales y cuadráticas; lineales, cuadráticas y de bisagra (18 por variable)", "suavizado 1, 2 y 4",
+                     "clamp", "no detecta combinaciones nuevas", "km² aproximados", "deducir el cuadro de ~1 km",
+                     "No se ha medido"):
+        assert esperado in texto, esperado
+    final = maxent.nuevo(["linear", "quadratic", "hinge"], 1.0)
+    X = pd.DataFrame({"a": np.linspace(-5, 9, 60), "b": np.tile([1.0, 2, 3], 20)})
+    final.fit(X, np.tile([1, 0, 0], 20))
+    assert final.transformer.feature_names_.count("hinge") == 2 * 18
+    lejos = final.transformer.transform(pd.DataFrame({"a": [-99.0, 99], "b": [-99.0, 99]}))
+    assert lejos.min() >= 0 and lejos.max() <= 1  # cada función se queda en su límite
+
+
+@pytest.mark.parametrize("proporcion, se_dice", [(0.123, "La especie es 12.3 % de los registros de Arachnida en GBIF, más de 5 %"),
+                                                 (0.0, "GBIF no tiene en el área ningún registro de la especie")])
+def test_grupo_que_no_cumple_dice_por_que(corrido, proporcion, se_dice):
+    m = {**corrido[1], "grupo": {**corrido[1]["grupo"], "cumple": False, "proporcion": proporcion}}
+    limites = modelo._metodos(m, None, ZONAS).split("## Límites")[1].split("\n## ")[0]
+    assert se_dice in limites and "o no tiene ninguno" not in limites
+
+
+def test_ajustar_aparta_lo_escrito_en_metodos(corrido):
+    ruta, m = corrido
+    c = modelo.carpeta(ruta, ESPECIE)
+    metodos, limpio = c / "metodos.md", (c / "metodos.md").read_bytes()
+    assert m["avisos"] == []
+    metodos.write_bytes(limpio + b"\ncompletado por el autor\n")
+    otra = modelo.ajustar(ruta, ESPECIE)
+    assert [a for a in otra["avisos"] if "metodos_anterior.md" in a]
+    assert (c / "metodos_anterior.md").read_bytes().endswith(b"autor\n") and metodos.read_bytes() == limpio
+    assert json.loads((c / "modelo.json").read_text(encoding="utf-8")) == m  # el aviso es de la corrida, no del modelo
+    guardado = json.loads((c / "modelo.json").read_text(encoding="utf-8"))
+    guardado.pop("metodos_sha256")  # de una versión anterior: no se sabe si se editó
+    (c / "modelo.json").write_text(json.dumps(guardado), encoding="utf-8")
+    assert "metodos_anterior_2.md" in modelo.ajustar(ruta, ESPECIE)["avisos"][-1]
+    assert (c / "metodos_anterior.md").read_bytes().endswith(b"autor\n")
+    (c / "modelo.json").unlink()
+    assert "metodos_anterior_3.md" in modelo.ajustar(ruta, ESPECIE)["avisos"][-1]
+    assert modelo.ajustar(ruta, ESPECIE) == m
 
 
 def test_zona_sin_evaluar_se_informa(corrido, monkeypatch):
@@ -825,7 +918,7 @@ def test_zona_sin_evaluar_se_informa(corrido, monkeypatch):
         return r
 
     monkeypatch.setattr(maxent, "validar", con_hueco)
-    assert modelo.ajustar(ruta, ESPECIE)["zonas"][1]["evaluada"] is False
+    modelo.ajustar(ruta, ESPECIE)
     assert "zona 2" in (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
 
 
@@ -834,6 +927,8 @@ def test_reanuda(corrido, monkeypatch, donde):
     """Si falla a la mitad queda la corrida anterior completa, sin archivos a medias ni mezclados."""
     ruta, _ = corrido
     c = modelo.carpeta(ruta, ESPECIE)
+    with open(c / "metodos.md", "a", encoding="utf-8") as f:
+        f.write("completado por el autor")
     antes = {a.name: a.read_bytes() for a in c.iterdir()}
     real = modelo.os.replace
 

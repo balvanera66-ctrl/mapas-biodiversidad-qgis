@@ -288,10 +288,14 @@ def _mapas_modelo(carpeta: Path) -> List[str]:
 
 
 def _modelo_sin_aprobar(carpeta: Path, m: dict, aprobadas: List[str]) -> List[str]:
-    """Líneas que le faltan al modelo en la bitácora: la de sus decisiones y, con mapas y NOM-059, la de publicarlos."""
+    """Líneas que le faltan al modelo en la bitácora: la de sus decisiones; con mapas y NOM-059, la de publicarlos, y si se
+    puede usar, la aprobación final."""
+    from mapasbio import modelo  # modelo importa web, y web este módulo
     lineas = [m["linea"]]
     if m["nom059"] and m["veredicto"] in ("útil", "débil") and _mapas_modelo(carpeta):
         lineas.append(f"modelo: el mapa de {m['especie']} se publica (NOM-059)")
+    if m["veredicto"] in ("útil", "débil"):
+        lineas.append(modelo.linea_final(carpeta))
     return [li for li in lineas if li not in aprobadas]
 
 
@@ -306,6 +310,10 @@ def _modelos(ruta: Path, aprobadas: Optional[List[str]]):
         from mapasbio import modelo  # modelo importa web, y web este módulo
         especie, mapas = m["especie"], _mapas_modelo(carpeta)
         for linea in _modelo_sin_aprobar(carpeta, m, aprobadas) if aprobadas is not None else []:
+            if linea.startswith("modelo aprobado: "):
+                salida.append(("MEDIA", f"Falta la aprobación final del modelo de {especie}: enseña al usuario el veredicto y los "
+                               f"mapas y, solo con su sí, regístrala. Línea que falta: «{linea}»."))
+                continue
             salida.append(("ALTA", (f"El modelo de {especie} no está aprobado: no lo uses." if linea == m["linea"] else
                                     f"{especie} está en la NOM-059 ({m['nom059']}) y falta aprobar que los mapas de su modelo "
                                     "se publiquen: pueden guiar a quien colecta.")
@@ -646,9 +654,10 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     modelos = []  # el párrafo de cada metodos.md, tal cual: ya trae sus citas
     for carpeta, m, error in _leer_modelos(ruta):
         pendientes |= error is not None or bool(_modelo_sin_aprobar(carpeta, m, aprobadas))
-        modelos.append(_parrafo_modelo(carpeta) or
+        parrafo, metodos = _parrafo_modelo(carpeta), f"07_modelos/{carpeta.name}/metodos.md"
+        modelos.append(f"{parrafo}\n\nLas referencias completas de este modelo están en {metodos}." if parrafo else
                        f"Falta el párrafo del modelo de *{carpeta.name.replace('_', ' ') if error else m['especie']}*: no se "
-                       f"pudo leer en 07_modelos/{carpeta.name}/metodos.md.")
+                       f"pudo leer en {metodos}.")
 
     cierre = (f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}. "
               + (FRASE_ALTERNA if pendientes else FRASE_IA))

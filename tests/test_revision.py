@@ -881,6 +881,7 @@ def _modelo_base(tmp_path_factory, mundo):  # noqa: F811
     tm.aprobar(ruta)
     destino = modelo.carpeta(ruta, tm.ESPECIE)
     _json(destino / "modelo.json", {**p, "fecha_grupo": p["fecha"], "veredicto": "útil", "motivos": []})
+    registrar(ruta, modelo.linea_final(destino), aprobado=True)
     (destino / "metodos.md").write_text(f"# Métodos\n\nVeredicto: **útil**.\n\n## Párrafo\n\n{_PARRAFO}\n\n## Límites\n\n- uno\n",
                                         encoding="utf-8")
     return ruta
@@ -981,6 +982,29 @@ def test_modelo_sin_aprobar(con_modelo):
     assert redactar_metodos(ruta).endswith(FRASE_ALTERNA)
 
 
+@pytest.mark.parametrize("veredicto, avisa", [("útil", True), ("débil", True), ("no usar", False), ("no se modela", False)])
+def test_modelo_sin_aprobacion_final(con_modelo, veredicto, avisa):
+    ruta, carpeta = con_modelo
+    _cambiar_modelo(carpeta, veredicto=veredicto)
+    linea = modelo.linea_final(carpeta)
+    _quitar_de_la_bitacora(ruta, linea)
+    registrar(ruta, f"modelo aprobado: {tm.ESPECIE} ({veredicto})", aprobado=True)  # sin el código no dice cuál modelo
+    faltan = [(g, d) for g, d in _problemas_modelo(ruta) if linea in d]
+    assert [g for g, _ in faltan] == ["MEDIA"] * avisa
+    registrar(ruta, linea, aprobado=True)
+    assert not [d for _, d in _problemas_modelo(ruta) if linea in d]
+
+
+def test_sin_aprobacion_final_los_metodos_no_dicen_que_todo_se_aprobo(con_modelo, tmp_path):
+    _, carpeta = con_modelo
+    p = _limpio(tmp_path / "completo")
+    shutil.copytree(carpeta, p / "07_modelos" / carpeta.name)
+    registrar(p, json.loads((carpeta / "modelo.json").read_text(encoding="utf-8"))["linea"], aprobado=True)
+    assert redactar_metodos(p).endswith(FRASE_ALTERNA)
+    registrar(p, modelo.linea_final(carpeta), aprobado=True)
+    assert redactar_metodos(p).endswith(FRASE_IA)
+
+
 def test_modelo_con_bitacora_ilegible_no_repite_la_causa(con_modelo):
     ruta, carpeta = con_modelo
     (ruta / "bitacora.md").write_bytes(b"\xff")
@@ -1073,5 +1097,8 @@ def test_metodos_suman_modelo(con_modelo):
     assert m.count(_PARRAFO) == 1 and "## " not in m and "- uno" not in m
     assert m.count("CHELSA") == 1  # el clima bajado no se cita otra vez como capa del mapa
     assert m.index(_PARRAFO) < m.index("Los mapas se elaboraron")  # la declaración de IA sigue al final
-    (carpeta / "metodos.md").unlink()
-    assert "Falta el párrafo del modelo de *Rara ficticia*" in redactar_metodos(ruta)
+    assert "referencias completas de este modelo están en 07_modelos/Rara_ficticia/metodos.md" in m
+    (carpeta / "metodos.md").rename(carpeta / "metodos_anterior.md")
+    m = redactar_metodos(ruta)
+    assert _PARRAFO not in m and "referencias completas" not in m  # lo apartado no se toma
+    assert "Falta el párrafo del modelo de *Rara ficticia*" in m

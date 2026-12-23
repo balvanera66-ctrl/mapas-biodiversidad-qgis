@@ -1,11 +1,13 @@
 """Modelo de distribución de una especie: propuesta, corrida con lo aprobado y resultados en 07_modelos/ (sin QGIS).
 
 La salida es idoneidad climática relativa; no es probabilidad de presencia. Nada de lo que se escribe aquí lleva las
-coordenadas ni los identificadores de los registros: solo conteos y mapas.
+coordenadas ni los identificadores de los registros: solo conteos y mapas. Eso no los hace seguros: con idoneidad.tif y
+modelo.json, quien ya tenga casi todos los registros puede repetir el ajuste y deducir el cuadro de ~1 km de los que falten.
 """
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -347,15 +349,20 @@ def _temporales(destino: Path, escribir: dict) -> list[tuple[Path, Path]]:
 
 
 def proponer(ruta: Path, especie: str, tierra: str, prioridad: list[str] = (), grupo: str | None = None,
-             comercial: bool = False, obtener=requests.get) -> dict:
+             comercial: bool = False, obtener=requests.get, rehacer: bool = False) -> dict:
     """Prepara el modelo y escribe 07_modelos/<especie>/propuesta.json (y esfuerzo.tif) para que el usuario decida.
 
     `tierra`: capa de tierra firme del proyecto (GeoPackage). `prioridad`: variables que deben quedar antes que otras que
     se les parezcan. `grupo`: clave o nombre de una de las opciones, en lugar del propuesto. No entrena nada: eso lo hace
-    `ajustar` cuando la línea de `linea_modelo` está aprobada en la bitácora.
+    `ajustar` cuando la línea de `linea_modelo` está aprobada en la bitácora. Si ya hay un modelo al día lanza ValueError
+    sin bajar ni escribir nada, salvo con `rehacer=True`.
     """
     ruta, especie = Path(ruta), _una_linea(especie)
     destino = carpeta(ruta, especie)
+    if not rehacer and not atrasado(ruta, destino):
+        raise ValueError(f"Ya hay un modelo de {especie} aprobado y al día. Volver a proponer lo puede dejar atrasado: aun con "
+                         "las mismas decisiones, si los datos de GBIF cambiaron habrá que aprobar y ajustar otra vez. Pregunta "
+                         "al usuario y, solo con su sí, usa rehacer=True.")
     df = _de_la_especie(ruta, especie)
     area, poligonos = _area(ruta)
     tierra, firme = _poligonos(ruta, tierra, "tierra firme")
@@ -424,19 +431,26 @@ def linea_modelo(ruta: Path, especie: str) -> str:
     return _linea(_cargar(Path(ruta), especie)[1])
 
 
+def linea_final(carpeta: Path) -> str:
+    """Línea con la que el usuario aprueba el resultado de esa carpeta de 07_modelos/, ya visto el veredicto y los mapas.
+    Lleva el mismo código que la línea de la propuesta."""
+    m = json.loads((Path(carpeta) / "modelo.json").read_text(encoding="utf-8"))
+    return f"modelo aprobado: {m['especie']} (datos {m['linea'].rpartition('(datos ')[2].rstrip(')')})"
+
+
 def atrasado(ruta: Path, carpeta: Path) -> bool:
     """True si modelo.json de esa carpeta de 07_modelos/ no existe o no corresponde a los datos y la propuesta de hoy
-    (tampoco si la propuesta no se puede leer). ValueError si el que no se puede leer es proyecto.yaml."""
+    (tampoco si uno de los dos no se puede leer). ValueError si el que no se puede leer es proyecto.yaml."""
     archivo = Path(carpeta) / "modelo.json"
     if not archivo.exists():
         return True
-    m = json.loads(archivo.read_text(encoding="utf-8"))
     if (Path(ruta) / "proyecto.yaml").exists():
         _config(ruta)
     try:
+        m = json.loads(archivo.read_text(encoding="utf-8"))
         return linea_modelo(ruta, m["especie"]) != m["linea"]
     except (OSError, ValueError,  # falta un archivo, cambió el área o hay correcciones pendientes
-            LookupError, TypeError, AttributeError, RecursionError):  # propuesta de una versión anterior o mal formada
+            LookupError, TypeError, AttributeError, RecursionError):  # de una versión anterior o mal formado
         return True
 
 
@@ -505,15 +519,31 @@ def _respuestas(final, X, y):
     return lambda archivo: figura.savefig(archivo, format="png", dpi=200)
 
 
-def _publicar(destino: Path, escribir: dict) -> None:
+def _apartar_metodos(destino: Path) -> Path | None:
+    """Nombre libre para conservar metodos.md, si no se puede demostrar que sigue como lo dejó `ajustar`."""
+    archivo = destino / "metodos.md"
+    if not archivo.exists():
+        return None
+    try:
+        suya = json.loads((destino / "modelo.json").read_text(encoding="utf-8"))["metodos_sha256"]
+    except (OSError, ValueError, LookupError, TypeError, RecursionError):  # falta, está dañado o es de una versión anterior
+        suya = None
+    if hashlib.sha256(archivo.read_bytes()).hexdigest() == suya:
+        return None
+    nombres = (destino / f"metodos_anterior{f'_{n}' if n > 1 else ''}.md" for n in itertools.count(1))
+    return next(a for a in nombres if not a.exists())
+
+
+def _publicar(destino: Path, escribir: dict) -> Path | None:
     """Cambia la corrida anterior por la nueva; si algo falla (p. ej. un archivo abierto en Excel) queda la anterior.
 
     Los archivos viejos se apartan antes de poner los nuevos, modelo.json primero: nunca se ven mezclados. Las carpetas
-    mapa_* no se tocan.
+    mapa_* no se tocan. Da dónde quedó el metodos.md anterior, si el autor pudo haber escrito en él.
     """
-    pares = _temporales(destino, escribir)
+    pares, conservado = _temporales(destino, escribir), _apartar_metodos(destino)
     nombres = ("modelo.json", "metodos.md", *MAPAS, *(f"{n}.aux.xml" for n in MAPAS))  # .aux.xml: estadísticas de QGIS
-    viejos = [(destino / n, destino / f"{n}.viejo") for n in nombres if (destino / n).exists()]
+    viejos = [(destino / n, conservado if n == "metodos.md" and conservado else destino / f"{n}.viejo")
+              for n in nombres if (destino / n).exists()]
     apartados = []
     try:
         for archivo, viejo in viejos:
@@ -530,10 +560,21 @@ def _publicar(destino: Path, escribir: dict) -> None:
         raise
     for n in nombres:
         (destino / f"{n}.viejo").unlink(missing_ok=True)
+    return conservado
+
+
+def _redondear(x):
+    """Las medidas de `maxent.validar` a 3 decimales: con todos ayudarían a deducir registros."""
+    if isinstance(x, dict):
+        return {k: _redondear(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_redondear(v) for v in x]
+    return round(x, 3) if isinstance(x, float) else x
 
 
 def ajustar(ruta: Path, especie: str) -> dict:
-    """Entrena y valida con lo aprobado, escribe los resultados en 07_modelos/<especie>/ y da el contenido de modelo.json.
+    """Entrena y valida con lo aprobado, escribe los resultados en 07_modelos/<especie>/ y da el contenido de modelo.json;
+    en `avisos` dice además si apartó un metodos.md con cambios.
 
     ValueError si la línea de `linea_modelo` no está aprobada en la bitácora o si los datos cambiaron desde la propuesta.
     Con veredicto «no usar» o «no se modela» solo quedan modelo.json y metodos.md.
@@ -568,7 +609,7 @@ def ajustar(ruta: Path, especie: str) -> dict:
 
     m = {**p, "fecha": date.today().isoformat(), "fecha_grupo": p["fecha"], "registros": d.registros,
          "veredicto": veredicto, "motivos": motivos,
-         **{k: r.get(k) for k in ("ajustes", "elegido", "auc", "boyce", "omision", "zonas")}, "corte": None,
+         **{k: _redondear(r.get(k)) for k in ("ajustes", "elegido", "auc", "boyce", "omision")}, "corte": None,
          "cuadros_propios_en_zonas": None, "semilla": 1,
          "versiones": {"python": platform.python_version(), "mapasbio": __version__,
                        **{k: version(k) for k in ("elapid", "scikit-learn", "scipy", "numpy", "pandas", "rasterio")}}}
@@ -589,9 +630,13 @@ def ajustar(ruta: Path, especie: str) -> dict:
             "zonas_muestreo.tif": _raster(np.where(d.dominio, zonas, 255).astype("uint8"), d.transform, 255,
                                           "1 zona para muestrear; 0 lo demás"),
             "zonas_muestreo.csv": csv(tabla), "variables.csv": csv(importancia), "respuestas.png": _respuestas(final, X, y)}
-    texto = _metodos(m, importancia)
-    _publicar(carpeta(ruta, d.especie), {
-        **escribir, "metodos.md": lambda archivo: archivo.write_text(texto, encoding="utf-8"), "modelo.json": _json(m)})
+    metodos = _metodos(m, importancia, r.get("zonas")).encode("utf-8")
+    m["metodos_sha256"] = hashlib.sha256(metodos).hexdigest()
+    conservado = _publicar(carpeta(ruta, d.especie), {
+        **escribir, "metodos.md": lambda archivo: archivo.write_bytes(metodos), "modelo.json": _json(m)})
+    if conservado:  # solo en lo que se devuelve: es de esta corrida, no del modelo
+        return {**m, "avisos": [*m["avisos"], f"metodos.md tenía cambios o no se pudo saber si los tenía: quedó en "
+                                              f"{conservado.name} y metodos.md es nuevo. Pasa a una copia lo que se haya escrito."]}
     return m
 
 
@@ -604,6 +649,10 @@ _CAUSAS = {"coordenada_oculta": "con coordenada oculta", "incertidumbre_mayor_de
 _POR_COMPLETAR = "**por completar**"
 
 
+def _lista(x: list[str]) -> str:
+    return " y ".join([", ".join(x[:-1]), x[-1]] if len(x) > 1 else x)
+
+
 def _medidas(m: dict) -> str:
     def rango(k, nombre, f):
         v = m[k]
@@ -612,8 +661,9 @@ def _medidas(m: dict) -> str:
                       rango("omision", "omisión", lambda x: f"{x * 100:.1f} %")])
 
 
-def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
-    """metodos.md: párrafo, límites y tabla ODMAP. Lo que solo sabe el autor queda «por completar»."""
+def _metodos(m: dict, importancia: pd.DataFrame | None, zonas: list[dict] | None) -> str:
+    """metodos.md: párrafo, límites y tabla ODMAP. Lo que solo sabe el autor queda «por completar». `zonas`: las de
+    `maxent.validar`; None si no se ajustó."""
     reg, grupo, area = m["registros"], m["grupo"], m["area"]
     con_mapas, modelado = importancia is not None, m["elegido"] is not None
     quitados = "; ".join(f"{n} {_CAUSAS[k]}" for k, n in reg["quitados"].items() if n) or "ninguno"
@@ -632,7 +682,7 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
     proporcion = (f"La especie es {grupo['proporcion'] * 100:.1f} % de los registros de {grupo['nombre']} en GBIF; se cuenta en "
                   "el rectángulo que encierra el área.")
     clima = "CHELSA-bioclim 2.1, promedio 1981-2010, ~1 km"
-    preparado = (f"área: {donde}, {area['km2']} km² de tierra firme ({m['tierra']}); clima: {clima} "
+    preparado = (f"área: {donde}, {area['km2']} km² aproximados de tierra firme ({m['tierra']}); clima: {clima} "
                  "(Brun et al. 2022a, 2022b)")
     seleccion = (f"De 15 variables se dejaron {len(m['variables'])}: {variables}; se quitaron las que se parecen a otra ya "
                  "elegida (correlación mayor de 0.7 en valor absoluto, medida en hasta 100 000 celdas del área al azar)."
@@ -648,16 +698,25 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
         parrafo = [f"No se estimó la idoneidad climática de *{m['especie']}*: {'; '.join(m['motivos'])}.",
                    f"Lo que se había preparado: {preparado}. {registros} Grupo de comparación previsto: {comparacion} "
                    f"({servicio}). {proporcion} {seleccion}"]
-    ajuste = validacion = no_evaluadas = "no se ajustó ningún modelo"
+    ajuste = validacion = no_evaluadas = probados = reparto = "no se ajustó ningún modelo"
     if modelado:
         elegido = f"funciones {' y '.join(_ES[f] for f in m['elegido']['funciones'])}, suavizado {m['elegido']['suavizado']:g}"
-        evaluadas = [z for z in m["zonas"] if z["evaluada"]]
+        evaluadas = [z for z in zonas if z["evaluada"]]
         no_evaluadas = "; ".join(f"zona {z['zona'] + 1}: {z['presencias']} cuadros de la especie y {z['fondo']} de comparación"
-                                 for z in m["zonas"] if not z["evaluada"])
+                                 for z in zonas if not z["evaluada"])
+        probados = (f"3 juegos de funciones ({'; '.join(_lista([_ES[f] for f in fs]) for fs in maxent._FUNCIONES)} (18 por "
+                    f"variable)), cada uno con suavizado {_lista([f'{s:g}' for s in maxent._SUAVIZADOS])} (multiplica la "
+                    "regularización)")
+        reparto = ("k-means (semilla 1) sobre las coordenadas de los cuadros de la especie (la longitud, por el coseno de la "
+                   "latitud media), hasta 5 grupos. Mientras alguno tenga "
+                   f"menos de {maxent._PRESENCIAS_POR_ZONA} cuadros, se quita el más chico y sus cuadros pasan al grupo de "
+                   "centro más cercano, sin mover los centros. Cada celda de comparación va a la zona del centro más cercano. Se "
+                   f"evalúan las zonas con al menos {maxent._PRESENCIAS_POR_ZONA} cuadros de la especie y al menos "
+                   f"{maxent._FONDO_POR_ZONA} de comparación")
         ajuste = (f"Maxent con elapid {m['versiones']['elapid']}, salida cloglog y semilla {m['semilla']}, con la "
                   "regularización de Maxent (un peso por función, como el paquete maxnet de R). Se probaron 9 ajustes y se "
                   f"eligió el más sencillo a menos de un error estándar del mejor Boyce: {elegido}.")
-        validacion = (f"Validación por zonas geográficas (Roberts et al. 2017): {len(m['zonas'])} zonas, {len(evaluadas)} "
+        validacion = (f"Validación por zonas geográficas (Roberts et al. 2017): {len(zonas)} zonas, {len(evaluadas)} "
                       f"evaluadas, cada una con un modelo entrenado sin ella. Promedio y rango entre zonas: {_medidas(m)}. "
                       "AUC contra las celdas de comparación; Boyce continuo, 101 ventanas (Hirzel et al. 2006); la omisión usa "
                       "como corte el 10 % más bajo de las presencias de entrenamiento.")
@@ -680,8 +739,10 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
         limites.append("Zonas sin evaluar por tener muy pocos datos (sí se usaron para entrenar a las demás): "
                        f"{no_evaluadas}.")
     if not grupo["cumple"]:
-        limites.append(f"La especie es más de 5 % de los registros de {grupo['nombre']}, o no tiene ninguno en GBIF en el "
-                       "área: la corrección del esfuerzo puede borrar parte de la señal.")
+        limites.append((f"La especie es {grupo['proporcion'] * 100:.1f} % de los registros de {grupo['nombre']} en GBIF, más de "
+                        "5 %: la corrección del esfuerzo puede borrar parte de la señal." if grupo["proporcion"] else
+                        "GBIF no tiene en el área ningún registro de la especie: no se sabe qué parte de los registros de "
+                        f"{grupo['nombre']} es, ni si el grupo sirve para corregir el esfuerzo."))
     if m["veredicto"] == "no usar":
         limites.append("Hay dos explicaciones posibles y estos datos no dicen cuál es: que la especie viva en casi todos los "
                        "climas del área y el clima no la distinga, o que los registros o las variables no basten para "
@@ -691,7 +752,12 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
             "Las zonas para muestrear tienen idoneidad por encima del corte, confianza 1 y ningún registro del grupo en el "
             "cuadro ni en sus 8 vecinos. Se piden también los vecinos porque el píxel del mapa de GBIF (~0.6 km) no coincide con "
             "el cuadro del clima (~1 km), y un registro puede quedar en el de al lado.",
-            "zonas_muestreo.csv no considera caminos, permisos, propiedad ni seguridad."]
+            "zonas_muestreo.csv no considera caminos, permisos, propiedad ni seguridad.",
+            "El clima fuera de lo observado (confianza 3) se busca variable por variable: no detecta combinaciones nuevas de "
+            "valores que por separado sí se observaron.",
+            "Los archivos del modelo no llevan escritas las coordenadas ni los identificadores de los registros, pero con "
+            "idoneidad.tif (o su copia en mapa_idoneidad/) y modelo.json, quien ya tenga casi todos los registros puede deducir "
+            "el cuadro de ~1 km de los que falten. No se ha medido si también se puede con los mapas en PNG o PDF."]
         if (importancia["importancia"] < 0.01).any():
             limites.append("Que una variable casi no pese no significa que ese clima no importe para la especie, solo que aquí "
                            "no agrega información a las demás.")
@@ -701,7 +767,7 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
                        "se ha encontrado.")
     odmap = [
         ("Visión general", "Autoría y contacto", _POR_COMPLETAR), ("Visión general", "Objetivo del estudio", _POR_COMPLETAR),
-        ("Visión general", "Especie", f"*{m['especie']}*"), ("Visión general", "Área", f"{donde}, {area['km2']} km²"),
+        ("Visión general", "Especie", f"*{m['especie']}*"), ("Visión general", "Área", f"{donde}, {area['km2']} km² aproximados"),
         ("Visión general", "Por qué esa área y supuestos biológicos", _POR_COMPLETAR),
         ("Visión general", "Programas", ", ".join(f"{k} {v}" for k, v in m["versiones"].items())),
         ("Visión general", "Disponibilidad de datos y código", _POR_COMPLETAR),
@@ -709,15 +775,21 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
         ("Datos", "Fuentes y periodo de los registros", f"las de los métodos del proyecto; periodo {_POR_COMPLETAR}"),
         ("Datos", "Comparación", f"{comparacion}. {proporcion}"), ("Datos", "Clima", clima),
         ("Modelo", "Variables", variables), ("Modelo", "Variables quitadas", fuera), ("Modelo", "Ajuste", ajuste),
+        ("Modelo", "Ajustes probados", probados),
+        ("Evaluación", "Cómo se hicieron las zonas", reparto),
         ("Evaluación", "Validación", validacion),
         ("Evaluación", "Veredicto", "; ".join([m["veredicto"], *m["motivos"]])
          + ". Los cortes son una decisión del programa, no una norma"),
         ("Predicción", "Salida", prediccion),
+        ("Predicción", "Extrapolación", "fuera del rango de los datos de entrenamiento (cuadros de la especie y celdas de "
+         "comparación), cada función se queda en el valor límite que tuvo en ellos (clamp)" if con_mapas else "sin mapas"),
         ("Predicción", "Incertidumbre", "confianza.tif: 1 confiable; 2 desviación estándar mayor de "
          f"{_DESVIACION} entre los modelos por zona; 3 clima fuera del rango de las celdas de comparación" if con_mapas
          else "sin mapas"),
         ("Predicción", "Uso previsto", _POR_COMPLETAR)]
-    partes = [f"# Métodos del modelo de *{m['especie']}*", f"Veredicto: **{m['veredicto']}**"
+    partes = [f"# Métodos del modelo de *{m['especie']}*",
+              "Completa este archivo en una copia, con otro nombre: si se repite el ajuste, se hace de nuevo.",
+              f"Veredicto: **{m['veredicto']}**"
               + (f" ({'; '.join(m['motivos'])})" if m["motivos"] else "") + ".", "## Párrafo", *parrafo]
     if con_mapas:
         partes += ["## Variables", "Cuánto baja el AUC al revolver cada variable (promedio de 10 veces, con los datos de "
