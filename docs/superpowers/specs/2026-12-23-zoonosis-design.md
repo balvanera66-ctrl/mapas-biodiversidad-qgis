@@ -172,3 +172,18 @@ en `mapasbio/datos/` o bajado), y el estilo exacto de la rampa dentro de lo dich
 1. Varias especies encima, hasta 5.
 2. Entra el dengue; los envenenamientos por animales ponzoñosos van en un paso aparte.
 3. Los conteos de 1 a 4 casos se muestran tal cual.
+
+## Cambios después de aprobar el diseño
+
+- **Tasa inestable.** El aviso sale solo para unidades con 1 a 4 casos y solo con la medida «tasa».
+- **Dengue.** El año sale de la fecha de inicio de síntomas. La base vigente solo trae el año en curso; se acepta una base
+  histórica de la DGE con las mismas columnas.
+- **Diagnósticos del Anuario.** Se pueden sumar varios (`diagnosticos`).
+- **Claves de estados que no están en los límites.** Solo se cuentan en un aviso.
+- **openpyxl** va en el extra opcional `zoonosis`.
+- **Marco Geoestadístico** por estado: solo los que toca el área.
+- **Con modelo encima**, la idoneidad va opaca abajo y la coropleta, en los bordes de las unidades.
+- **Casos al día.** La coropleta en QGIS no recalcula la huella de los datos; el `epidemiologo` corre antes
+  `casos.atrasado` con el Python normal.
+- **Tablas de casos** (propias o base histórica de dengue) solo en `00_originales/casos/`.
+- **Tamaño de punto** en la coropleta: el del mapa del proyecto, con tope de 1.2.
