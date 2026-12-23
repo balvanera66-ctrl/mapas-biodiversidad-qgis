@@ -67,6 +67,9 @@ dice nada.
   5.7 % de los saltícidos del área y 1.3 % de las arañas, contados todos en GBIF y en el mismo rectángulo: propone arañas
   (*corregido al programar: el primer cálculo mezclaba los registros del proyecto con los de GBIF y daba arácnidos*). Con
   un grupo que ella misma domina, la corrección borraría la señal. Si ningún grupo cumple, lo dice y el usuario elige.
+- Se busca de género a clase, no más arriba: por encima de la clase se mezclan observadores distintos y el grupo ya no
+  mide el esfuerzo. En la península, *Rhinella horribilis* es 6.7 % de los anfibios y el siguiente grupo (Tetrapoda) ya era
+  casi todo aves. Si nada cumple hasta la clase, se propone la clase sin darla por buena y el usuario elige.
 - Límite: el servicio incluye registros con coordenada oculta o imprecisa del grupo.
 
 ## Decisiones que toma el usuario

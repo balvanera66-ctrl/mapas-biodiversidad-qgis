@@ -104,6 +104,17 @@ def test_conteo_sin_count():
         esfuerzo.proponer_grupo("x y", BBOX, obtener)
 
 
+def test_no_sube_de_clase():  # Rhinella horribilis en la península, cifras reales
+    clasificacion = [{"rank": r, "key": k, "name": k} for r, k in [
+        ("MEGACLASS", "Tetrapoda"), ("CLASS", "Amphibia"), ("ORDER", "Anura"), ("FAMILY", "Bufonidae"),
+        ("GENUS", "Rhinella"), ("SPECIES", "Rhinella horribilis")]]
+    g = esfuerzo.proponer_grupo("Rhinella horribilis", BBOX, gbif(
+        {"Rhinella horribilis": 1035, "Rhinella": 1392, "Bufonidae": 4470, "Anura": 15144, "Amphibia": 15503,
+         "Tetrapoda": 5179247}, clasificacion=clasificacion))
+    assert (g["clave"], g["rango"], g["cumple"]) == ("Amphibia", "CLASS", False)
+    assert [o["clave"] for o in g["opciones"]] == ["Rhinella", "Bufonidae", "Anura", "Amphibia"]
+
+
 # --- celdas con registros ---
 
 def varint(n):
@@ -168,7 +179,8 @@ def test_varias_geometrias():
 
 
 def test_borde_del_mosaico():
-    assert celdas([(-64, 10), (10, -1), (512, 10), (10, 575)]) == []  # margen: es del mosaico vecino
+    margen = [(-64, 10), (10, -1), (512, 10), (10, 575)]  # es del mosaico vecino
+    assert celdas(margen + [(256, 256)]) == [celda(256, 256)]
     assert celdas([(0, 0), (511, 511)]) == sorted([celda(0, 0), celda(511, 511)])
     assert celdas([(0, 0), (511, 511)], bbox=[-119, 56, -117, 57]) == [celda(0, 0)]  # fuera del área no entra
 
@@ -191,6 +203,12 @@ def test_204_es_cero():
 def test_todos_los_mosaicos_vacios_detiene():
     with pytest.raises(RuntimeError, match="ningún mosaico"):
         esfuerzo.celdas_con_registros("ZZZ", VENTANA, T, FORMA, mapas({}), SIN_ESPERA)
+
+
+@pytest.mark.parametrize("puntos,bbox", [([(-64, 10), (512, 10)], VENTANA), ([(511, 511)], [-119, 56, -117, 57])])
+def test_puntos_solo_fuera_del_area_detiene(puntos, bbox):
+    with pytest.raises(RuntimeError, match="ningún mosaico"):
+        celdas(puntos, bbox=bbox)
 
 
 @pytest.mark.parametrize("bbox", [[-114, 52, -119, 57], [-119, 57, -114, 52], [-119, 52, -119, 57],

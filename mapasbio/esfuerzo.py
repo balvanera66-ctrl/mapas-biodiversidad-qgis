@@ -22,7 +22,7 @@ _PROPORCION_MAXIMA = 0.05  # con un grupo que la especie domina, la corrección 
 
 
 def proponer_grupo(especie: str, bbox: list[float], obtener=requests.get, dormir=time.sleep) -> dict:
-    """El grupo más cercano (de género hacia arriba) en el que la especie es 5 % o menos de los registros.
+    """El grupo más cercano (de género a clase) en el que la especie es 5 % o menos de los registros.
 
     `opciones` trae todos los grupos con registros en el área, del más cercano al más amplio. Si ninguno
     cumple, `cumple` es False y se propone el más amplio para que el usuario elija. Sin registros de la
@@ -49,11 +49,14 @@ def proponer_grupo(especie: str, bbox: list[float], obtener=requests.get, dormir
 
     propios = contar(taxones[i]["key"])
     opciones = []
-    # de género hacia arriba: un subgénero, sección o serie es un grupo demasiado parecido a la especie
+    # de género hacia arriba: un subgénero, sección o serie es un grupo demasiado parecido a la especie.
+    # Hasta la clase: más arriba se mezclan observadores distintos y el grupo ya no mide el esfuerzo.
     if "GENUS" in rangos[:i]:
         arriba = taxones[:rangos.index("GENUS") + 1]
     else:
         arriba = [t for t in taxones[:i] if not any(p in t["rank"] for p in ("SUBGENUS", "SECTION", "SERIES"))]
+    if "CLASS" in rangos[:i]:
+        arriba = [t for t in arriba if rangos.index(t["rank"]) >= rangos.index("CLASS")]
     for t in reversed(arriba):
         total = contar(t["key"])
         if total:
@@ -149,7 +152,7 @@ def celdas_con_registros(clave: str, bbox: list[float], transform: Affine, forma
         resp = _pedir(obtener, URL_MOSAICOS.format(x=x, y=y),
                       {"srs": "EPSG:4326", "taxonKey": clave, "checklistKey": COL_XR}, fuente, dormir, lambda r: r)
         if resp.status_code == 204:  # sin registros en este mosaico
-            return None
+            return []
         try:
             puntos = _puntos(resp.content)
         except (ValueError, IndexError, KeyError, TypeError, AttributeError) as e:
@@ -161,12 +164,12 @@ def celdas_con_registros(clave: str, bbox: list[float], transform: Affine, forma
     rejilla = np.zeros(forma, dtype=bool)
     with ThreadPoolExecutor(4) as hilos:
         bajados = list(hilos.map(bajar, mosaicos))
-    # una clave que el servicio no conoce también da 204; el grupo propuesto siempre tiene registros en el área
-    if all(puntos is None for puntos in bajados):
-        raise RuntimeError(f"ningún mosaico del área trae registros del grupo {clave}; revisa la clave y el área.")
     for puntos in bajados:
-        for lon, lat in puntos or []:
+        for lon, lat in puntos:
             columna, fila = ~transform * (lon, lat)
             if oeste <= lon <= este and sur <= lat <= norte and 0 <= fila < forma[0] and 0 <= columna < forma[1]:
                 rejilla[int(fila), int(columna)] = True
+    # una clave que el servicio no conoce también da 204; el grupo propuesto siempre tiene registros en el área
+    if not rejilla.any():
+        raise RuntimeError(f"ningún mosaico del área trae registros del grupo {clave}; revisa la clave y el área.")
     return rejilla
