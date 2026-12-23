@@ -167,7 +167,7 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
             i = repetida[repetida].index[0]
             raise ValueError(f"{donde}, fila {i + 2}: fila repetida para la clave {df.clave[i]} en {df.anio[i]}.")
     else:
-        if not paciente:
+        if not paciente and not df.duplicated().any():
             raise ValueError(f"{donde}: falta la columna de casos; llámala «casos».")
         df["casos"] = 1
         avisos.append(f"no hay columna de casos: se tomó una fila por paciente y se contaron {len(df)} filas")

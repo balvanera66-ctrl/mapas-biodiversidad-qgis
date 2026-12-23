@@ -134,9 +134,10 @@ def test_una_fila_por_paciente(tmp_path):
     assert _filas(df) == [("06001", 2023, 2), ("06002", 2022, 1)]
     assert any("una fila por paciente" in a for a in avisos)
     assert "Paciente" not in str(avisos) and "P-7" not in str(avisos)
-    # claves repetidas sin columna de casos, ni folio ni fecha: no se supone que son pacientes
-    with pytest.raises(ValueError, match="columna de casos"):
-        casos.leer_tabla(_csv(tmp_path, "clave,anio\n06001,2023\n06001,2023\n"), "municipio")
+    # claves repetidas sin columna de casos, ni folio ni fecha
+    df, avisos = casos.leer_tabla(_csv(tmp_path, "clave,anio\n06001,2023\n06001,2023\n"), "municipio")
+    assert _filas(df) == [("06001", 2023, 2)]
+    assert any("una fila por paciente" in a for a in avisos)
     # el año no sale de la fecha de nacimiento
     with pytest.raises(ValueError, match="columna del año"):
         casos.leer_tabla(_csv(tmp_path, "folio,clave,fecha_nacimiento\n1,06001,1980-01-01\n"), "municipio")
