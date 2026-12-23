@@ -31,7 +31,7 @@ main { flex: 1 1 540px; min-height: 480px; display: flex; }
 #mapa:focus { outline: none; }
 .teclado #mapa:focus::before { content: ""; position: absolute; inset: 0; z-index: 650; pointer-events: none;
   border: 3px solid var(--acento); }
-.teclado #mapa:focus::after { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px;
+.teclado #mapa:focus::after { content: ""; position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px;
   z-index: 650; pointer-events: none; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px var(--tinta),
   inset 0 0 0 2px var(--tinta); }
 aside { flex: 0 0 312px; height: 0; min-height: 100%; overflow-y: auto; padding: 4px 20px 16px; border-left: 1px solid var(--linea); }
@@ -152,10 +152,9 @@ const tonosDe = colores.map(tonos);
 // --- mapa ---
 const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mapa = L.map('mapa', { attributionControl: false, zoomControl: false, zoomSnap: .25, maxZoom: D.zoom_max,
-  maxBoundsViscosity: 1, zoomAnimation: !quieto, fadeAnimation: !quieto, inertia: !quieto });
+  keyboardPanDelta: 20, maxBoundsViscosity: 1, zoomAnimation: !quieto, fadeAnimation: !quieto, inertia: !quieto });
 L.control.zoom({ zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(mapa);
 const limites = L.latLngBounds(D.imagenes[0].limites);
-mapa.setMaxBounds(limites.pad(.15));
 const capas = [];
 function panel(nombre, z) {
   mapa.createPane(nombre).style.zIndex = z;
@@ -290,6 +289,7 @@ function ficha(m) {
 let ventana = null;
 function abrir(lista, conTeclado) {
   let k = 0;
+  contarVisibles();
   const cuerpo = el('div', { 'aria-live': 'polite' }), cuenta = el('span');
   const antes = el('button', { type: 'button', 'aria-label': 'Anterior' }, '‹');
   const despues = el('button', { type: 'button', 'aria-label': 'Siguiente' }, '›');
@@ -337,10 +337,12 @@ document.addEventListener('keydown', () => document.body.classList.add('teclado'
 document.addEventListener('pointerdown', () => document.body.classList.remove('teclado'), true);
 $('mapa').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target !== $('mapa')) return;
-  const lista = tocados(mapa.containerPointToLayerPoint(mapa.getSize().divideBy(2)), 12);
+  // 10 px a cada lado: junto con el paso de 20 px de las flechas, no queda ningún lugar sin alcanzar
+  const lista = cerca(mapa.containerPointToLayerPoint(mapa.getSize().divideBy(2)), 10);
   if (lista.length) abrir(lista, true);
   else $('estado').textContent = 'No hay registros en el centro del mapa.';
 });
+mapa.on('movestart', () => contarVisibles());
 
 // --- panel ---
 const filtros = [];  // cada uno: elemento → se muestra
@@ -352,7 +354,7 @@ function casillas(titulo, opciones, clavesDe) {
     return el('label', { className: 'op' }, caja, ...(o.muestra ? [o.muestra] : []),
       el('span', {}, o.texto, '\u00a0', el('span', { className: 'n' }, miles(o.n))));
   })));
-  filtros.push(m => clavesDe(m).some(c => elegidas.has(c)));
+  filtros.push(m => clavesDe(m).every(c => elegidas.has(c)));  // apagar una marca oculta todo el que la tenga
 }
 function muestra(relleno, borde, clases) {
   const s = el('span', { className: 'muestra ' + (clases || ''), 'aria-hidden': 'true' });
@@ -405,7 +407,7 @@ if (EXACTO) {
 if (D.en_imagen.length) leyenda.append(el('p', { className: 'nota' }, 'El fondo es una imagen: ' + D.en_imagen.join(', ') +
   '. Sus colores no están explicados en la leyenda.'));
 leyenda.append(el('p', { className: 'nota', id: 'ayuda' }, 'Toca un ' + (EXACTO ? 'punto' : 'cuadro') +
-  ' para ver sus datos. Con teclado: flechas para mover el mapa, + y − para acercar o alejar, Enter para abrir lo que está en el centro.'));
+  ' para ver sus datos. Con teclado: flechas para mover el mapa (con Mayús, más rápido), + y − para acercar o alejar, Enter para abrir lo que está en el centro.'));
 $('panel').append(leyenda);
 
 const grupos = new Map();  // la misma información del dibujo, como tabla
@@ -472,18 +474,28 @@ function aplicar() {
   }
   if (elegido && !visibles.includes(elegido)) mapa.closePopup();
   if (marcas._map) marcas.dibujar();
+  contarVisibles();
+}
+function contarVisibles() {
   const n = visibles.reduce((s, m) => s + (m.n || 1), 0);
   $('estado').textContent = n === total ? 'Se muestran los ' + registros(n) + '.' : 'Se muestran ' + miles(n) + ' de ' + registros(total) + '.';
 }
 aplicar();
 
-function ajustarMinimo() { mapa.setMinZoom(Math.min(mapa.getBoundsZoom(limites), D.zoom_max)); }
 const extension = L.latLngBounds(elementos.flatMap(m => [m.so, m.ne]));
+const todo = L.latLngBounds(limites.getSouthWest(), limites.getNorthEast()).extend(extension);  // algo puede caer fuera del fondo
+function ajustar() {  // el centro del mapa puede llegar a cualquier lugar, también a las orillas, y no más allá
+  const z = mapa.getZoom(), medio = mapa.getSize().divideBy(2);
+  mapa.setMinZoom(Math.min(mapa.getBoundsZoom(todo), D.zoom_max));
+  mapa.setMaxBounds(L.latLngBounds(mapa.unproject(mapa.project(todo.getSouthWest(), z).add([-medio.x, medio.y]), z),
+    mapa.unproject(mapa.project(todo.getNorthEast(), z).add([medio.x, -medio.y]), z)));
+}
 mapa.fitBounds(extension, { padding: [24, 24], maxZoom: Math.max(D.zoom_max - 2, 0), animate: false });
-mapa.panInsideBounds(limites, { animate: false });  // sin dejar a la vista un hueco fuera del fondo
-ajustarMinimo();
+mapa.panInsideBounds(todo, { animate: false });  // sin dejar a la vista un hueco fuera del fondo
+ajustar();
+mapa.on('zoomend', ajustar);
 marcas.addTo(mapa);
-new ResizeObserver(() => { mapa.invalidateSize({ animate: false }); ajustarMinimo(); }).observe($('mapa'));
+new ResizeObserver(() => { mapa.invalidateSize({ animate: false }); ajustar(); }).observe($('mapa'));
 if (matchMedia('(max-width: 699px)').matches) $('pie').open = false;
 </script>
 </body>

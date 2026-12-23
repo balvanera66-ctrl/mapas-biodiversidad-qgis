@@ -12,6 +12,7 @@ import html
 import json
 import math
 import re
+import unicodedata
 import warnings
 from datetime import date
 from pathlib import Path
@@ -29,7 +30,6 @@ from mapasbio.revision import _clave_fuente, _gbif_sin_evaluar
 
 NIVELES = {"0.01°": 0.01, "0.1°": 0.1, "1°": 1.0, "no mostrar": None}
 ARCHIVOS = {"privado": "PRIVADO_mapa.html", "publico": "publico_mapa.html"}
-CON_PERMISO = "mapa web: con permiso para uso comercial de todo lo listado"
 SE_QUITA = "mapa web: se quita lo que no permite uso comercial"
 MAX_BYTES = 10_000_000  # muchos correos no aceptan más
 MARCAS = {
@@ -42,6 +42,7 @@ MARCAS = {
     "observacion_no_vigente": "observación de iNaturalist no vigente", "cerca_de_capital": "cerca de una capital",
     "cerca_de_centroide": "cerca del centro de un estado o país", "cerca_de_institucion": "cerca de una institución"}
 _PREFIJO = "mapa web público: "
+_PREFIJO_PERMISO = "mapa web: con permiso para uso comercial de todo lo listado"
 _PREFIJO_CAPAS = _PREFIJO + "ninguna de estas capas se hizo con los registros: "
 _COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institucion", "incertidumbre_m", "motivos",
              "url_origen"]
@@ -49,9 +50,11 @@ _COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institu
 _FUENTES_PUBLICAS = {"gbif": "GBIF", "inaturalist": "iNaturalist", "naturalista": "iNaturalist",
                      "snib": "SNIB-CONABIO", "snib-conabio": "SNIB-CONABIO", "unam": "Datos abiertos UNAM",
                      "datos-abiertos-unam": "Datos abiertos UNAM"}
-_ANIO = re.compile(r"(?<!\d)(?:1[5-9]|20)\d\d(?!\d)")
+_ANIO = re.compile(r"(?<!\d)((?:1[5-9]|20)\d\d)(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))?(?!\d)")  # también AAAAMMDD
+_HORA = re.compile(r"(?<=\d)(?:T|\s+\d{1,2}:)[^/]*", re.I)  # "/" separa los extremos de un intervalo
 _CC = re.compile(r"(?:https?-creativecommons-org-licenses|cc)-(by(?:-nc)?(?:-sa|-nd)?)(?:-(\d)-(\d))?(?:-legalcode)?"
                  r"|(?:https?-creativecommons-org-publicdomain-zero|cc-?0|cc-zero)(?:-(\d)-(\d))?(?:-legalcode)?")
+_DOMINIO = re.compile(r"dominio-p[uú]blico|public-domain|https?-creativecommons-org-publicdomain-mark(-\d-\d)?")
 
 
 def _una_linea(texto) -> str:
@@ -81,9 +84,13 @@ def _registros(ruta: Path) -> pd.DataFrame:
     return df
 
 
+def _partes_licencia(licencia: str) -> str:
+    return "-".join(p for p in re.split(r"[\W_]+", licencia.lower()) if p)
+
+
 def _nombre_licencia(licencia: str) -> str:
     """"http://creativecommons.org/licenses/by-nc/4.0/legalcode" → "CC BY-NC 4.0"; lo que no conoce queda igual."""
-    m = _CC.fullmatch("-".join(p for p in re.split(r"[\W_]+", licencia.lower()) if p))
+    m = _CC.fullmatch(_partes_licencia(licencia))
     if not m:
         return licencia
     tipo, a, b, c, d = m.groups()
@@ -101,9 +108,16 @@ def _etiqueta_licencia(licencia: str, fuente: str, consultada: bool) -> str:
     return "sin licencia declarada (derechos reservados)" if clave == "inaturalist" else "licencia desconocida"
 
 
+def _licencia_publica(licencia: str, etiqueta: str) -> str:
+    """La etiqueta si es una de las conocidas; una licencia escrita a mano puede traer nombres, fechas o lugares."""
+    if not licencia or _CC.fullmatch(_partes_licencia(licencia)):
+        return etiqueta
+    return "dominio público" if _DOMINIO.fullmatch(_partes_licencia(licencia)) else "otra licencia"
+
+
 def _anios(fechas) -> list[int]:
-    """[primero, último] de los años escritos en esas fechas; [] si no hay."""
-    anios = [int(a) for f in fechas for a in _ANIO.findall(str(f))]
+    """[primero, último] de los años escritos en esas fechas, sin la hora ni años futuros; [] si no hay."""
+    anios = [int(a) for f in fechas for a in _ANIO.findall(_HORA.sub(" ", str(f))) if int(a) <= date.today().year]
     return [min(anios), max(anios)] if anios else []
 
 
@@ -191,12 +205,18 @@ def linea_nivel(especie: str, nivel: str) -> str:
 
 def linea_capas(ruta: Path) -> str:
     """Línea con la que el usuario confirma que las capas del fondo no se hicieron con los registros (el programa no
-    puede reconocer un ráster de densidad, una rejilla o un Voronoi)."""
-    return _linea_capas(_fondo(Path(ruta))[0])
+    puede reconocer un ráster de densidad, una rejilla o un Voronoi). Lleva el resumen de los archivos que se
+    publican: si uno cambia, hay que confirmarlo de nuevo."""
+    ruta = Path(ruta)
+    return _linea_capas(ruta, _fondo(ruta)[0])
 
 
-def _linea_capas(fondo: dict) -> str:
-    return _PREFIJO_CAPAS + "; ".join(sorted({_una_linea(c["nombre"]) for c in fondo["capas"]}))
+def _linea_capas(ruta: Path, fondo: dict) -> str:
+    resumen = hashlib.sha256()
+    for a in fondo["imagenes"] + fondo["vectores"]:
+        resumen.update((ruta / "06_web" / "fondo" / a["archivo"]).read_bytes())
+    nombres = "; ".join(sorted(_una_linea(c["nombre"]) for c in fondo["capas"]))
+    return f"{_PREFIJO_CAPAS}{nombres} (fondo {resumen.hexdigest()[:8]})"
 
 
 def _nombres(ruta: Path) -> dict[str, list[str]]:
@@ -222,12 +242,18 @@ def proponer_niveles(ruta: Path) -> dict[str, str]:
     return _propuestos(ruta, sorted(_registros(ruta)["especie"].unique()))
 
 
-def _niveles_aprobados(ruta: Path, especies: list[str]) -> dict[str, str]:
+def _ultimos_niveles(ruta: Path) -> dict[str, str]:
+    """Último nivel aprobado de cada especie de la bitácora, tal como se escribió."""
     ultimos = {}
     for a in aprobaciones(ruta):
         if a.startswith(_PREFIJO) and not a.startswith(_PREFIJO_CAPAS):
             especie, _, nivel = a[len(_PREFIJO):].rpartition(" a ")
             ultimos[especie] = nivel
+    return ultimos
+
+
+def _niveles_aprobados(ruta: Path, especies: list[str]) -> dict[str, str]:
+    ultimos = _ultimos_niveles(ruta)
     malos = [f"«{ultimos[e]}» ({e})" for e in especies if e in ultimos and ultimos[e] not in NIVELES]
     if malos:
         raise ValueError(f"La bitácora aprueba un nivel que no existe: {', '.join(malos)}. "
@@ -243,7 +269,7 @@ def _niveles_aprobados(ruta: Path, especies: list[str]) -> dict[str, str]:
 def _exigir_capas(ruta: Path, fondo: dict) -> None:
     if not fondo["capas"]:
         return
-    linea = _linea_capas(fondo)
+    linea = _linea_capas(ruta, fondo)
     if linea in aprobaciones(ruta):
         return
     sin_fuente = sorted({_una_linea(c["nombre"]) for c in fondo["capas"] if not c.get("fuente")})
@@ -271,19 +297,35 @@ def sin_permiso_comercial(ruta: Path) -> dict:
     return _sin_permiso(_registros(ruta), _fondo(ruta)[0])
 
 
+def linea_permiso(ruta: Path) -> str:
+    """Línea con la que el usuario dice que tiene permiso para lo que hoy lista `sin_permiso_comercial`; si la lista
+    cambia, la línea también."""
+    ruta = Path(ruta)
+    return _linea_permiso(_registros(ruta), _fondo(ruta)[0])
+
+
+def _linea_permiso(df: pd.DataFrame, fondo: dict) -> str:
+    capas = sorted([c["nombre"], c.get("licencia") or ""] for c in fondo["capas"] if not permite_comercial(c.get("licencia")))
+    registros = sorted([i, f, li] for i, f, li in zip(df["id_registro"], df["fuente"], df["license"])
+                       if not permite_comercial(li))
+    resumen = hashlib.sha256(_json([capas, registros]).encode("utf-8")).hexdigest()[:8]
+    return f"{_PREFIJO_PERMISO} (lista {resumen})"
+
+
 def _para_uso_comercial(ruta: Path, df: pd.DataFrame, fondo: dict) -> pd.DataFrame:
     """df sin los registros que se decidió quitar. ValueError si falta la decisión o quitar una capa."""
     falta = _sin_permiso(df, fondo)
     if not falta["capas"] and not falta["registros"]:
         return df
-    decision = next((a for a in reversed(aprobaciones(ruta)) if a in (CON_PERMISO, SE_QUITA)), None)
-    if decision == CON_PERMISO:
+    permiso = _linea_permiso(df, fondo)
+    decision = next((a for a in reversed(aprobaciones(ruta)) if a == SE_QUITA or a.startswith(_PREFIJO_PERMISO)), None)
+    if decision == permiso:
         return df
-    if decision is None:
+    if decision != SE_QUITA:  # sin decidir, o un permiso para otra lista
         lista = [f"- capa {c['nombre']}: {c['licencia']}" for c in falta["capas"]]
         lista += [f"- {n} registros: {li}" for li, n in falta["registros"].items()]
         raise ValueError("Esto no permite uso comercial, o su licencia no se conoce:\n" + "\n".join(lista)
-                         + f"\nFalta aprobar una de estas dos líneas:\n{CON_PERMISO}\n{SE_QUITA}")
+                         + f"\nFalta aprobar una de estas dos líneas:\n{permiso}\n{SE_QUITA}")
     if falta["capas"]:
         # exportar_fondo rehace todo: también se nombran las que ya se habían quitado, para que no vuelvan
         presentes = {str(c["ruta"]) for c in fondo["capas"]}
@@ -319,12 +361,31 @@ def _titulo_generico(especies: list[str]) -> list[list]:
     return partes[:-1]
 
 
-def _nombra(texto: str, ocultas: list[str], visibles: list[str]) -> bool:
-    """True si texto nombra una de las especies ocultas (completa o "R. marina")."""
-    for v in sorted(visibles, key=len, reverse=True):  # "Rhinella marina" no está en "Rhinella marina horribilis"
-        texto = re.sub(re.escape(v), " ", texto, flags=re.I)
-    formas = {f for n in ocultas for f in (n, re.sub(r"^(\w)\w*\s+", r"\1. ", n))} - set(visibles)
-    return any(re.search(rf"(?<!\w){re.escape(f)}(?!\w)", texto, re.I) for f in formas)
+def _clave_nombre(texto: str) -> str:
+    """Minúsculas, sin acentos y con un espacio donde había otra cosa que letras y números."""
+    texto = "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+    return " ".join(re.split(r"[\W_]+", texto)).strip()
+
+
+def _nombra(texto: str, ocultas, visibles) -> bool:
+    """True si texto nombra, o parece nombrar, una especie oculta: completa, abreviada, pegada o con subgénero."""
+    texto, visibles = _clave_nombre(texto), {_clave_nombre(v) for v in visibles}
+    ocultas = {_clave_nombre(n) for n in ocultas}
+    ocultas = (ocultas | {" ".join(n.split()[:2]) for n in ocultas}) - visibles - {""}  # también sin autor o subespecie
+
+    def esta(nombre: str) -> bool:
+        genero, _, resto = nombre.partition(" ")
+        formas = [nombre] + ([f"{genero[0]} {resto}", genero[0] + resto] if resto else [])
+        return (any(re.search(rf"\b{re.escape(f)}\b", texto) for f in formas)
+                or bool(resto) and (nombre.replace(" ", "") in texto.replace(" ", "")
+                                    or re.search(rf"\b{re.escape(genero)} \w+ {re.escape(resto)}\b", texto) is not None))
+
+    contienen = {n for n in ocultas if any(re.search(rf"\b{re.escape(v)}\b", n) for v in visibles)}
+    if any(map(esta, contienen)):  # antes de borrar "A b" visible: con ella se iría parte de "A b c" oculta
+        return True
+    for v in sorted(visibles, key=len, reverse=True):  # "Rhinella" oculta no está en "Rhinella horribilis" visible
+        texto = re.sub(rf"\b{re.escape(v)}\b", "|", texto)
+    return any(map(esta, ocultas - contienen))
 
 
 def _imagen(archivo: Path) -> str:
@@ -362,12 +423,13 @@ def _datos(ruta: Path, version: str, comercial: bool) -> tuple[dict, str]:
     capas = [{"nombre": c["nombre"], "fuente": c.get("fuente", ""), "licencia": c.get("licencia", "")}
              for c in fondo["capas"]]
     titulo = _titulo(str(opciones.get("titulo") or "")) or _titulo_generico(especies)
-    if no_mostrar:
-        nombres = _nombres(ruta)
-        ocultas = [n for e in no_mostrar for n in nombres.get(e, [e])]
+    # también las que ya no tienen registros en el mapa: la aprobación sigue vigente
+    ocultas = {e for e, n in _ultimos_niveles(ruta).items() if n == "no mostrar"} if publico else set()
+    if ocultas:
+        ocultas |= {n for grupo in _nombres(ruta).values() if ocultas & set(grupo) for n in grupo}
         if _nombra("".join(t for t, _ in titulo), ocultas, especies):
             titulo = _titulo_generico(especies)
-        malas = [c["nombre"] for c in capas if _nombra(" ".join(c.values()), ocultas, especies)]
+        malas = [c["nombre"] for c in capas if any(_nombra(t, ocultas, especies) for t in c.values())]
         if malas:
             raise ValueError(f"Estas capas nombran una especie que se aprobó no mostrar: {', '.join(malas)}. Cambia su "
                              "nombre en opciones_mapa.json o quítalas con sin_capas, y vuelve a correr exportar_fondo.")
@@ -395,6 +457,7 @@ def _datos(ruta: Path, version: str, comercial: bool) -> tuple[dict, str]:
         datos["cuadros"] = [{**c, "e": indice[c["e"]]} for c in cuadros]
         datos["ocultos"] = [ocultos.get(e, 0) for e in especies]
         usados = usados[~(_si(usados, "coord_oculta") | _si(usados, "marca_coord_oculta"))]
+        usados = usados.assign(etiqueta=[_licencia_publica(li, e) for li, e in zip(usados["license"], usados["etiqueta"])])
         if cuadros:  # acercar más no enseña nada: el cuadro más chico ya mediría 64 píxeles
             menor = min(c["p"] for c in cuadros)
             datos["zoom_max"] = min(fondo["zoom_max"], math.floor(math.log2(64 * 360 / 256 / menor)))

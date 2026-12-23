@@ -12,9 +12,9 @@ from mapasbio.correcciones import MANUALES, PENDIENTES
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.mapa_opciones import guardar_opciones, huella_fondo
 from mapasbio.proyecto import registrar
-from mapasbio.web import agrupar, generar, huella, linea_capas, linea_nivel, proponer_niveles, sin_permiso_comercial
+from mapasbio.web import (agrupar, generar, huella, linea_capas, linea_nivel, linea_permiso, proponer_niveles,
+                          sin_permiso_comercial)
 
-PERMISO = "mapa web: con permiso para uso comercial de todo lo listado"
 SE_QUITA = "mapa web: se quita lo que no permite uso comercial"
 LIBRE = {"ruta": "03_capas/vector/estados.gpkg", "nombre": "Estados", "fuente": "Natural Earth",
          "licencia": "dominio público"}
@@ -111,6 +111,14 @@ def test_anios_y_fuentes_del_cuadro():
     assert agrupar(df[df.fecha == ""], {"A b": "1°"})[0][0]["a"] == []
 
 
+@pytest.mark.parametrize("fecha, esperado", [
+    ("2012-09-23T10:11:12.1523", [2012, 2012]), ("2012-09-23 10:11:12.1523", [2012, 2012]), ("20120923", [2012, 2012]),
+    ("2012-09-23T10:11/2014-01-02T11:12", [2012, 2014]), ("23/09/2012", [2012, 2012]), ("23 09 2012", [2012, 2012]),
+    ("2090-01-01", []), ("20129999", []), ("9876543", []), ("1998-2003", [1998, 2003])])
+def test_anios_de_fechas_escritas_de_varias_formas(fecha, esperado):
+    assert web._anios([fecha]) == esperado
+
+
 # --- privacidad de la pública ---
 
 def test_publico_no_contiene_nada_exacto(tmp_path):
@@ -157,6 +165,38 @@ def test_capa_que_nombra_una_especie_oculta_no_genera(tmp_path):
         generar(ruta, "publico", False)
 
 
+@pytest.mark.parametrize("texto", [
+    "rara_ficticia_anp", "R_ficticia", "Raraficticia", "Rara  ficticia", "Rara\u00a0ficticia", "Rara-ficticia", "R.ficticia",
+    "R ficticia", "Rficticia", "Rara (Sub) ficticia", "RARA FICTÍCIA", "zona_raraficticia_2020", "Otra denominacion"])
+@pytest.mark.parametrize("campo", ["nombre", "fuente"])
+def test_la_especie_oculta_se_reconoce_escrita_de_otra_forma(tmp_path, texto, campo):
+    """Aunque no tenga ningún registro en el mapa: basta con que su "no mostrar" esté aprobado."""
+    ruta = _proyecto(tmp_path, titulo=f"Zonas de {texto} y <i>A b</i>")
+    (ruta / "01_taxonomia" / "nombres.csv").write_text(
+        "nombre_original,nombre_aceptado\nOtra denominacion,Rara ficticia\n", encoding="utf-8")
+    assert _datos(_leer(ruta))["titulo"][0][0].startswith("Zonas de")
+    registrar(ruta, linea_nivel("Rara ficticia", "no mostrar"), aprobado=True)
+    assert _datos(_leer(ruta))["titulo"] == [["Registros de ", 0], ["A b", 1]]
+    _escribir_fondo(ruta, [LIBRE, {**LIBRE, campo: f"Zonas de {texto}"}])
+    registrar(ruta, linea_capas(ruta), aprobado=True)
+    with pytest.raises(ValueError, match="no mostrar"):
+        generar(ruta, "publico", False)
+
+
+def test_oculta_con_autor_se_reconoce_sin_el():
+    for texto in ("Zona de Rara ficticia", "R. ficticia", "rara_ficticia_anp"):
+        assert web._nombra(texto, ["Rara ficticia Pérez, 1900"], ["A b"]), texto
+    assert not web._nombra("Zona de A b", ["A b c"], ["A b"])
+
+
+@pytest.mark.parametrize("texto, oculto", [("Zona de A b c", True), ("Zona de A b", False), ("Zona de Rara ficticiana", False)])
+def test_ocultas_y_visibles_que_se_contienen(tmp_path, texto, oculto):
+    ruta = _proyecto(tmp_path, [{}, {"especie": "Rara ficticiana"}], titulo=texto)
+    for e in ("A b c", "Rara ficticia"):
+        registrar(ruta, linea_nivel(e, "no mostrar"), aprobado=True)
+    assert (_datos(_leer(ruta))["titulo"] != [[texto, 0]]) is oculto
+
+
 def test_todo_sin_mostrar_no_genera(tmp_path):
     with pytest.raises(ValueError, match="ningún registro"):
         generar(_proyecto(tmp_path, niveles="no mostrar"), "publico", False)
@@ -196,20 +236,33 @@ def test_proponer_niveles(tmp_path):
 
 def test_publico_pide_confirmar_que_las_capas_no_salen_de_los_registros(tmp_path):
     ruta = _proyecto(tmp_path)
-    assert linea_capas(ruta) == "mapa web público: ninguna de estas capas se hizo con los registros: ANP; Estados"
+    carpeta = ruta / "06_web" / "fondo"
+    marca = hashlib.sha256((carpeta / "fondo.jpg").read_bytes() + (carpeta / "capa0.geojson").read_bytes()).hexdigest()[:8]
+    assert linea_capas(ruta) == ("mapa web público: ninguna de estas capas se hizo con los registros: ANP; Estados "
+                                 f"(fondo {marca})")
     generar(ruta, "publico", False)
     # una capa agregada después de aprobar: se vuelve a pedir
     densidad = {"ruta": "d.tif", "nombre": "Densidad   de puntos", "fuente": "", "licencia": ""}
     _escribir_fondo(ruta, [LIBRE, ANP, densidad, ANP])
     with pytest.raises(ValueError) as e:
         generar(ruta, "publico", False)
-    assert "los registros: ANP; Densidad de puntos; Estados\n" in str(e.value)
+    assert "los registros: ANP; ANP; Densidad de puntos; Estados (fondo " in str(e.value)
+    assert linea_capas(ruta) in str(e.value)
     assert "no tienen fuente: Densidad de puntos" in str(e.value)
     for ejemplo in ("círculos o zonas", "recortados", "envuelven", "presencia o riqueza", "densidad", "modelos de distribución"):
         assert ejemplo in str(e.value)
     generar(ruta, "privado", False)
     registrar(ruta, linea_capas(ruta), aprobado=True)
     generar(ruta, "publico", False)
+
+
+@pytest.mark.parametrize("archivo", ["fondo.jpg", "capa0.geojson"])
+def test_archivo_del_fondo_sustituido_se_vuelve_a_confirmar(tmp_path, archivo):
+    ruta = _proyecto(tmp_path)
+    f = ruta / "06_web" / "fondo" / archivo
+    f.write_bytes(f.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="Falta aprobar que ninguna capa"):
+        generar(ruta, "publico", False)
 
 
 def test_sin_capas_no_se_pide_confirmarlas(tmp_path):
@@ -268,7 +321,7 @@ def test_comercial_nombra_capas_y_registros(tmp_path):
                      "registros": {"CC BY-NC": 1, "sin licencia declarada (derechos reservados)": 1}}
     with pytest.raises(ValueError) as e:
         generar(ruta, "publico", True)
-    for texto in ("ANP", "CC BY-NC 2.5 MX", "sin licencia declarada", PERMISO, SE_QUITA):
+    for texto in ("ANP", "CC BY-NC 2.5 MX", "sin licencia declarada", linea_permiso(ruta), SE_QUITA):
         assert texto in str(e.value)
 
     registrar(ruta, SE_QUITA, aprobado=True)
@@ -282,8 +335,32 @@ def test_comercial_nombra_capas_y_registros(tmp_path):
     assert len(_datos(_leer(ruta, "privado", True))["registros"]) == 1
     assert sum(c["n"] for c in _datos(_leer(ruta))["cuadros"]) == 3  # sin uso comercial, todos
 
-    registrar(ruta, PERMISO, aprobado=True)  # vale la última
+    registrar(ruta, linea_permiso(ruta), aprobado=True)  # vale la última
     assert sum(c["n"] for c in _datos(_leer(ruta, comercial=True))["cuadros"]) == 3
+
+
+def test_el_permiso_vale_solo_para_lo_listado(tmp_path):
+    nc = {"license": "cc-by-nc"}
+    ruta = _proyecto(tmp_path, [{}, nc])
+    linea = linea_permiso(ruta)
+    assert re.fullmatch(r"mapa web: con permiso para uso comercial de todo lo listado \(lista [0-9a-f]{8}\)", linea)
+    registrar(ruta, SE_QUITA, aprobado=True)
+    registrar(ruta, linea, aprobado=True)
+    generar(ruta, "publico", True)
+    # otro registro no permitido, con el mismo conteo por licencia
+    limpio = ruta / "02_depuracion" / "limpio.csv"
+    df = pd.read_csv(limpio, dtype=str, keep_default_na=False)
+    df.iloc[::-1].to_csv(limpio, index=False)
+    assert linea_permiso(ruta) == linea  # el orden del archivo no cuenta
+    df.loc[1, "id_registro"] = "77"
+    df.to_csv(limpio, index=False)
+    assert linea_permiso(ruta) != linea
+    with pytest.raises(ValueError) as e:  # y la decisión anterior (quitar) tampoco revive
+        generar(ruta, "publico", True)
+    assert linea_permiso(ruta) in str(e.value) and "1 registros: CC BY-NC" in str(e.value)
+    registrar(ruta, "mapa web: con permiso para uso comercial de todo lo listado", aprobado=True)  # sin lista: no vale
+    with pytest.raises(ValueError, match="Falta aprobar"):
+        generar(ruta, "publico", True)
 
 
 def test_la_llamada_conserva_las_capas_ya_quitadas(tmp_path):
@@ -311,6 +388,17 @@ def test_licencias_en_el_pie(tmp_path):
         ["2", "GBIF", "http://creativecommons.org/licenses/by-nc/4.0/legalcode", "Museo"]])))["licencias"]
     assert sorted(consultadas) == [["CC BY-NC 4.0", 1], ["licencia desconocida", 1],
                                    ["sin licencia declarada (derechos reservados)", 1]]
+
+
+def test_publico_no_copia_licencias_desconocidas(tmp_path):
+    libre = "© Juana López 2012-09-23, id 987654321, 19.294132"
+    ruta = _proyecto(tmp_path, [{"license": libre}, {"license": "CC BY 4.0, Juana López"}, {"license": "CC_BY_4_0"},
+                                {"license": "Public Domain"}, {"license": "dominio publico"}])
+    html = _leer(ruta)
+    assert "Juana" not in html and "19.294" not in html
+    assert _datos(html)["licencias"] == [["dominio público", 2], ["otra licencia", 2], ["CC BY 4.0", 1]]
+    assert [libre, 1] in _datos(_leer(ruta, "privado"))["licencias"]
+    assert libre in sin_permiso_comercial(ruta)["registros"]
 
 
 @pytest.mark.parametrize("texto, esperado", [
