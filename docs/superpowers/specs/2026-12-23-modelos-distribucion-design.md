@@ -28,7 +28,7 @@ abundancia, vegetación o uso de suelo como variables, y la publicación del mod
 ```
 Modelo de Paraphidippus aurantius          (valores de ejemplo)
   Registros usados     4 770 de 5 206 → 2 435 cuadros de 1 km
-  Comparado contra     arácnidos registrados en GBIF
+  Comparado contra     arañas registradas en GBIF   
   Variables            6 de 15
   Validación           5 zonas separadas · AUC 0.00 · Boyce 0.00 · omisión 00 %
   Veredicto            útil / débil / no usar, y por qué
@@ -64,8 +64,9 @@ dice nada.
 - Los lugares salen del servicio de mapas de GBIF, que da conteos por celda sin bajar registros. Comprobado con
   Catalogue of Life: 8 mosaicos y 641 KB para México y alrededores con resolución de ~2.4 km; se usará la más fina.
 - El programa propone el grupo más cercano en el que la especie sea 5 % o menos de los registros. *Paraphidippus* es
-  25 % de los saltícidos de México y 5.3 % de las arañas, pero 2.8 % de los arácnidos: propone arácnidos. Con un grupo
-  que ella misma domina, la corrección borraría la señal. Si ningún grupo cumple, lo dice y el usuario elige.
+  5.7 % de los saltícidos del área y 1.3 % de las arañas, contados todos en GBIF y en el mismo rectángulo: propone arañas
+  (*corregido al programar: el primer cálculo mezclaba los registros del proyecto con los de GBIF y daba arácnidos*). Con
+  un grupo que ella misma domina, la corrección borraría la señal. Si ningún grupo cumple, lo dice y el usuario elige.
 - Límite: el servicio incluye registros con coordenada oculta o imprecisa del grupo.
 
 ## Decisiones que toma el usuario
