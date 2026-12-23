@@ -498,12 +498,19 @@ def _calcular(ruta: Path, d: dict) -> dict:
         avisos.append(f"la fuente no trae filas de {', '.join(map(str, sin_filas))}: cuentan como 0 casos")
 
     area, poligonos = modelo._area(ruta)
+    # shortcut: rectángulo, no geometría exacta; si una unidad vecina entra de más, cambiar a geometría
     rects = [(*np.min(p["coordinates"][0], axis=0), *np.max(p["coordinates"][0], axis=0)) for p in poligonos]
     dentro = sorted(k for k, (_, propios) in unidades.items() if any(_toca(a, b) for a in propios for b in rects))
     if not dentro:
         raise ValueError("Ninguna unidad de los límites toca el área del proyecto.")
     sin_unir = [{"clave": r.clave, "anio": int(r.anio), "casos": int(r.casos)}
                 for r in df[~df.clave.isin(unidades)].itertuples()]
+    # un estado válido (01-32) que el GeoPackage no trae no es una clave desconocida: solo se cuenta
+    estados = {k[:2] for k in unidades}
+    otros = [x for x in sin_unir if "01" <= x["clave"][:2] <= "32" and x["clave"][:2] not in estados]
+    sin_unir = [x for x in sin_unir if x not in otros]
+    if otros:
+        avisos.append(f"{sum(x['casos'] for x in otros)} casos de estados fuera de los límites")
     if sin_unir:
         avisos.append("claves que no están en los límites (no se pintan): "
                       + "; ".join(f"{x['clave']} en {x['anio']} ({x['casos']} casos)" for x in sin_unir))
@@ -533,7 +540,7 @@ def _calcular(ruta: Path, d: dict) -> dict:
         aviso = []
         if poblacion and not pob:
             aviso.append("sin población")
-        if tasa is not None and n < _INESTABLE:
+        if medida == "tasa" and tasa is not None and 0 < n < _INESTABLE:
             aviso.append(f"menos de {_INESTABLE} casos: tasa inestable")
         filas.append({"clave": k, "nombre": unidades[k][0], "casos": n, "poblacion": pob, "tasa": tasa,
                       "valor": tasa if medida == "tasa" else n, "aviso": "; ".join(aviso)})
@@ -546,7 +553,7 @@ def _calcular(ruta: Path, d: dict) -> dict:
         avisos.append(f"unidades sin población (tasa vacía): {', '.join(sin_dato)}")
     inestables = [f["clave"] for f in filas if "inestable" in f["aviso"]]
     if inestables:
-        avisos.append(f"{len(inestables)} unidades con menos de {_INESTABLE} casos en total: su tasa es inestable")
+        avisos.append(f"{len(inestables)} unidades con 1 a {_INESTABLE - 1} casos en total: su tasa es inestable")
 
     registros, datos_registros, lineas_modelo, anios_reg = {}, [], [], []
     for especie in d["especies"]:
@@ -704,7 +711,7 @@ def _metodos(ruta: Path, m: dict) -> str:
         "y los casos ni muestra que la especie los cause.",
         "## Claves sin unir",
         lista([f"- {x['clave']} ({x['anio']}): {x['casos']} casos" for x in m["sin_unir"]]),
-        f"## Unidades con menos de {_INESTABLE} casos (tasa inestable)",
+        f"## Unidades con 1 a {_INESTABLE - 1} casos (tasa inestable)",
         lista([f"- {k} {nombres[k]}" for k in m["inestables"]]),
         "## Avisos", lista([f"- {a}" for a in m["avisos"]]),
         "## Licencias", lista(licencias),

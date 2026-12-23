@@ -407,7 +407,8 @@ def test_inestables(tmp_path):
     assert t.casos[["06001", "06002", "06007"]].tolist() == ["1", "4", "5"]
     assert "inestable" in t.loc["06001", "aviso"] and "inestable" in t.loc["06002", "aviso"]
     assert t.loc["06007", "aviso"] == ""
-    assert set(p["inestables"]) == {"06001", "06002", "14039", "14098", "14120"}
+    assert p["inestables"] == ["06001", "06002"] and t.loc["14039", "aviso"] == ""  # con 0 casos no se avisa
+    assert _proponer(ruta, medida="casos")["inestables"] == []
 
 
 def test_unidades_del_area(tmp_path):
@@ -429,6 +430,14 @@ def test_claves_sin_unir(tmp_path):
     _, resumen, t = _generar(ruta, (2022, 2023))
     assert "06050" not in t.index and t.casos.astype(int).sum() == 1
     assert resumen["unidades"]["sin_unir"] == 1
+
+
+def test_estados_fuera_de_los_limites(tmp_path):
+    ruta = _proyecto(tmp_path, "06001,2023,1\n06050,2023,2\n09002,2023,7\n09003,2023,4\n")
+    p = _proponer(ruta)
+    assert p["sin_unir"] == [{"clave": "06050", "anio": 2023, "casos": 2}] and p["unidades"]["sin_unir"] == 1
+    assert "11 casos de estados fuera de los límites" in p["avisos"]
+    assert "0900" not in json.dumps(p["avisos"])
 
 
 def test_especies(tmp_path, monkeypatch):
