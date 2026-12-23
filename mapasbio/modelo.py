@@ -11,6 +11,7 @@ import math
 import os
 import platform
 import re
+import secrets
 import sqlite3
 import struct
 import unicodedata
@@ -31,11 +32,12 @@ from mapasbio import __version__, esfuerzo, maxent
 from mapasbio.areas import _si
 from mapasbio.clima import VARIABLES, bajar_clima, leer_pila
 from mapasbio.nom059 import consultar, mayor_riesgo
-from mapasbio.proyecto import aprobaciones, cargar_config, escribir_temporal, reemplazar
+from mapasbio.proyecto import aprobaciones, cargar_config, escribir_atomico, escribir_temporal, reemplazar
 from mapasbio.web import _nombres, _para_uso_comercial, _registros, _una_linea
 
 INCERTIDUMBRE_MAXIMA = 1000  # metros: el tamaño de un cuadro
 MAPAS = ("idoneidad.tif", "confianza.tif", "zonas_muestreo.tif", "zonas_muestreo.csv", "variables.csv", "respuestas.png")
+SECRETO = "02_depuracion/secreto_modelos.txt"
 _FONDO = 10_000
 _FONDO_ESCASO = 1000
 _MUESTRA = 100_000  # celdas del área con las que se comparan las variables entre sí
@@ -206,9 +208,20 @@ def _cuadros(ruta, especie, df, dentro, con_clima, transform, comercial) -> tupl
                     "repetidos_en_su_cuadro": len(df) - len(celdas), "cuadros": len(celdas)}
 
 
+def _secreto(ruta: Path) -> str:
+    archivo = ruta / SECRETO
+    secreto = archivo.read_text(encoding="utf-8").strip() if archivo.exists() else ""
+    if not secreto:
+        raise ValueError(f"{SECRETO} falta o está vacío: bórralo si existe, vuelve a correr modelo.proponer y aprueba la "
+                         "línea nueva.")
+    return secreto
+
+
 def _huella(d: SimpleNamespace) -> str:
-    resumen = hashlib.sha256(json.dumps([d.area, list(d.variables), d.grupo["clave"], bool(d.comercial),
-                                         d.dominio.shape, list(d.transform)[:6]]).encode("utf-8"))
+    """Resumen de los datos. Lleva el secreto del proyecto porque la línea se comparte: sin él, quien conoce casi todos los
+    registros encontraría el que falta probando celda por celda."""
+    resumen = hashlib.sha256(json.dumps([d.secreto, d.area, list(d.variables), d.grupo["clave"], bool(d.comercial),
+                                         d.dominio.shape]).encode("utf-8"))
     for a in (d.celdas.astype("<i8"), np.packbits(d.dominio), np.packbits(d.esfuerzo)):
         resumen.update(a.tobytes())
     return resumen.hexdigest()
@@ -343,7 +356,10 @@ def proponer(ruta: Path, especie: str, tierra: str, prioridad: list[str] = (), g
     celdas, registros = _cuadros(ruta, especie, df, dentro, con_clima, transform, comercial)
     propuesto = _elegir_grupo(esfuerzo.proponer_grupo(especie, area["bbox"], obtener), grupo)
     visto = esfuerzo.celdas_con_registros(propuesto["clave"], area["bbox"], transform, dentro.shape, obtener)
-    d = SimpleNamespace(especie=especie, area=area, variables={v: VARIABLES[v] for v in elegidas}, grupo=propuesto,
+    if not (ruta / SECRETO).exists():
+        escribir_atomico(ruta / SECRETO, lambda t: t.write_text(secrets.token_hex(16), encoding="utf-8"))
+    d = SimpleNamespace(secreto=_secreto(ruta), especie=especie, area=area, grupo=propuesto,
+                        variables={v: VARIABLES[v] for v in elegidas},
                         comercial=bool(comercial), dominio=dentro & con_clima, transform=transform, celdas=celdas,
                         esfuerzo=visto)
     con_grupo = int((d.esfuerzo & d.dominio).sum())
@@ -351,11 +367,13 @@ def proponer(ruta: Path, especie: str, tierra: str, prioridad: list[str] = (), g
     propuesta = {
         "especie": especie, "fecha": date.today().isoformat(), "linea": _linea(d), "registros": registros,
         "area": {**area, "km2": round(float((_km2(np.arange(dentro.shape[0]), transform) * d.dominio.sum(axis=1)).sum()))},
-        "tierra": tierra, "variables": d.variables, "variables_quitadas": quitadas,
+        "rejilla": list(transform)[:6], "tierra": tierra, "prioridad": list(prioridad),
+        "variables": d.variables, "variables_quitadas": quitadas,
         "clima": {v: archivos[v].relative_to(ruta).as_posix() for v in elegidas},
         "grupo": propuesto, "comparacion": {"celdas": con_grupo, "usadas": min(con_grupo, _FONDO)},
         "nom059": mayor_riesgo([nom059["categoria_2010"], nom059["categoria_2026"]]) or None,
         "comercial": d.comercial, "avisos": _avisos(len(celdas), con_grupo, propuesto, nom059)}
+    (destino / "esfuerzo.tif.aux.xml").unlink(missing_ok=True)  # estadísticas que deja QGIS
     reemplazar(_temporales(destino, {
         "esfuerzo.tif": _raster(visto.astype("uint8"), transform, None, f"Celdas con registros de {propuesto['nombre']}"),
         "propuesta.json": _json(propuesta)}))
@@ -375,14 +393,15 @@ def _cargar(ruta: Path, especie: str) -> tuple[dict, SimpleNamespace]:
     if area != {k: p["area"][k] for k in area}:
         raise ValueError(f"El área del proyecto cambió después de la propuesta del modelo de {especie}: {rehacer}")
     _, firme = _poligonos(ruta, p["tierra"], "tierra firme")
-    pila, transform = leer_pila({v: ruta / a for v, a in p["clima"].items()})
+    pila, leida = leer_pila({v: ruta / a for v, a in p["clima"].items()})
+    transform = rasterio.Affine(*p["rejilla"])  # la de la propuesta: las de los archivos difieren en el decimal 14
     with rasterio.open(destino / "esfuerzo.tif") as r:
         visto = r.read(1) == 1
-        if r.shape != pila.shape[1:] or r.transform != transform:
-            raise ValueError(f"esfuerzo.tif no está en la rejilla del clima: {rehacer}")
+        if r.shape != pila.shape[1:] or not all(t.almost_equals(transform, precision=1e-6) for t in (r.transform, leida)):
+            raise ValueError(f"esfuerzo.tif o el clima no están en la rejilla de la propuesta: {rehacer}")
     dentro, con_clima = _dentro(poligonos, firme, visto.shape, transform), np.isfinite(pila).all(axis=0)
     celdas, registros = _cuadros(ruta, especie, _de_la_especie(ruta, especie), dentro, con_clima, transform, p["comercial"])
-    return p, SimpleNamespace(especie=especie, area=area, variables=p["variables"], grupo=p["grupo"],
+    return p, SimpleNamespace(secreto=_secreto(ruta), especie=especie, area=area, variables=p["variables"], grupo=p["grupo"],
                               comercial=p["comercial"], dominio=dentro & con_clima, transform=transform, celdas=celdas,
                               esfuerzo=visto, pila=pila, registros=registros)
 
@@ -394,8 +413,11 @@ def linea_modelo(ruta: Path, especie: str) -> str:
 
 
 def atrasado(ruta: Path, carpeta: Path) -> bool:
-    """True si modelo.json de esa carpeta de 07_modelos/ no corresponde a los datos y la propuesta de hoy."""
-    m = json.loads((Path(carpeta) / "modelo.json").read_text(encoding="utf-8"))
+    """True si modelo.json de esa carpeta de 07_modelos/ no existe o no corresponde a los datos y la propuesta de hoy."""
+    archivo = Path(carpeta) / "modelo.json"
+    if not archivo.exists():
+        return True
+    m = json.loads(archivo.read_text(encoding="utf-8"))
     try:
         return linea_modelo(ruta, m["especie"]) != m["linea"]
     except (OSError, ValueError):  # falta un archivo, cambió el área o hay correcciones pendientes
@@ -468,7 +490,8 @@ def _publicar(destino: Path, escribir: dict) -> None:
     mapa_* no se tocan.
     """
     pares = _temporales(destino, escribir)
-    viejos = [(destino / n, destino / f"{n}.viejo") for n in ("modelo.json", "metodos.md", *MAPAS) if (destino / n).exists()]
+    nombres = ("modelo.json", "metodos.md", *MAPAS, *(f"{n}.aux.xml" for n in MAPAS))  # .aux.xml: estadísticas de QGIS
+    viejos = [(destino / n, destino / f"{n}.viejo") for n in nombres if (destino / n).exists()]
     apartados = []
     try:
         for archivo, viejo in viejos:
@@ -483,7 +506,7 @@ def _publicar(destino: Path, escribir: dict) -> None:
         for archivo, viejo in apartados:
             os.replace(viejo, archivo)
         raise
-    for n in ("modelo.json", "metodos.md", *MAPAS):
+    for n in nombres:
         (destino / f"{n}.viejo").unlink(missing_ok=True)
 
 
@@ -521,17 +544,20 @@ def ajustar(ruta: Path, especie: str) -> dict:
             por_zona = r.pop("modelos_por_zona")
             veredicto, motivos = maxent.veredicto(cuadros, r)
 
-    m = {**p, "fecha": date.today().isoformat(), "fecha_grupo": p["fecha"], "huella": _huella(d), "registros": d.registros,
+    m = {**p, "fecha": date.today().isoformat(), "fecha_grupo": p["fecha"], "registros": d.registros,
          "veredicto": veredicto, "motivos": motivos,
-         **{k: r.get(k) for k in ("ajustes", "elegido", "auc", "boyce", "omision", "zonas")}, "corte": None, "semilla": 1,
+         **{k: r.get(k) for k in ("ajustes", "elegido", "auc", "boyce", "omision", "zonas")}, "corte": None,
+         "cuadros_propios_en_zonas": None, "semilla": 1,
          "versiones": {"python": platform.python_version(), "mapasbio": __version__,
                        **{k: version(k) for k in ("elapid", "scikit-learn", "scipy", "numpy", "pandas", "rasterio")}}}
     escribir, importancia = {}, None
     if veredicto in ("débil", "útil"):
         final = maxent.nuevo(r["elegido"]["funciones"], r["elegido"]["suavizado"]).fit(X, y)
-        m["corte"] = maxent.corte_10(final.predict(X[y == 1]))
+        # con todos sus decimales sería la predicción de una presencia, y en idoneidad.tif señalaría su celda
+        m["corte"] = max(round(maxent.corte_10(final.predict(X[y == 1])), 2), 0.01)
         idoneidad, confianza = _predecir(final, por_zona, d.pila, d.dominio, X[y == 0])
         zonas = (idoneidad >= np.float32(m["corte"])) & (confianza == 1) & ~d.esfuerzo
+        m["cuadros_propios_en_zonas"] = int(zonas.ravel()[d.celdas].sum())
         tabla, importancia = _zonas_de_muestreo(idoneidad, zonas, d.transform), _importancia(final, X, y)
         csv = lambda t: lambda archivo: t.to_csv(archivo, index=False, encoding="utf-8")  # noqa: E731
         escribir = {
@@ -573,19 +599,31 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
              "el rectángulo {:g}, {:g}, {:g}, {:g} (oeste, sur, este, norte)".format(*area["bbox"]))
     variables = ", ".join(f"{n} ({v})" for v, n in m["variables"].items())
     fuera = ", ".join(f"{q['variable']} (por {q['se_parece_a']})" for q in m["variables_quitadas"]) or "ninguna"
-    registros = (f"De {reg['total']} registros con coordenadas se usaron {reg['usados']}, que ocupan {reg['cuadros']} cuadros "
+    registros = (f"De {reg['total']} registros con coordenadas {'se usaron' if modelado else 'quedaron'} {reg['usados']}, que ocupan {reg['cuadros']} cuadros "
                  f"de ~1 km (uno por cuadro; {reg['repetidos_en_su_cuadro']} repetidos). Se quitaron: {quitados}.")
-    sin_dato = (f"{reg['sin_incertidumbre']} de los {reg['usados']} registros usados están sin incertidumbre declarada: "
+    sin_dato = (f"{reg['sin_incertidumbre']} de los {reg['usados']} registros que quedaron están sin incertidumbre declarada: "
                 "pueden estar a más de 1 km de su cuadro.")
-    comparacion = (f"{m['comparacion']['usadas']} celdas de {m['comparacion']['celdas']} con registros de {grupo['nombre']} "
-                   f"en GBIF, donde la especie es {grupo['proporcion'] * 100:.1f} % de los registros")
+    usadas, celdas = m["comparacion"]["usadas"], m["comparacion"]["celdas"]
+    comparacion = (f"{usadas} celdas {f'elegidas al azar entre las {celdas}' if usadas < celdas else 'del área'} con registros "
+                   f"de {grupo['nombre']} en GBIF")
+    proporcion = (f"La especie es {grupo['proporcion'] * 100:.1f} % de los registros de {grupo['nombre']} en GBIF; se cuenta en "
+                  "el rectángulo que encierra el área.")
     clima = "CHELSA-bioclim 2.1, promedio 1981-2010, ~1 km"
-    parrafo = [f"Se estimó la idoneidad climática relativa de *{m['especie']}* en {donde}, {area['km2']} km² de tierra firme "
-               f"({m['tierra']}), con {clima} (Brun et al. 2022a, 2022b). {registros} Para corregir el esfuerzo de "
-               f"observación, la especie se comparó con {comparacion} (servicio de mapas de GBIF, consultado el "
-               f"{m['fecha_grupo']}), y no con todo el territorio. De 15 variables se dejaron {len(m['variables'])}: "
-               f"{variables}; se quitaron las que se parecen a otra ya elegida (correlación mayor de 0.7 en valor "
-               "absoluto, en las celdas del área)."]
+    preparado = (f"área: {donde}, {area['km2']} km² de tierra firme ({m['tierra']}); clima: {clima} (Brun et al. 2022a, 2022b)")
+    seleccion = (f"De 15 variables se dejaron {len(m['variables'])}: {variables}; se quitaron las que se parecen a otra ya "
+                 "elegida (correlación mayor de 0.7 en valor absoluto, medida en hasta 100 000 celdas del área al azar)."
+                 + (f" Se dio prioridad a {', '.join(m['prioridad'])}." if m["prioridad"] else ""))
+    servicio = f"servicio de mapas de GBIF, consultado el {m['fecha_grupo']}"
+    if modelado:
+        inicio = ("Se estimó la idoneidad climática relativa" if con_mapas else
+                  "Se evaluó un modelo de idoneidad climática relativa, que no se debe usar,")
+        parrafo = [f"{inicio} de *{m['especie']}*. {preparado[0].upper()}{preparado[1:]}. {registros} Para corregir el esfuerzo "
+                   f"de observación, la especie se comparó con {comparacion}, y no con todo el territorio ({servicio}). "
+                   f"{proporcion} {seleccion}"]
+    else:
+        parrafo = [f"No se estimó la idoneidad climática de *{m['especie']}*: {'; '.join(m['motivos'])}.",
+                   f"Lo que se había preparado: {preparado}. {registros} Grupo de comparación previsto: {comparacion} "
+                   f"({servicio}). {proporcion} {seleccion}"]
     ajuste = validacion = no_evaluadas = "no se ajustó ningún modelo"
     if modelado:
         elegido = f"funciones {' y '.join(_ES[f] for f in m['elegido']['funciones'])}, suavizado {m['elegido']['suavizado']:g}"
@@ -603,15 +641,16 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
     prediccion = "No hay mapas: el veredicto no lo permite."
     if con_mapas:
         prediccion = (f"Idoneidad climática relativa, de 0 a 1 (no es probabilidad de presencia), con todas las presencias y el "
-                      f"ajuste elegido. Corte: {m['corte']:.3f} (10 % más bajo de las presencias).")
+                      f"ajuste elegido. Corte: {m['corte']:.2f} (10 % más bajo de las presencias).")
         parrafo.append(prediccion)
     limites = [
         "El clima es de 1981-2010 y muchos registros pueden ser más recientes.", sin_dato,
-        "El modelo solo vale dentro del área. Si la especie vive también fuera de ella, describe una parte de su "
-        f"distribución, no toda. ¿Vive fuera, y pudo llegar a toda el área?: {_POR_COMPLETAR}.",
         "Las celdas de comparación incluyen registros de GBIF con coordenada oculta o imprecisa."]
     if modelado:
-        limites.insert(1, "El mismo reparto en zonas eligió el ajuste y lo evaluó: las medidas son algo optimistas.")
+        limites += [
+            "El mismo reparto en zonas eligió el ajuste y lo evaluó: las medidas son algo optimistas.",
+            "El modelo solo vale dentro del área. Si la especie vive también fuera de ella, describe una parte de su "
+            f"distribución, no toda. ¿Vive fuera, y pudo llegar a toda el área?: {_POR_COMPLETAR}."]
     if modelado and no_evaluadas:
         limites.append("Zonas sin evaluar por tener muy pocos datos (sí se usaron para entrenar a las demás): "
                        f"{no_evaluadas}.")
@@ -624,6 +663,9 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
                        "describir dónde vive.")
     if con_mapas:
         limites.append("zonas_muestreo.csv no considera caminos, permisos, propiedad ni seguridad.")
+    if m["cuadros_propios_en_zonas"]:
+        limites.append(f"Las zonas para muestrear incluyen {m['cuadros_propios_en_zonas']} cuadros donde el proyecto "
+                       "tiene registros de la especie y el mapa de GBIF no tiene ninguno del grupo: ahí ya se ha encontrado.")
     odmap = [
         ("Visión general", "Autoría y contacto", _POR_COMPLETAR), ("Visión general", "Objetivo del estudio", _POR_COMPLETAR),
         ("Visión general", "Especie", f"*{m['especie']}*"), ("Visión general", "Área", f"{donde}, {area['km2']} km²"),
@@ -632,7 +674,7 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
         ("Visión general", "Disponibilidad de datos y código", _POR_COMPLETAR),
         ("Datos", "Registros", f"{registros} {sin_dato}"),
         ("Datos", "Fuentes y periodo de los registros", f"las de los métodos del proyecto; periodo {_POR_COMPLETAR}"),
-        ("Datos", "Comparación", comparacion), ("Datos", "Clima", clima),
+        ("Datos", "Comparación", f"{comparacion}. {proporcion}"), ("Datos", "Clima", clima),
         ("Modelo", "Variables", variables), ("Modelo", "Variables quitadas", fuera), ("Modelo", "Ajuste", ajuste),
         ("Evaluación", "Validación", validacion),
         ("Evaluación", "Veredicto", "; ".join([m["veredicto"], *m["motivos"]])
@@ -649,10 +691,11 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
                    "entrenamiento). La forma de cada respuesta está en respuestas.png, con las demás variables en su promedio "
                    "en los cuadros de la especie.",
                    "\n".join(f"- {f.nombre} ({f.variable}): {f.importancia:.3f}" for f in importancia.itertuples())]
+    barra = "\\|"  # una ruta con |layername= partiría la fila
     partes += [
         "## Límites", "\n".join(f"- {x}" for x in limites),
-        "## Tabla ODMAP", "Apartados de [ODMAP](https://doi.org/10.1111/ecog.04960).",
-        "\n".join(["| Apartado | Elemento | Contenido |", "|---|---|---|", *(f"| {' | '.join(f)} |" for f in odmap)]),
+        "## Tabla ODMAP", "Apartados de ODMAP (Zurell et al. 2020).",
+        "\n".join(["| Apartado | Elemento | Contenido |", "|---|---|---|", *(f"| {' | '.join(x.replace('|', barra) for x in f)} |" for f in odmap)]),
         "## Referencias", "\n".join([
             "- Brun, P., Zimmermann, N. E., Hari, C., Pellissier, L. y Karger, D. N. (2022a). CHELSA-BIOCLIM+ A novel set of "
             "global climate-related predictors at kilometre-resolution. EnviDat. https://doi.org/10.16904/envidat.332",
@@ -661,11 +704,15 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
             "https://doi.org/10.5194/essd-14-5573-2022",
             f"- GBIF.org ({m['fecha_grupo']}). Registros de {grupo['nombre']} por celda, servicio de mapas "
             "(https://api.gbif.org/v2/map/occurrence/density), con la taxonomía de Catalogue of Life.",
-            "- ODMAP: https://doi.org/10.1111/ecog.04960"] + ([
+            "- Zurell, D., Franklin, J., König, C., Bouchet, P. J., Dormann, C. F., Elith, J., et al. (2020). A standard "
+            "protocol for reporting species distribution models. *Ecography*, 43(9), 1261-1277. "
+            "https://doi.org/10.1111/ecog.04960"] + ([
                 f"- elapid {m['versiones']['elapid']}, paquete de Python.",
-                "- Hirzel et al. (2006). *Ecological Modelling*, 199, 142. "
-                "https://ui.adsabs.harvard.edu/abs/2006EcMod.199..142H/abstract",
-                "- Roberts et al. (2017). *Ecography*. "
-                "https://www.biometrie.uni-freiburg.de/mitarbeiter/dormann/roberts-et-al-2017-ecography.pdf"]
+                "- Hirzel, A. H., Le Lay, G., Helfer, V., Randin, C. y Guisan, A. (2006). Evaluating the ability of habitat "
+                "suitability models to predict species presences. *Ecological Modelling*, 199(2), 142-152. "
+                "https://doi.org/10.1016/j.ecolmodel.2006.05.017",
+                "- Roberts, D. R., Bahn, V., Ciuti, S., Boyce, M. S., Elith, J., Guillera-Arroita, G., et al. (2017). "
+                "Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure. "
+                "*Ecography*, 40(8), 913-929. https://doi.org/10.1111/ecog.02881"]
                 if modelado else []))]
     return "\n\n".join(partes) + "\n"

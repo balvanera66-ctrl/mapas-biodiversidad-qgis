@@ -61,8 +61,9 @@ def mundo(tmp_path_factory):
         if a is None:
             a = 100 * (u if i % 2 else v) + rng.normal(0, 3, u.shape)
         datos = np.round((a + 273.15) * 10).astype("uint16")
+        origen = from_origin(OESTE + i * 1.5e-14, NORTE - i * 4e-15, PASO + i * 1e-17, PASO)  # como los de CHELSA
         with rasterio.open(raiz / f"{nombre}.tif", "w", driver="GTiff", height=LADO, width=LADO, count=1, dtype="uint16",
-                           crs="EPSG:4326", transform=from_origin(OESTE, NORTE, PASO, PASO), nodata=65535) as d:
+                           crs="EPSG:4326", transform=origen, nodata=65535) as d:
             d.write(datos, 1)
             d.scales, d.offsets = (0.1,), (-273.15,)
     return raiz
@@ -260,7 +261,7 @@ def test_propuesta_completa(tmp_path):
 def test_prioridad(tmp_path):
     ruta = proyecto(tmp_path)
     p = proponer(ruta, prioridad=["bio04"])
-    assert list(p["variables"]) == ["bio04", "bio01"]
+    assert list(p["variables"]) == ["bio04", "bio01"] and p["prioridad"] == ["bio04"]
     with pytest.raises(ValueError, match="bio19"):
         proponer(ruta, prioridad=["bio19"])
 
@@ -367,6 +368,46 @@ def test_lee_lo_mismo_que_geopandas(tmp_path):
     _, leidos = modelo._poligonos(tmp_path, "a.gpkg", "tierra")
     esperados = [a, Polygon(rectangulo(0, 0, 4, 4), [rectangulo(1, 1, 2, 2)]), b, b]
     assert len(leidos) == 4 and all(shape(p).equals(e) for p, e in zip(leidos, esperados))
+
+
+@pytest.mark.parametrize("prioridad", [(), ["bio04"]])
+def test_la_linea_no_cambia_por_el_redondeo_de_las_rejillas(tmp_path, prioridad):
+    """Las capas de CHELSA difieren entre sí en el decimal 14: ni eso ni guardar esfuerzo.tif cambian los datos."""
+    ruta = proyecto(tmp_path)
+    p = proponer(ruta, prioridad=prioridad)
+    rejillas = set()
+    for a in (ruta / "00_originales/capas/chelsa").glob("*.tif"):
+        with rasterio.open(a) as r:
+            rejillas.add(tuple(r.transform))
+    assert len(rejillas) > 3
+    assert modelo.linea_modelo(ruta, ESPECIE) == p["linea"]
+
+
+def test_secreto(tmp_path):
+    """Sin el secreto, quien conoce casi todos los registros encontraría el que falta probando celda por celda."""
+    a, b = proyecto(tmp_path / "a"), proyecto(tmp_path / "b")
+    linea = proponer(a)["linea"]
+    archivo = a / "02_depuracion" / "secreto_modelos.txt"
+    secreto = archivo.read_text(encoding="utf-8")
+    assert re.fullmatch(r"[0-9a-f]{32}", secreto)
+    assert proponer(b)["linea"] != linea == proponer(a)["linea"] == modelo.linea_modelo(a, ESPECIE)
+    assert archivo.read_text(encoding="utf-8") == secreto  # nunca se cambia
+    assert not [x.name for x in modelo.carpeta(a, ESPECIE).iterdir() if secreto.encode() in x.read_bytes()]
+    archivo.unlink()
+    with pytest.raises(ValueError, match="secreto_modelos.txt.*proponer"):
+        modelo.linea_modelo(a, ESPECIE)
+    assert not archivo.exists()
+    archivo.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="secreto_modelos.txt"):
+        proponer(a)
+
+
+def test_esfuerzo_nuevo_borra_sus_estadisticas(tmp_path):
+    ruta = proyecto(tmp_path)
+    proponer(ruta)
+    (modelo.carpeta(ruta, ESPECIE) / "esfuerzo.tif.aux.xml").write_text("viejo", encoding="utf-8")
+    proponer(ruta)
+    assert archivos(ruta) == ENTRADAS
 
 
 def test_cambia_un_registro(tmp_path):
@@ -505,7 +546,7 @@ def test_la_especie_queda_en_su_esquina(corrido):
     lon, lat = t.c + (columna + 0.5) * t.a, t.f + (fila + 0.5) * t.e
     assert maxent._spearman(a[fila, columna], verdad(lon, lat)) > 0.9
     with rasterio.open(next((ruta / "00_originales/capas/chelsa").glob("bio01_*.tif"))) as r:
-        assert (r.transform, r.shape) == (t, a.shape)
+        assert r.transform.almost_equals(t, precision=1e-9) and r.shape == a.shape
 
 
 def test_presencias_en_su_celda(tmp_path, monkeypatch):
@@ -602,11 +643,29 @@ def test_sin_datos_de_registros(corrido):
         assert not [s for s in secretos if s.encode() in contenido], archivo.name
 
 
+def test_el_corte_no_senala_un_registro(corrido):
+    """Con todos sus decimales sería la predicción de una sola celda: la de una presencia."""
+    ruta, m = corrido
+    a, *_ = leer(ruta, "idoneidad.tif")
+    decimales = len(str(m["corte"]).partition(".")[2])
+    assert (np.round(a.astype(float), decimales) == m["corte"]).sum() > 20
+
+
+def test_cuadros_propios_en_zonas(corrido):
+    ruta, m = corrido
+    z, t, *_ = leer(ruta, "zonas_muestreo.tif")
+    propios = {(int((t.f - r["lat"]) / PASO), int((r["lon"] - t.c) / PASO)) for r in presencias()}
+    dentro = sum(int(z[c] == 1) for c in propios)
+    assert m["cuadros_propios_en_zonas"] == dentro > 0
+    texto = (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
+    assert f"{dentro} cuadros donde el proyecto tiene registros de la especie" in texto
+
+
 def test_modelo_json(corrido):
     ruta, m = corrido
     p = json.loads((modelo.carpeta(ruta, ESPECIE) / "propuesta.json").read_text(encoding="utf-8"))
     assert m == json.loads((modelo.carpeta(ruta, ESPECIE) / "modelo.json").read_text(encoding="utf-8"))
-    assert m["linea"] == p["linea"] and m["huella"].startswith(p["linea"][-9:-1])
+    assert m["linea"] == p["linea"] and "huella" not in m and m["prioridad"] == p["prioridad"] == []
     assert len(m["ajustes"]) == 9 and m["elegido"]["funciones"] and {"auc", "boyce", "omision", "zonas"} <= set(m)
     assert m["versiones"]["elapid"] and m["nom059"] is None and m["registros"] == p["registros"]
 
@@ -625,6 +684,9 @@ def test_atrasado(corrido, monkeypatch):
     carpeta = modelo.carpeta(ruta, ESPECIE)
     monkeypatch.setitem(sys.modules, "elapid", None)
     assert modelo.atrasado(ruta, carpeta) is False
+    vacia = carpeta.with_name("Otra")
+    vacia.mkdir()
+    assert modelo.atrasado(ruta, vacia) is True
     cambiar_limpio(ruta, lambda df: df.iloc[1:])
     assert modelo.atrasado(ruta, carpeta) is True
     (carpeta / "esfuerzo.tif").unlink()
@@ -640,6 +702,7 @@ def test_no_usar_sin_mapas(corrido, monkeypatch):
     mapa = modelo.carpeta(ruta, ESPECIE) / "mapa_idoneidad"
     mapa.mkdir()
     (mapa / "a.txt").write_text("a mano", encoding="utf-8")
+    (modelo.carpeta(ruta, ESPECIE) / "idoneidad.tif.aux.xml").write_text("viejo", encoding="utf-8")
     _veredicto(monkeypatch, "no usar")
     m = modelo.ajustar(ruta, ESPECIE)
     assert m["veredicto"] == "no usar" and m["ajustes"]
@@ -647,6 +710,15 @@ def test_no_usar_sin_mapas(corrido, monkeypatch):
     assert (mapa / "a.txt").exists()
     texto = (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
     assert "casi todos los climas" in texto and "no hay mapas" in texto.lower()
+    assert "Se evaluó un modelo" in texto and "Se estimó" not in texto
+
+
+def no_se_estimo(ruta, motivo):
+    texto = (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
+    assert "No se estimó la idoneidad" in texto and motivo in texto.split("## Párrafo")[1].split("##")[0]
+    for falso in ("Se estimó", "se comparó", "Se evaluó", "solo vale dentro", "se usaron", "registros usados", "optimista", "None"):
+        assert falso not in texto.replace("No se estimó", ""), falso
+    assert "Arachnida" in texto and "bio01" in texto
 
 
 def test_19_cuadros(tmp_path, monkeypatch):
@@ -658,6 +730,7 @@ def test_19_cuadros(tmp_path, monkeypatch):
     monkeypatch.setattr(maxent, "validar", None)
     m = modelo.ajustar(ruta, ESPECIE)
     assert m["veredicto"] == "no se modela" and "19" in m["motivos"][0] and m["ajustes"] is None
+    no_se_estimo(ruta, "19 cuadros")
     assert archivos(ruta) == ENTRADAS | {"modelo.json", "metodos.md"}
 
 
@@ -669,6 +742,7 @@ def test_sin_zonas_no_truena(tmp_path):
     aprobar(ruta)
     m = modelo.ajustar(ruta, ESPECIE)
     assert m["veredicto"] == "no se modela" and "validar por zonas" in m["motivos"][0]
+    no_se_estimo(ruta, "validar por zonas")
     assert archivos(ruta) == ENTRADAS | {"modelo.json", "metodos.md"}
 
 
@@ -678,11 +752,23 @@ def test_metodos_odmap(corrido):
     for esperado in ("Visión general", "Datos", "Modelo", "Evaluación", "Predicción", "por completar", "1981-2010",
                      "optimista", "sin incertidumbre", "solo vale dentro", "https://doi.org/10.1111/ecog.04960",
                      "https://doi.org/10.16904/envidat.332", "https://doi.org/10.5194/essd-14-5573-2022", "Hirzel",
-                     "Roberts", f"elapid {m['versiones']['elapid']}", "GBIF", "Arachnida", "101 ventanas", m["veredicto"],
+                     "https://doi.org/10.1111/ecog.02881", "https://doi.org/10.1016/j.ecolmodel.2006.05.017", "Zurell",
+                     "se cuenta en el rectángulo", "100 000 celdas del área al azar", f"elapid {m['versiones']['elapid']}", "GBIF", "Arachnida", "101 ventanas", m["veredicto"],
                      "Idoneidad climática relativa"):
         assert esperado in texto, esperado
     assert "ecospat" not in texto and "None" not in texto and "nan" not in texto.split()
     assert not re.search(r"probabilidad de presencia", texto.replace("no es probabilidad de presencia", ""))
+
+
+def test_metodos_al_azar_prioridad_y_barras(corrido):
+    ruta, m = corrido
+    assert "al azar" not in m["linea"] and "elegidas al azar entre" not in modelo._metodos(m, None)
+    m = {**m, "comparacion": {"celdas": 59947, "usadas": 10000}, "prioridad": ["bio04"],
+         "area": {**m["area"], "poligono": "03_capas/a.gpkg|layername=b"}}
+    texto = modelo._metodos(m, None)
+    assert "10000 celdas elegidas al azar entre las 59947" in texto and "prioridad a bio04" in texto
+    tabla = [f for f in texto.splitlines() if f.startswith("| ")]
+    assert len(tabla) > 15 and {len(re.findall(r"(?<!\\)\|", f)) for f in tabla} == {4}
 
 
 def test_zona_sin_evaluar_se_informa(corrido, monkeypatch):

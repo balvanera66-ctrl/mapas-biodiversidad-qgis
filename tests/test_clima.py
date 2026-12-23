@@ -111,3 +111,30 @@ def test_pila_tolera_redondeo_de_la_rejilla(tmp_path):
     assert clima.leer_pila(archivos)[0].shape == (2, 2, 2)
     with pytest.raises(ValueError, match="bio99"):
         clima.leer_pila({**archivos, "bio99": malo})
+
+
+def test_rejilla_de_la_primera_variable(tmp_path):
+    """Las capas de CHELSA difieren en el decimal 14: la rejilla no depende de cuál se lea al final."""
+    archivos = {}
+    for i, v in enumerate(("bio01", "bio12")):
+        archivos[v] = tmp_path / f"{v}.tif"
+        with rasterio.open(archivos[v], "w", driver="GTiff", height=2, width=2, count=1, dtype="uint16", crs="EPSG:4326",
+                           transform=from_origin(-92.5 + i * 3e-14, 21.7, RES, RES)) as d:
+            d.write(np.ones((2, 2), "uint16"), 1)
+    with rasterio.open(archivos["bio01"]) as a, rasterio.open(archivos["bio12"]) as b:
+        assert a.transform != b.transform
+        assert clima.leer_pila(archivos)[1] == a.transform
+
+
+def test_bbox_en_el_borde_de_las_celdas(tmp_path):
+    """Un bbox justo en el borde da el mismo recorte en todas, aunque sus rejillas difieran en el decimal 14."""
+    def abrir(url):
+        i = list(clima.VARIABLES).index(url.split("/")[-3])
+        archivo = tmp_path / f"{i}.tif"
+        with rasterio.open(archivo, "w", driver="GTiff", height=60, width=60, count=1, dtype="uint16", crs="EPSG:4326",
+                           transform=from_origin(-100 + (i - 7) * 1.5e-14, 20 + (i - 7) * 4e-15, 0.1, 0.1)) as d:
+            d.write(np.ones((60, 60), "uint16"), 1)
+        return rasterio.open(archivo)
+
+    pila, _ = clima.leer_pila(clima.bajar_clima(tmp_path / "p", [-99.0, 15.0, -96.0, 19.0], abrir=abrir))
+    assert pila.shape == (15, 40, 30)

@@ -65,10 +65,11 @@ def _recortar(url: str, bbox: list[float], destino: Path, abrir) -> None:
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_TIMEOUT=60):
         with abrir(url) as r:
             w = from_bounds(*bbox, transform=r.transform)
-            # hacia afuera, en la rejilla original: el recorte cubre todo el bbox
-            col, fila = math.floor(w.col_off), math.floor(w.row_off)
-            ventana = Window(col, fila, math.ceil(w.col_off + w.width) - col,
-                             math.ceil(w.row_off + w.height) - fila).intersection(Window(0, 0, r.width, r.height))
+            # hacia afuera, en la rejilla original: el recorte cubre todo el bbox. Las rejillas de CHELSA difieren entre
+            # sí en el decimal 14: sin redondear, un bbox en el borde de una celda daría recortes de distinto tamaño
+            col, fila = (math.floor(round(x, 6)) for x in (w.col_off, w.row_off))
+            ventana = Window(col, fila, math.ceil(round(w.col_off + w.width, 6)) - col,
+                             math.ceil(round(w.row_off + w.height, 6)) - fila).intersection(Window(0, 0, r.width, r.height))
             datos = r.read(1, window=ventana)
             perfil = {"driver": "GTiff", "height": datos.shape[0], "width": datos.shape[1], "count": 1,
                       "dtype": datos.dtype, "crs": r.crs, "transform": r.window_transform(ventana),
@@ -88,9 +89,9 @@ def leer_pila(archivos: dict[str, Path]) -> tuple[np.ndarray, rasterio.Affine]:
     pila, transform = [], None
     for archivo in archivos.values():
         with rasterio.open(archivo) as r:
-            if pila and (r.shape != pila[0].shape or not r.transform.almost_equals(transform, precision=1e-6)):
+            if transform and (r.shape != pila[0].shape or not r.transform.almost_equals(transform, precision=1e-6)):
                 raise ValueError(f"{Path(archivo).name} no está en la misma rejilla que las demás variables.")
             a = r.read(1, masked=True)
-            transform = r.transform
+            transform = transform or r.transform  # siempre la de la primera, difieren en el decimal 14
             pila.append((a.astype("float32") * r.scales[0] + r.offsets[0]).filled(np.nan).astype("float32"))
     return np.stack(pila), transform
