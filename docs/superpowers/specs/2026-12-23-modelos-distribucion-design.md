@@ -199,8 +199,8 @@ El usuario ve el informe y los mapas, y los aprueba antes de usarlos.
 
 **En la revisión final**
 
-- **Lo que permite deducir el modelo.** Los archivos no llevan escritas coordenadas ni identificadores, pero con `idoneidad.tif`, `zonas_muestreo.csv`, su
-  copia dentro de `mapa_idoneidad/` y `modelo.json`, quien ya tenga casi todos los registros puede repetir el ajuste con cada
+- **Lo que permite deducir el modelo.** Los archivos no llevan escritas coordenadas ni identificadores, pero con `idoneidad.tif` (o su copia en
+  `mapa_idoneidad/`), `zonas_muestreo.csv` y `modelo.json`, quien ya tenga casi todos los registros puede repetir el ajuste con cada
   candidato y deducir el cuadro de ~1 km del que falta (en la prueba, 8 de 8). Es propio de cualquier modelo que se publica con
   un método repetible: redondear no lo evita, y esconder la semilla quitaría la repetibilidad sin proteger a los grupos con
   menos de 10 000 celdas. No se cambia el cálculo: se dice, y antes de proponer se pregunta si hay registros sin publicar o
