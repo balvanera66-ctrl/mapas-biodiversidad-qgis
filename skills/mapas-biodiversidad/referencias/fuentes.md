@@ -255,5 +255,8 @@ Diario Oficial de la Federación (texto oficial, sin derechos de autor: LFDA, ar
 
 - QGIS: `QGIS.org (<año>). QGIS Geographic Information System. QGIS Association.
   https://www.qgis.org` (con la versión usada).
+- Leaflet 1.9.4 (https://leafletjs.com): dibuja los mapas web. Va incluido en el paquete (`mapasbio/plantillas/`) y
+  dentro de cada página. Licencia BSD-2-Clause (© 2010-2023 Volodymyr Agafonkin, © 2010-2011 CloudMade): su texto debe
+  acompañar a cada copia, y la página ya lo lleva.
 - Uso de IA: el párrafo de métodos del revisor lo declara (Claude, Anthropic, mediante el plugin
   mapas-biodiversidad-qgis).

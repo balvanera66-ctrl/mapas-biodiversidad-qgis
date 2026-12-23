@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import List, Optional
 
@@ -139,6 +140,91 @@ def _nom059(ruta: Path, config: dict, nombres, aprobadas: List[str]):
     return avisos, sin, estatus is not None, None
 
 
+class _Metas(HTMLParser):
+    """Los <meta name="mapasbio-..."> de una página web; de uno repetido vale el primero."""
+
+    def __init__(self):
+        super().__init__()
+        self.datos = {}
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and (a.get("name") or "").startswith("mapasbio-"):
+            self.datos.setdefault(a["name"][len("mapasbio-"):], a.get("content") or "")
+
+
+def _marcas_web(archivo: Path, publico: bool):
+    """(huella, comercial, {especie: nivel}) con que se generó la página; None si no se pueden leer."""
+    lector = _Metas()
+    try:
+        lector.feed(archivo.read_text(encoding="utf-8"))
+        niveles = json.loads(lector.datos.get("niveles", "")) if publico else {}
+    except (OSError, ValueError):
+        return None
+    huella, comercial = lector.datos.get("huella"), lector.datos.get("comercial")
+    if (not huella or comercial not in ("si", "no") or not isinstance(niveles, dict)
+            or not all(isinstance(n, str) for n in niveles.values())):
+        return None
+    return huella, comercial == "si", niveles
+
+
+def _mapa_web(ruta: Path, aprobadas: Optional[List[str]]):
+    """[(gravedad, detalle)] de las páginas de 06_web/. `aprobadas` None: la bitácora no se pudo leer."""
+    if not any((ruta / "06_web").glob("*.html")):
+        return []
+    from mapasbio import web  # web importa este módulo
+    salida = []
+    for version, nombre in web.ARCHIVOS.items():
+        archivo = ruta / "06_web" / nombre
+        if not archivo.exists():
+            continue
+        publico = version == "publico"
+        marcas = _marcas_web(archivo, publico)
+        if marcas is None:
+            salida.append(("MEDIA", f"06_web/{nombre} no se puede leer o no trae las marcas de mapasbio: no se sabe si "
+                           "está al día. Vuelve a generarlo con mapasbio.web.generar."))
+            continue
+        huella, comercial, niveles = marcas
+        if aprobadas is None and (publico or comercial):
+            continue  # ya hay un problema ALTA: Bitácora
+        rehacer = f'vuelve a generarlo con mapasbio.web.generar(RUTA, "{version}", {comercial})'
+
+        distintos, altas = [], []
+        for especie, nivel in niveles.items():
+            base = web.linea_nivel(especie, "1°").rpartition(" a ")[0]
+            aprobado = next((n for b, _, n in (a.rpartition(" a ") for a in reversed(aprobadas)) if b == base), None)
+            if aprobado != nivel:
+                distintos.append(f"{especie} sale a {nivel} y " + (f"lo último aprobado es «{aprobado}»" if aprobado else
+                                                                  "no hay un nivel aprobado"))
+        if distintos:
+            altas.append(f"06_web/{nombre} no corresponde a los niveles aprobados: {'; '.join(distintos)}. No lo "
+                         f"compartas: aprueba el nivel que falte y {rehacer}.")
+        if publico:
+            fondo, _ = _json(ruta / "06_web" / "fondo" / "fondo.json", dict)
+            try:
+                linea = web.linea_capas(ruta) if (fondo or {}).get("capas") else None
+            except Exception:  # sin fondo, o atrasado: lo dice web.huella más abajo
+                linea = None
+            if linea and linea not in aprobadas:
+                altas.append(f"06_web/{nombre}: falta aprobar que ninguna capa del fondo se hizo con los registros "
+                             f"(dejaría ver las localidades). No lo compartas. Línea que falta: «{linea}». Después "
+                             f"{rehacer}.")
+        salida += [("ALTA", d) for d in altas]
+
+        try:
+            # con una ALTA, la pública no se puede calcular o ya se sabe distinta: se mira lo que comparte con la privada
+            hoy = web.huella(ruta, "privado" if altas else version, comercial)
+            if not altas and hoy != huella:
+                salida.append(("MEDIA", f"06_web/{nombre} está atrasado: los datos, el mapa o las opciones cambiaron "
+                               f"después de generarlo. {rehacer[0].upper()}{rehacer[1:]}."))
+        except Exception as e:  # el revisor informa de cualquier archivo roto; nunca se detiene
+            motivo = str(e) if type(e) is ValueError else f"{type(e).__name__}: {e}"
+            motivo = " · ".join(li.strip() for li in motivo.splitlines() if li.strip())  # va en una tabla
+            salida.append(("MEDIA", f"06_web/{nombre} no se puede comprobar si está al día: {motivo.rstrip('.')}. "
+                           f"Después {rehacer}."))
+    return salida
+
+
 def revisar_proyecto(ruta: Path) -> List[Problema]:
     ruta = Path(ruta)
     ps: List[Problema] = []
@@ -153,7 +239,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         return dato
 
     config = ok(_config(ruta), "Configuración") or {}
-    aprobadas = ok(_aprobadas(ruta), "Bitácora") or []
+    aprobadas, err_bitacora = _aprobadas(ruta)
+    ok((aprobadas, err_bitacora), "Bitácora")
 
     nombres, err = _csv(ruta / "01_taxonomia" / "nombres.csv", ["nombre_original", "estado"])
     if err:
@@ -259,6 +346,9 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     scripts = ruta / "scripts"
     if not scripts.is_dir() or not any(p.is_file() for p in scripts.iterdir()):
         add("BAJA", "Scripts", "No hay scripts en scripts/: el flujo no es reproducible.")
+
+    for gravedad, detalle in _mapa_web(ruta, None if err_bitacora else aprobadas):
+        add(gravedad, "Mapa web", detalle)
 
     return sorted(ps, key=lambda p: _ORDEN.index(p["gravedad"]))  # sorted es estable
 

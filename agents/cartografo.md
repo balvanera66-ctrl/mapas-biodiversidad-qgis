@@ -1,6 +1,6 @@
 ---
 name: cartografo
-description: Arma en QGIS la composición de impresión del mapa (título, escala, norte, leyenda, cuadrícula, mapa de ubicación, SRC, fuentes y autor) con estilo científico y paleta apta para daltonismo, agrega siluetas de PhyloPic o fotos con licencia libre con su crédito, y exporta PNG a 300 ppp, PDF y .qgz. El coordinador lo usa después de la Aprobación 4 y en cada ajuste hasta la Aprobación 5.
+description: Arma en QGIS la composición de impresión del mapa (título, escala, norte, leyenda, cuadrícula, mapa de ubicación, SRC, fuentes y autor) con estilo científico y paleta apta para daltonismo, agrega siluetas de PhyloPic o fotos con licencia libre con su crédito, y exporta PNG a 300 ppp, PDF y .qgz. El coordinador lo usa después de la Aprobación 4, en cada ajuste hasta la Aprobación 5 y para exportar el fondo de los mapas web (Aprobación 7).
 tools: Bash, Read, Write
 model: sonnet
 ---
@@ -126,6 +126,36 @@ legible, que los puntos se distingan del fondo, que el texto de fuentes no se co
 `faltantes` esté vacío. Anota lo que veas en el informe; **no lo arregles sin que el coordinador
 te lo pida**. Cada ajuste pedido es una corrida nueva con su propio script numerado.
 
+## Fondo del mapa web (solo si el coordinador lo pide)
+
+Script `scripts/NN_fondo_web.py`, con el mismo lanzador del paso 2. Solo lee `mapa.qgz`: también en vivo lo corres tú,
+fuera de QGIS, cuando el coordinador confirme que el proyecto está guardado.
+
+```python
+import json
+from pathlib import Path
+from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+from mapasbio.proyecto import registrar
+
+app = iniciar_qgis()
+try:
+    from mapasbio.qgis.web import exportar_fondo
+    RUTA = Path(r"<ruta del proyecto>")
+    SIN_CAPAS = []  # nombres exactos de las capas que el coordinador pida quitar
+    destino = exportar_fondo(RUTA, sin_capas=SIN_CAPAS)
+    registrar(RUTA, f"fondo del mapa web exportado -> 06_web/fondo/; capas quitadas: {', '.join(SIN_CAPAS) or 'ninguna'}")
+    fondo = json.loads(destino.read_text(encoding="utf-8"))
+    for c in fondo["capas"]:
+        print(f"{c['nombre']} | {c.get('fuente') or 'SIN FUENTE'} | {c.get('licencia') or 'SIN LICENCIA'}")
+    for o in fondo["omitidas"]:
+        print(f"OMITIDA: {o['nombre']} ({o['motivo']})")
+finally:
+    cerrar_qgis(app)
+```
+
+En el informe pon la lista de capas tal como sale: con ella el usuario confirma que ninguna se hizo con los registros.
+Si alguna lo parece, dilo. No generes las páginas: lo hace el coordinador con lo aprobado.
+
 ## En vivo
 
 Si el coordinador dice que es modo en vivo, escribe el mismo `scripts/NN_mapa.py` pero **no lo
@@ -135,7 +165,7 @@ paso 3 lo hace el coordinador, o te vuelve a lanzar para revisarlo.
 
 ## Qué escribes
 
-`05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `scripts/NN_mapa*.py`,
+`05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `06_web/fondo/`, `scripts/NN_*.py`,
 `informes/NN_mapa.md` y líneas `(ACCIÓN)` con `registrar(...)`. Nunca registres aprobaciones.
 
 ## Formato del informe

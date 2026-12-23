@@ -15,8 +15,9 @@ Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, dep
 | 4. Satélite (opcional) | Escenas Landsat/Sentinel con poca nubosidad. |
 | 5. Mapa | Composición en QGIS; exporta PNG a 300 ppp, PDF y `.qgz`. |
 | 6. Revisión | Lista de problemas por gravedad y párrafo de métodos. |
+| 7. Mapas web (opcional) | Un archivo HTML para compartir: privado, con puntos exactos, o público, en cuadrícula. |
 
-**Seis aprobaciones.** El flujo se detiene seis veces y espera tu "sí": (1) plan del proyecto, (2) nombres dudosos y sinónimos, (3) registros a excluir, (4) capas y SRC, (5) vista previa del mapa, (6) problemas de la revisión que se corrigen. Nada se excluye y ningún nombre se cambia sin tu aprobación, y todo queda en `bitacora.md`. Los datos originales (`00_originales/`) nunca se modifican.
+**Seis aprobaciones.** El flujo se detiene seis veces y espera tu "sí": (1) plan del proyecto, (2) nombres dudosos y sinónimos, (3) registros a excluir, (4) capas y SRC, (5) vista previa del mapa, (6) problemas de la revisión que se corrigen. Si pides mapas web hay una séptima. Nada se excluye y ningún nombre se cambia sin tu aprobación, y todo queda en `bitacora.md`. Los datos originales (`00_originales/`) nunca se modifican.
 
 ## Requisitos
 
@@ -82,6 +83,24 @@ volver a correrlo: si no, cada corrida apila sus retoques. Si el script que corr
 bitácora lo nombra y, mientras no se reescriba, `componer_mapa` con un diccionario se niega a
 correr desde él (los scripts viejos que ya no se corren no se miran).
 
+## Mapas web
+
+Cada mapa web es un solo archivo HTML: se abre con doble clic en cualquier navegador, sin internet.
+
+| | `PRIVADO_mapa.html` | `publico_mapa.html` |
+|---|---|---|
+| Para quién | Solo quien puede conocer las localidades | Cualquiera |
+| Localidades | Puntos exactos | Cuadros de ~1, ~10 o ~100 km, o la especie no se muestra |
+| Datos | Especie, fecha, fuente, institución, licencia, titular y enlace al registro | Número de registros, años y fuentes |
+
+Tú apruebas el nivel de cada especie. Comparte solo `publico_mapa.html`, nunca la carpeta. El plugin no sube nada a
+internet; al terminar te explica cómo depositarlo en un repositorio con DOI.
+
+- El fondo sale de tu mapa de QGIS: no hay calles ni imágenes de internet.
+- No sirve para medir: usa la proyección de los mapas de internet. El mapa del artículo sigue siendo el PDF.
+- No esconde lo que ya es público: muchos registros están con coordenadas exactas en GBIF o iNaturalist.
+- Si el uso es comercial, lista los registros y las capas que no lo permiten. No es una opinión legal.
+
 ## Estructura de un proyecto
 
 ```
@@ -94,6 +113,7 @@ mi-proyecto/
 ├── 03_capas/           raster/, vector/, capas.json
 ├── 04_satelite/        escenas y productos
 ├── 05_mapas/           mapa.png, mapa.pdf, mapa.qgz, mapa.json, creditos.csv
+├── 06_web/             PRIVADO_mapa.html, publico_mapa.html, fondo/
 ├── scripts/            scripts numerados para regenerar el mapa
 └── informes/           informes de cada fase, areas_uicn.csv y revision.md
 ```
@@ -105,7 +125,7 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 ## Limitaciones conocidas
 
 - Las partes que usan PyQGIS se probaron con QGIS 3.44.16 LTR en Windows 11 (primera corrida real, diciembre de 2026: `docs/correcciones-primera-corrida.md`). Otras versiones y sistemas no se han probado.
-- NOM-059: `01_taxonomia/nom059.csv` busca cada especie en la lista de 2010 (modificada en 2019, vigente hasta el 2027-06-18) y en la de 2026 (desde el 2027-06-19). Las listas van dentro del plugin: si la Semarnat las actualiza, hay que actualizar el plugin. La búsqueda usa los nombres del proyecto y, si solo una lista tiene la especie, los sinónimos que esa lista da: una especie listada con otro nombre, o separada de una especie listada, puede no detectarse. No estar en ellas con los nombres buscados no significa que la especie no esté en riesgo; las coincidencias por sinónimo quedan por confirmar. La norma solo aplica en México. Si una especie está listada, la revisión avisa antes de publicar sus localidades; no mueve ni oculta puntos.
+- NOM-059: `01_taxonomia/nom059.csv` busca cada especie en la lista de 2010 (modificada en 2019, vigente hasta el 2027-06-18) y en la de 2026 (desde el 2027-06-19). Las listas van dentro del plugin: si la Semarnat las actualiza, hay que actualizar el plugin. La búsqueda usa los nombres del proyecto y, si solo una lista tiene la especie, los sinónimos que esa lista da: una especie listada con otro nombre, o separada de una especie listada, puede no detectarse. No estar en ellas con los nombres buscados no significa que la especie no esté en riesgo; las coincidencias por sinónimo quedan por confirmar. La norma solo aplica en México. Si una especie está listada, la revisión avisa antes de publicar sus localidades; no mueve ni oculta puntos (para compartir sin localidades exactas está el mapa web público).
 - Las áreas (`informes/areas_uicn.csv`: AOO en celdas de 2 × 2 km y EOO como polígono convexo mínimo, según las guías de la UICN, versión 16) son un apoyo para el artículo, no una evaluación de riesgo: nunca dan una categoría. Cubren solo el área de estudio; si la especie vive también fuera, no se comparan con los umbrales de la UICN. Tampoco distinguen registros antiguos ni errantes.
 - El motivo `precision_baja` es una aproximación (coordenadas redondeadas a 2 decimales o menos).
 - `cerca_de_capital` y `cerca_de_centroide` (1 km) usan tablas de Natural Earth; cada catálogo calcula el centro de un estado de forma distinta, así que un registro puesto en el centro de otro catálogo puede no marcarse. `cerca_de_institucion` (100 m) consulta GRSciColl y sin conexión queda sin evaluar. Las observaciones de iNaturalist no se evalúan.
@@ -119,7 +139,6 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 
 ## Hoja de ruta (versión 2)
 
-- Mapas web interactivos a partir del mismo proyecto.
 - Modelos de distribución y análisis estadísticos sobre los datos limpios.
 - Zoonosis: casos por municipio o estado y mapas de coropletas.
 
@@ -129,4 +148,4 @@ Ver [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licencia
 
-MIT. Autor: Genaro Balvanera Archundia.
+MIT. Autor: Genaro Balvanera Archundia. Incluye [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause).

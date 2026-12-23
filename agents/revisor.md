@@ -48,8 +48,10 @@ imágenes sin crédito; especies de `01_taxonomia/nom059.csv` listadas en la NOM
 `localidades: <especie> se publican (NOM-059: <categoría>)` (MEDIA; el detalle da la línea exacta y la certeza
 de cada categoría: repítela, no la des por confirmada), y, si el
 área toca México, que la NOM-059 se haya consultado (BAJA; las especies que falten en el archivo se buscan en
-el momento y las listadas dan el mismo MEDIA); scripts en `scripts/`. La NOM-059 solo aplica en
-México y no estar en sus listas no significa que la especie no esté en riesgo.
+el momento y las listadas dan el mismo MEDIA); scripts en `scripts/`; y, si hay páginas en `06_web/`, tema "Mapa
+web": ALTA si la pública no corresponde a los niveles aprobados o falta confirmar que ninguna capa se hizo con los
+registros, MEDIA si una página está atrasada o no se puede comprobar (repite el motivo y lo que hay que correr).
+La NOM-059 solo aplica en México y no estar en sus listas no significa que la especie no esté en riesgo.
 
 ## Paso 3 — Revisión a mano (solo leer)
 

@@ -31,7 +31,7 @@ def test_frontmatter_agentes():
     texto = SKILL.read_text(encoding="utf-8")
     for agente in AGENTES:
         assert agente in texto, f"SKILL.md no menciona {agente}"
-    assert [int(n) for n in re.findall(r"^## Aprobación (\d) — ", texto, re.M)] == [1, 2, 3, 4, 5, 6]
+    assert [int(n) for n in re.findall(r"^## Aprobación (\d) — ", texto, re.M)] == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_fuentes_existe():

@@ -145,8 +145,9 @@ def _hecha_con_registros(capa: QgsVectorLayer, registros: QgsVectorLayer, qp: Qg
     """True si un vértice o el centro de un anillo coincide con un registro: polígono convexo, recorrido o círculos
     alrededor de los puntos, que dejarían leer la localidad exacta.
 
-    shortcut: no reconoce círculos ya unidos entre sí, contornos suavizados, rejillas de presencia, Voronoi ni
-    ráster; los cubre la aprobación por nombre de todas las capas de fondo.json que exige la página pública."""
+    shortcut: no reconoce círculos ya unidos entre sí, recortados (p. ej. por la costa) o con el anillo partido,
+    contornos suavizados, rejillas de presencia, Voronoi ni ráster; los cubre la aprobación por nombre
+    de todas las capas de fondo.json que exige la página pública."""
     import numpy as np
     a_capa = QgsCoordinateTransform(registros.crs(), capa.crs(), qp)
     puntos = [a_capa.transform(f.geometry().asPoint()) for f in registros.getFeatures() if f.hasGeometry()]

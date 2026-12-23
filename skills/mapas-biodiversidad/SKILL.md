@@ -1,6 +1,6 @@
 ---
 name: mapas-biodiversidad
-description: Coordina la elaboración de mapas de biodiversidad con QGIS de principio a fin, con subagentes para taxonomía, depuración de registros, capas, imágenes Landsat/Sentinel, cartografía y revisión de calidad. Úsala cuando el usuario pida un mapa de distribución, un mapa de especies, un mapa temático o satelital de organismos, depurar registros de ocurrencia, validar nombres científicos, descargar datos de GBIF o iNaturalist/NaturaLista, o trabajar un proyecto de QGIS para un artículo, tesis o informe. Entrevista al usuario, crea una carpeta de proyecto, lanza las fases en orden y se detiene en seis puntos de aprobación; nada se excluye ni se cambia sin el "sí" del usuario y todo queda en la bitácora.
+description: Coordina la elaboración de mapas de biodiversidad con QGIS de principio a fin, con subagentes para taxonomía, depuración de registros, capas, imágenes Landsat/Sentinel, cartografía y revisión de calidad. Úsala cuando el usuario pida un mapa de distribución, un mapa de especies, un mapa temático o satelital de organismos, un mapa web de registros, depurar registros de ocurrencia, validar nombres científicos, descargar datos de GBIF o iNaturalist/NaturaLista, o trabajar un proyecto de QGIS para un artículo, tesis o informe. Entrevista al usuario, crea una carpeta de proyecto, lanza las fases en orden y se detiene en seis puntos de aprobación (y uno más si se piden mapas web para compartir); nada se excluye ni se cambia sin el "sí" del usuario y todo queda en la bitácora.
 ---
 
 # Mapas de biodiversidad con QGIS (coordinador)
@@ -185,6 +185,7 @@ campo del usuario a `00_originales/` (copia; el original queda donde estaba). Co
 | 4. Satélite (si se pidió) | `percepcion-remota` | `04_satelite/` | 4 |
 | 5. Mapa | `cartografo` | `05_mapas/mapa.{png,pdf,qgz}` | 5 |
 | 6. Revisión de calidad | `revisor` | `informes/revision.md` | 6 |
+| 7. Mapas web (opcional) | (tú) y `cartografo` | `06_web/` | 7 |
 
 Lanza cada subagente con la herramienta de agentes (nombre `taxonomo`, `depurador`, `capas`,
 `percepcion-remota`, `cartografo` o `revisor`; instalado como plugin puede aparecer como
@@ -298,16 +299,117 @@ capa "Registros" (`05_mapas/registros.gpkg`), los CSV, `informes/` y `bitacora.m
 "Registros" y aprueba esos borrados con `mapasbio.correcciones.aprobar` (ver «Modo en vivo»); después vuelve a
 componer el mapa y corre `guardar_areas`. Eso la saca del mapa, la capa y las áreas, no del resto de la
 carpeta. Si es la única especie del mapa no se puede quitar (`componer_mapa` lanza "No hay puntos que mapear" y
-los mapas ya exportados quedan como estaban): la opción es no compartir el mapa. Publicar las localidades con menos precisión
-todavía no está disponible. El aviso seguirá en la revisión.
+los mapas ya exportados quedan como estaban): la opción es no compartir el mapa. A quien no quiera publicar las localidades
+exactas ofrécele la versión pública del mapa web, en cuadros de una cuadrícula (Aprobación 7). El aviso seguirá en la
+revisión.
 
 Con las respuestas, registra la decisión:
 `registrar(ruta, "revisión: se corrigen <lista>; quedan <lista>", aprobado=True)`. Cada
 corrección vuelve a la fase que corresponde (con su propia aprobación) y al final se vuelve a
 correr el `revisor`.
 
+## Aprobación 7 — Mapas web (opcional)
+
+Después de la Aprobación 6, ofrece compartir el mapa como un archivo que se abre en el navegador, sin internet:
+
+- **Privada** (`06_web/PRIVADO_mapa.html`): los puntos exactos con sus datos. Solo para quien puede conocer las
+  localidades.
+- **Pública** (`06_web/publico_mapa.html`): cuadros de una cuadrícula con el número de registros, sin coordenadas
+  exactas ni titulares. Es el único archivo que se comparte con cualquiera; nunca la carpeta.
+
+Dilo antes de empezar: muchos de estos registros quizá ya son públicos, con coordenadas exactas, en GBIF o
+iNaturalist. La cuadrícula evita divulgarlos más; no los esconde. La línea `localidades: …` de la Aprobación 6 no
+autoriza la versión web, ni al revés.
+
+Tú haces las preguntas y corres los scripts de Python normal; el fondo lo exporta el `cartografo`. Registra las
+líneas con las funciones de abajo, nunca copiadas a mano. En este orden:
+
+1. **Versiones y uso.** Pregunta cuáles quiere y si el uso es comercial (cobrar por el mapa cuenta).
+2. **Licencias y fondo.** Script `scripts/NN_licencias.py` (Python normal). Avisa antes: consulta GBIF e
+   iNaturalist, uno o dos minutos por cada 3 000 registros. Solo pide lo que falte: en los proyectos cuyos
+   registros no traen licencia, la primera vez son todos.
+
+   ```python
+   from pathlib import Path
+   from mapasbio.licencias import completar_licencias
+   from mapasbio.proyecto import registrar
+
+   RUTA = Path(r"<ruta del proyecto>")
+   completar_licencias(RUTA)
+   registrar(RUTA, "licencias de los registros consultadas -> 02_depuracion/licencias.csv")
+   ```
+
+   Después pide al `cartografo` el fondo del mapa web. Hay que repetirlo si cambia el mapa.
+3. **Solo si es comercial.** Cada vez que se genere una página, aunque ya haya una línea aprobada, muestra lo que
+   no permite ese uso o cuya licencia no se conoce:
+
+   ```bash
+   python -c "from pathlib import Path; from mapasbio.web import sin_permiso_comercial; print(sin_permiso_comercial(Path(r'<ruta del proyecto>')))"
+   ```
+
+   Pregunta si tiene permiso para todo lo listado o si se quita, y registra solo la línea de su respuesta:
+   - Tiene permiso: `registrar(ruta, mapasbio.web.linea_permiso(ruta), aprobado=True)`. Vale solo para esa lista.
+   - Se quita: `registrar(ruta, mapasbio.web.SE_QUITA, aprobado=True)`. Los registros se quitan solos; si hay capas
+     en la lista, pide al `cartografo` el fondo con sus nombres en `sin_capas`.
+
+   Esto ayuda a cumplir las licencias; no es una opinión legal.
+4. **Solo para la pública: las capas.** Muestra las capas del fondo, con su fuente (las da el `cartografo`), y
+   pregunta: "¿Alguna de estas capas se hizo con los registros?". Da ejemplos: círculos o zonas alrededor de los
+   registros (enteros o recortados por la costa), polígonos que los envuelven, cuadrículas de presencia o riqueza,
+   imágenes de densidad y modelos de distribución. Dejarían ver las localidades, y el programa no reconoce todas.
+   - Si dice que no: `registrar(ruta, mapasbio.web.linea_capas(ruta), aprobado=True)`. Vale solo para ese
+     fondo: si se exporta otro distinto, se vuelve a preguntar.
+   - Si dice que sí, o duda de alguna: no registres nada. Pide el fondo otra vez con esas capas en `sin_capas`
+     (junto con las que ya se habían quitado: cada exportación empieza de cero) y repite la pregunta.
+   - Si el fondo no tiene capas, no hay nada que preguntar.
+5. **Solo para la pública: el nivel de cada especie.** Saca la propuesta:
+
+   ```bash
+   python -c "from pathlib import Path; from mapasbio.web import proponer_niveles; print(proponer_niveles(Path(r'<ruta del proyecto>')))"
+   ```
+
+   Muestra cada especie con su nivel y el porqué: 0.1° si está en la NOM-059 (también si está por confirmar),
+   0.01° si no. La norma no mide el riesgo de saqueo: pregunta por cada especie si se colecta o se vende. Opciones:
+   0.01° (cuadros de ~1 km), 0.1° (~10 km), 1° (~100 km) o no mostrar. Por cada respuesta:
+   `registrar(ruta, mapasbio.web.linea_nivel("<especie>", "<nivel>"), aprobado=True)`, con el nivel escrito
+   `0.01°`, `0.1°`, `1°` o `no mostrar`.
+6. **Generar y aprobar.** Script `scripts/NN_mapa_web.py` (Python normal):
+
+   ```python
+   from pathlib import Path
+   from mapasbio.proyecto import registrar
+   from mapasbio.web import generar
+
+   RUTA = Path(r"<ruta del proyecto>")
+   COMERCIAL = False
+   for version in ("privado", "publico"):  # solo las que pidió
+       destino = generar(RUTA, version, COMERCIAL)
+       registrar(RUTA, f"mapa web generado: {destino.name}")
+       print(destino)
+   ```
+
+   Si `generar` lanza `ValueError`, el mensaje dice qué falta correr o aprobar: pregúntalo, no lo apruebes tú. El
+   usuario abre cada archivo en su navegador. Con su sí: `registrar(ruta, "mapa web aprobado: <archivo>", aprobado=True)`.
+
+La página pública no nombra a los titulares, y licencias como CC BY piden darles crédito. Si la va a publicar, que
+deposite junto a ella la lista de titulares y licencias (`mapasbio.licencias.leer_licencias`), sin `id_registro`,
+que lleva a la localidad exacta; o el DOI de un derived dataset de GBIF para esos registros
+(`referencias/fuentes.md`); o que la dé a quien la pida. Si después cambian los registros, el mapa o lo aprobado, el
+`revisor` avisa con el tema "Mapa web".
+
 ## Al terminar
 
 Resume al usuario dónde quedó cada archivo, el párrafo de métodos y cómo regenerar el mapa con
-los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (mapas web,
-modelos de distribución, zoonosis) se anota como pendiente para la versión 2.
+los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (modelos de
+distribución, zoonosis) se anota como pendiente para la versión 2.
+
+Si hay mapa web público y es para un artículo, explica cómo depositarlo en un repositorio que dé un DOI (p. ej.
+Zenodo, figshare o Dryad). Lo hace el usuario con su cuenta; el plugin no sube nada a internet:
+
+1. Subir solo `06_web/publico_mapa.html` y, si la preparó, la lista de titulares. Nunca la carpeta del proyecto ni
+   `PRIVADO_mapa.html`.
+2. En la descripción, poner las fuentes y licencias que da el pie de la página, y elegir una licencia compatible con
+   la más restrictiva. No todos los repositorios las aceptan todas: Dryad publica todo con CC0,
+   que no sirve si hay registros o capas con otra licencia.
+3. Revisarlo antes de publicar: lo publicado con DOI normalmente ya no se puede borrar.
+4. Citar el DOI en el artículo.

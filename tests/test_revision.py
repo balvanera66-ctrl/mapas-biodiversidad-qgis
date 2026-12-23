@@ -1,8 +1,11 @@
 import json
+import sys
 
 import pandas as pd
 import pytest
 
+from mapasbio import web
+from mapasbio.mapa_opciones import guardar_opciones, huella_fondo
 from mapasbio.proyecto import crear_proyecto, registrar
 from mapasbio.revision import FRASE_IA, FRASE_ALTERNA, escribir_informe, redactar_metodos, revisar_proyecto
 
@@ -623,3 +626,194 @@ def test_fuera_de_mexico_sin_nom059_csv_no_hay_aviso(tmp_path):
                    "estado": "ACEPTADO"}]).to_csv(tmp_path / "01_taxonomia" / "nombres.csv", index=False)
     (tmp_path / "01_taxonomia" / "nom059.csv").unlink()
     assert _nom(tmp_path) == []
+
+
+# --- mapas web ---
+
+_CORREGIDO = "id_registro,accion,lat,lon,motivo\n1,mover,20.95,-89.05,x\n"
+
+
+def _con_web(tmp_path, versiones=("privado", "publico"), comercial=False):
+    """Proyecto sin problemas con las páginas de 06_web/ recién generadas."""
+    p = _limpio(tmp_path)
+    (p / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,especie,lat,lon,fecha,fuente,license,titular\n"
+        "1,Rhinella marina,20.61,-89.01,2012-09-23,snib,cc-by,alguien\n", encoding="utf-8")
+    guardar_opciones(p, {"titulo": "Mapa"})
+    _fondo_web(p, ["Estados"])
+    registrar(p, web.linea_capas(p), aprobado=True)
+    registrar(p, web.linea_nivel("Rhinella marina", "0.1°"), aprobado=True)
+    for v in versiones:
+        web.generar(p, v, comercial)
+    assert revisar_proyecto(p) == []
+    return p
+
+
+def _fondo_web(p, capas):
+    (p / "06_web" / "fondo").mkdir(exist_ok=True)
+    (p / "06_web" / "fondo" / "fondo.jpg").write_bytes(b"x")
+    _json(p / "06_web" / "fondo" / "fondo.json",
+          {"imagenes": [{"archivo": "fondo.jpg", "nombre": "Fondo", "limites": [[14, -118], [33, -86]], "apagable": False}],
+           "vectores": [], "capas": [{"ruta": c, "nombre": c, "fuente": "x", "licencia": "CC0"} for c in capas],
+           "omitidas": [], "zoom_max": 11, "huella": huella_fondo(p)})
+
+
+def _quitar_de_la_bitacora(p, texto):
+    b = p / "bitacora.md"
+    b.write_text("".join(li for li in b.read_text(encoding="utf-8").splitlines(True) if texto not in li), encoding="utf-8")
+
+
+def _problemas_web(p):
+    return [(x["gravedad"], x["detalle"]) for x in revisar_proyecto(p) if x["tema"] == "Mapa web"]
+
+
+@pytest.mark.parametrize("comercial", [False, True])
+def test_web_al_dia_no_da_problemas(tmp_path, comercial):
+    _con_web(tmp_path, comercial=comercial)
+
+
+def test_web_atrasado_por_un_registro_corregido_es_media(tmp_path):
+    p = _con_web(tmp_path)
+    (p / "02_depuracion" / "correcciones_manuales.csv").write_text(_CORREGIDO, encoding="utf-8")
+    (g1, privado), (g2, publico) = _problemas_web(p)
+    assert (g1, g2) == ("MEDIA", "MEDIA")
+    assert "PRIVADO_mapa.html" in privado and 'generar(RUTA, "privado", False)' in privado
+    assert "publico_mapa.html" in publico and 'generar(RUTA, "publico", False)' in publico
+
+
+def test_web_atrasado_conserva_el_uso_comercial_con_que_se_hizo(tmp_path):
+    p = _con_web(tmp_path, ["privado"], comercial=True)
+    (p / "02_depuracion" / "correcciones_manuales.csv").write_text(_CORREGIDO, encoding="utf-8")
+    [(_, detalle)] = _problemas_web(p)
+    assert 'generar(RUTA, "privado", True)' in detalle
+
+
+def test_web_privado_con_permiso_comercial_vencido_es_media(tmp_path):
+    p = _con_web(tmp_path, [])
+    limpio = p / "02_depuracion" / "limpio.csv"
+    fila = ",Rhinella marina,20.61,-89.01,2012-09-23,snib,cc-by-nc,alguien\n"
+    with open(limpio, "a", encoding="utf-8") as f:
+        f.write("2" + fila)
+    registrar(p, web.linea_permiso(p), aprobado=True)
+    web.generar(p, "privado", True)
+    assert _problemas_web(p) == []
+    with open(limpio, "a", encoding="utf-8") as f:
+        f.write("3" + fila)
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "MEDIA" and web.linea_permiso(p) in detalle
+
+
+@pytest.mark.parametrize("nivel", ["1°", "no mostrar", "5°"])
+def test_web_publico_con_nivel_distinto_al_aprobado_es_una_sola_alta(tmp_path, nivel):
+    p = _con_web(tmp_path)
+    registrar(p, f"mapa web público: Rhinella marina a {nivel}", aprobado=True)
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "ALTA" and "publico_mapa.html" in detalle
+    assert "Rhinella marina" in detalle and "0.1°" in detalle and nivel in detalle
+
+
+def test_web_publico_vale_la_ultima_aprobacion(tmp_path):
+    p = _con_web(tmp_path)
+    registrar(p, web.linea_nivel("Rhinella marina", "1°"), aprobado=True)
+    registrar(p, web.linea_nivel("Rhinella marina", "0.1°"), aprobado=True)
+    assert _problemas_web(p) == []
+
+
+def test_web_publico_sin_nivel_aprobado_es_una_sola_alta(tmp_path):
+    p = _con_web(tmp_path)
+    _quitar_de_la_bitacora(p, "Rhinella marina a ")
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "ALTA" and "Rhinella marina" in detalle
+
+
+def test_web_publico_sin_bitacora_solo_da_altas(tmp_path):
+    p = _con_web(tmp_path)
+    (p / "bitacora.md").unlink()
+    assert {g for g, _ in _problemas_web(p)} == {"ALTA"}
+
+
+def test_web_con_bitacora_ilegible_no_repite_la_causa(tmp_path):
+    p = _con_web(tmp_path)
+    (p / "bitacora.md").write_bytes(b"\xff\xfe\x00")
+    assert _problemas_web(p) == [] and ("ALTA", "Bitácora") in _temas(p)
+
+
+def test_web_publico_con_capas_sin_confirmar_es_una_sola_alta(tmp_path):
+    p = _con_web(tmp_path)
+    _fondo_web(p, ["Estados", "Densidad"])
+    altas = [x for x in _problemas_web(p) if "publico_mapa.html" in x[1]]
+    assert [g for g, _ in altas] == ["ALTA"] and web.linea_capas(p) in altas[0][1]
+    assert [g for g, d in _problemas_web(p) if "PRIVADO_mapa.html" in d] == ["MEDIA"]
+
+
+def test_web_fondo_sin_capas_no_pide_confirmarlas(tmp_path):
+    p = _con_web(tmp_path)
+    _fondo_web(p, [])
+    assert {g for g, _ in _problemas_web(p)} == {"MEDIA"}
+
+
+def test_web_publico_con_especie_nueva_sin_nivel_es_media(tmp_path):
+    p = _con_web(tmp_path, ["publico"])  # la página no la muestra: está atrasada, no mal aprobada
+    with open(p / "02_depuracion" / "limpio.csv", "a", encoding="utf-8") as f:
+        f.write("2,Hyla nueva,20.7,-89.1,2012,snib,cc-by,alguien\n")
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "MEDIA" and "mapa web público: Hyla nueva a 0.01°" in detalle
+
+
+def test_web_que_no_se_puede_comprobar_dice_por_que(tmp_path):
+    p = _con_web(tmp_path)
+    (p / "02_depuracion" / "correcciones_pendientes.csv").write_text(_CORREGIDO, encoding="utf-8")
+    assert [g for g, _ in _problemas_web(p)] == ["MEDIA", "MEDIA"]
+    assert all("pendientes (1)" in d for _, d in _problemas_web(p))
+    registrar(p, web.linea_nivel("Rhinella marina", "1°"), aprobado=True)  # otra causa: salen las dos
+    assert sorted(g for g, d in _problemas_web(p) if "publico_mapa.html" in d) == ["ALTA", "MEDIA"]
+
+
+@pytest.mark.parametrize("romper", [
+    lambda p: (p / "05_mapas" / "mapa.qgz").write_bytes(b"otro"),
+    lambda p: (p / "06_web" / "fondo" / "fondo.json").unlink(),
+    lambda p: (p / "06_web" / "fondo" / "fondo.json").write_text("{}", encoding="utf-8"),
+    lambda p: (p / "06_web" / "fondo" / "fondo.json").write_text("[", encoding="utf-8"),
+    lambda p: (p / "02_depuracion" / "limpio.csv").unlink(),
+    lambda p: (p / "proyecto.yaml").write_text("a: [", encoding="utf-8")])
+def test_web_con_datos_faltantes_o_rotos_es_media_y_no_excepcion(tmp_path, romper):
+    p = _con_web(tmp_path)
+    romper(p)
+    assert [g for g, _ in _problemas_web(p)] == ["MEDIA", "MEDIA"]
+
+
+@pytest.mark.parametrize("contenido", [
+    b"", b"<html><head></head></html>", b"\xff\xfe\x00", b'<meta name="mapasbio-huella" content="x">',
+    b'<meta name="mapasbio-huella" content="x"><meta name="mapasbio-comercial" content="no">'
+    b'<meta name="mapasbio-niveles" content="[1">',
+    b'<meta name="mapasbio-huella" content="x"><meta name="mapasbio-comercial" content="no">'
+    b'<meta name="mapasbio-niveles" content="{&quot;A b&quot;: 1}">'])
+def test_web_sin_marcas_o_ilegible_es_una_media(tmp_path, contenido):
+    p = _con_web(tmp_path, ["publico"])
+    (p / "06_web" / "publico_mapa.html").write_bytes(contenido)
+    [(gravedad, detalle)] = _problemas_web(p)
+    assert gravedad == "MEDIA" and "publico_mapa.html" in detalle
+
+
+def test_web_lee_las_marcas_aunque_cambie_la_escritura(tmp_path):
+    p = _con_web(tmp_path, ["privado"])
+    h = web.huella(p, "privado", False)
+    (p / "06_web" / "PRIVADO_mapa.html").write_text(
+        f"<META CONTENT='{h}'\n NAME='mapasbio-huella' /><meta content=no name=mapasbio-comercial>", encoding="utf-8")
+    assert _problemas_web(p) == []
+
+
+def test_sin_paginas_web_no_se_carga_web(tmp_path, monkeypatch):
+    p = _limpio(tmp_path)
+    monkeypatch.setitem(sys.modules, "mapasbio.web", None)  # importarlo fallaría
+    monkeypatch.delattr("mapasbio.web", raising=False)
+    assert revisar_proyecto(p) == []
+    (p / "06_web").rmdir()
+    assert revisar_proyecto(p) == []
+
+
+def test_web_cabe_en_la_tabla_del_informe(tmp_path):
+    p = _con_web(tmp_path, ["publico"])
+    with open(p / "02_depuracion" / "limpio.csv", "a", encoding="utf-8") as f:
+        f.write("2,Hyla nueva,20.7,-89.1,2012,snib,cc-by,alguien\n")
+    assert all("\n" not in x["detalle"] for x in revisar_proyecto(p))
