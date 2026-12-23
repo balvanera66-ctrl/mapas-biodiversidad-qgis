@@ -16,6 +16,7 @@ def test_crear_proyecto_crea_carpetas(tmp_path):
     for c in CARPETAS:
         assert (ruta / c).is_dir()
     assert (ruta / "06_web").is_dir()
+    assert (ruta / "08_zoonosis").is_dir()
     assert (ruta / "proyecto.yaml").is_file()
     assert (ruta / "bitacora.md").is_file()
 
