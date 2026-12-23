@@ -22,6 +22,7 @@ from qgis.core import (
     QgsLineSymbol,
     QgsRectangle,
     QgsRendererCategory,
+    QgsSimpleLineSymbolLayer,
     QgsVectorLayer,
 )
 
@@ -117,31 +118,43 @@ def _etiquetas(cortes: list[float], medida: str) -> list[str]:
     return etiquetas
 
 
-def _estilo(gpkg: Path, etiquetas: list[str]) -> Path:
-    """Guarda el .qml por clases; el nombre cambia con las clases, para que componer_mapa vuelva a cargarlo."""
-    borde = {"outline_color": "#555555", "outline_width": "0.15"}
+def _estilo(gpkg: Path, etiquetas: list[str], bordes: bool = False) -> Path:
+    """Guarda el .qml por clases; el nombre cambia con las clases, para que componer_mapa vuelva a cargarlo.
 
+    Con `bordes` (sobre el mapa de idoneidad) no hay relleno: el color de la clase va en el borde.
+    """
     def relleno(color: str) -> QgsFillSymbol:
-        return QgsFillSymbol.createSimple({"color": color, **borde})
+        return QgsFillSymbol.createSimple({"color": color, "outline_color": "#555555", "outline_width": "0.15"})
 
-    sin_dato = relleno("#bdbdbd")
-    rayas = QgsLinePatternFillSymbolLayer()
-    rayas.setLineAngle(45)
-    rayas.setDistance(1.5)
-    rayas.setSubSymbol(QgsLineSymbol.createSimple({"color": "#555555", "width": "0.2"}))
-    sin_dato.appendSymbolLayer(rayas)
-    categorias = [QgsRendererCategory("0", relleno("#ffffff"), "0")]
-    categorias += [QgsRendererCategory(str(i), relleno(_RAMPA[i - 1]), e) for i, e in enumerate(etiquetas, 1)]
+    def borde(color: str, trazo: str = "solid") -> QgsFillSymbol:
+        linea = QgsSimpleLineSymbolLayer.create({"line_color": color, "line_width": "0.7", "line_style": trazo})
+        linea.setDrawInsidePolygon(True)  # por dentro: el borde del vecino no tapa el color de la unidad
+        simbolo = QgsFillSymbol()
+        simbolo.changeSymbolLayer(0, linea)
+        return simbolo
+
+    if bordes:
+        cero, clase, sin_dato = borde("#cccccc"), borde, borde("#777777", "dash")
+    else:
+        cero, clase, sin_dato = relleno("#ffffff"), relleno, relleno("#bdbdbd")
+        rayas = QgsLinePatternFillSymbolLayer()
+        rayas.setLineAngle(45)
+        rayas.setDistance(1.5)
+        rayas.setSubSymbol(QgsLineSymbol.createSimple({"color": "#555555", "width": "0.2"}))
+        sin_dato.appendSymbolLayer(rayas)
+    categorias = [QgsRendererCategory("0", cero, "0")]
+    categorias += [QgsRendererCategory(str(i), clase(_RAMPA[i - 1]), e) for i, e in enumerate(etiquetas, 1)]
     categorias.append(QgsRendererCategory("sin dato", sin_dato, "Sin dato"))
     capa = _abrir(gpkg)[0]
     capa.setRenderer(QgsCategorizedSymbolRenderer("clase", categorias))
-    qml = gpkg.with_name(f"casos_{hashlib.sha256(json.dumps(etiquetas).encode('utf-8')).hexdigest()[:8]}.qml")
+    qml = gpkg.with_name(f"casos_{hashlib.sha256(json.dumps([etiquetas, bordes]).encode('utf-8')).hexdigest()[:8]}.qml")
     capa.saveNamedStyle(str(qml))
     return qml
 
 
-def _puntos(ruta: Path, d: dict, destino: Path) -> bool:
-    """Escribe los puntos de las especies elegidas (limpio.csv con las correcciones aprobadas); False si no hay."""
+def _puntos(ruta: Path, d: dict, destino: Path) -> list[str]:
+    """Escribe los puntos de las especies elegidas (limpio.csv con las correcciones aprobadas) y regresa las que tienen
+    alguno, en el orden de la propuesta."""
     from mapasbio.web import _anios, _registros  # con pandas: solo si hay especies
 
     df = _registros(ruta)
@@ -149,13 +162,14 @@ def _puntos(ruta: Path, d: dict, destino: Path) -> bool:
     if d["solo_periodo"]:
         anios = [_anios([f]) for f in df["fecha"]]
         df = df[[bool(a) and a[0] >= min(d["anios"]) and a[1] <= max(d["anios"]) for a in anios]]
-    if df.empty:
-        return False
+    presentes = [e for e in d["especies"] if (df["especie"] == e).any()]
+    if not presentes:
+        return []
     archivo = destino / _PUNTOS_CSV
     archivo.parent.mkdir(parents=True, exist_ok=True)
     escribir_atomico(archivo, lambda t: df[["id_registro", "especie", "lat", "lon"]].to_csv(t, index=False,
                                                                                             encoding="utf-8"))
-    return True
+    return presentes
 
 
 def _fuente_casos(d: dict) -> tuple[str, str]:
@@ -205,9 +219,11 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
     modelo._revisar_src(destino, src)
 
     _soltar_archivos()
-    con_puntos = bool(especies) and not del_modelo and _puntos(ruta, d, destino)
+    # las que se ven en el mapa: solo esas van en el título y en el texto
+    dibujadas = especies if del_modelo or not especies else _puntos(ruta, d, destino)
+    con_puntos = bool(dibujadas) and not del_modelo
     gpkg = _unir(limites, filas, src, destino / _CASOS)
-    qml = _estilo(gpkg, _etiquetas(p["cortes"], d["medida"]))
+    qml = _estilo(gpkg, _etiquetas(p["cortes"], d["medida"]), bool(del_modelo))
     anios = f"{d['anios'][0]}–{d['anios'][-1]}" if len(d["anios"]) > 1 else str(d["anios"][0])
     fuente, licencia = _fuente_casos(d)
     registrar_capa(destino, gpkg, src, f"{registro['fuente']}; {fuente}", f"{registro['licencia']}; {licencia}")
@@ -218,8 +234,8 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
         raster = reproyectar(origen / "idoneidad.tif", src, destino / "03_capas" / "raster" / "idoneidad.tif")
         modelo._estilo("idoneidad", raster, raster.with_suffix(".qml"))
         registrar_capa(destino, raster, src, *modelo._fuente_idoneidad(m))
-        capas.append({"ruta": "03_capas/raster/idoneidad.tif", "nombre": "Idoneidad climática relativa",
-                      "estilo": "03_capas/raster/idoneidad.qml", "opacidad": 0.5})
+        capas.insert(0, {"ruta": "03_capas/raster/idoneidad.tif", "nombre": "Idoneidad climática relativa",
+                         "estilo": "03_capas/raster/idoneidad.qml"})  # abajo de los bordes de las unidades
     contexto = modelo._contexto(ruta, destino, src)
     if contexto:
         registrar_capa(destino, contexto[0], src, contexto[1]["fuente"], contexto[1]["licencia"])
@@ -235,12 +251,12 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
 
     heredadas = modelo._heredadas(ruta, destino)
     titulo = f"Casos de {d['enfermedad']} {nivel.lower()}, {anios}"
-    if especies:
-        titulo = modelo._dos_renglones(heredadas, titulo, ", ".join(f"<i>{e}</i>" for e in especies))
+    if dibujadas:
+        titulo = modelo._dos_renglones(heredadas, titulo, ", ".join(f"<i>{e}</i>" for e in dibujadas))
     if del_modelo:
         titulo = modelo._titulo(titulo, del_modelo[1]["veredicto"] == "débil")
     registros = ""
-    if especies:
+    if dibujadas:
         registros = ("Idoneidad climática relativa: no es probabilidad de presencia. " if del_modelo else
                      f"Registros: consultados en {', '.join(map(str, cfg.get('fuentes') or [])) or '(sin fuentes)'}. ")
         registros += "La superposición no mide relación entre la especie y los casos."
@@ -279,6 +295,10 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
     if marco and not QgsRectangle(*marco).contains(unidades):
         manuales.append("(MANUAL) revisar a mano: el encuadre del mapa de zoonosis deja fuera parte de las unidades; "
                         "para verlas todas, quita 'extension' (y 'escala_fija', si está) de su opciones_mapa.json")
+    faltan = [e for e in especies if e not in dibujadas]
+    if faltan:
+        manuales.append(f"(MANUAL) revisar a mano: sin registros en el periodo de los casos, no salen en el mapa de "
+                        f"zoonosis: {', '.join(faltan)}")
     huella = hashlib.sha256((carpeta / "casos.csv").read_bytes()).hexdigest()
     escribir_atomico(destino / "casos.sha256", lambda t: t.write_text(huella, encoding="utf-8"))
     return {**r, "manuales": manuales + r["manuales"]}

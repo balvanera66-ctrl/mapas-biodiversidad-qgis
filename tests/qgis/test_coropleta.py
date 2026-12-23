@@ -12,6 +12,7 @@ pytest.importorskip("qgis.core")
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 from qgis.core import QgsLayoutPoint, QgsProject, QgsUnitTypes  # noqa: E402
+from qgis.PyQt.QtCore import Qt  # noqa: E402
 
 from mapasbio.mapa_opciones import guardar_opciones, leer_opciones  # noqa: E402
 from mapasbio.proyecto import registrar  # noqa: E402
@@ -144,6 +145,28 @@ def test_sin_especie(tmp_path):
     assert not (carpeta / "mapa" / "05_mapas" / "registros.gpkg").exists()
 
 
+@pytest.mark.parametrize("fuera", [1, 2])
+def test_especie_sin_registros_en_el_periodo(tmp_path, fuera):
+    raiz, carpeta = _proyecto(tmp_path, ESPECIES[:2])
+    limpio = raiz / "02_depuracion" / "limpio.csv"
+    filas = limpio.read_text(encoding="utf-8").splitlines()
+    for i in range(3 - fuera, 3):  # las últimas `fuera` especies pedidas quedan fuera de 2023
+        filas[i] = filas[i].replace("2023-05-01", "2010-05-01")
+    limpio.write_text("\n".join(filas) + "\n", encoding="utf-8")
+    propuesta = json.loads((carpeta / "propuesta.json").read_text(encoding="utf-8"))
+    propuesta["decisiones"]["solo_periodo"] = True
+    (carpeta / "propuesta.json").write_text(json.dumps(propuesta), encoding="utf-8")
+    res = coropleta.mapa_zoonosis(raiz, carpeta)
+    p, layout = _leer(res)
+    titulo, fuentes = layout.itemById("titulo").text(), layout.itemById("fuentes").text()
+    dentro, ausentes = ESPECIES[:2 - fuera], ESPECIES[2 - fuera:2]
+    assert all(e in titulo for e in dentro) and not any(e in titulo for e in ausentes)
+    aviso = [m for m in res["manuales"] if "sin registros en el periodo" in m]
+    assert len(aviso) == 1 and all(e in aviso[0] for e in ausentes)
+    assert bool(p.mapLayersByName("Registros")) == bool(dentro)
+    assert ("Registros: consultados" in fuentes) == bool(dentro) == ("superposición" in fuentes)
+
+
 def test_con_modelo(tmp_path):
     especie = ESPECIES[0]
     raiz, carpeta = _proyecto(tmp_path, [especie], encima="modelo")
@@ -157,8 +180,16 @@ def test_con_modelo(tmp_path):
     res = coropleta.mapa_zoonosis(raiz, carpeta)
     p, layout = _leer(res)
     nombre = "Idoneidad climática relativa"
-    assert [c.name() for c in layout.itemById("mapa").layers()] == [nombre, "Por municipio"]
-    assert p.mapLayersByName(nombre)[0].opacity() == 0.5 and not p.mapLayersByName("Registros")
+    assert [c.name() for c in layout.itemById("mapa").layers()] == ["Por municipio", nombre]
+    assert p.mapLayersByName(nombre)[0].opacity() == 1 and not p.mapLayersByName("Registros")
+    render = p.mapLayersByName("Por municipio")[0].renderer()
+    simbolos = {c.value(): c.symbol().clone() for c in render.categories()}
+    lineas = {k: s.symbolLayer(0) for k, s in simbolos.items()}
+    assert all(s.symbolLayerCount() == 1 and lineas[k].layerType() == "SimpleLine" and lineas[k].drawInsidePolygon()
+               and lineas[k].width() > 0.15 for k, s in simbolos.items())  # sin relleno
+    assert [lineas[str(i)].color().name() for i in range(1, 6)] == COLORES
+    assert lineas["0"].color().name() == "#cccccc"
+    assert lineas["sin dato"].color().name() == "#777777" and lineas["sin dato"].penStyle() == Qt.DashLine
     assert "(modelo débil)" in layout.itemById("titulo").text()
     fuentes = layout.itemById("fuentes").text()
     assert "CHELSA" in fuentes and "no es probabilidad de presencia" in fuentes
