@@ -53,7 +53,7 @@ try:
         "tamano": "A4",                 # o "carta"
         "dpi": 300,
         "campo_categoria": "especie",   # colores Okabe-Ito por categoría
-        # "capas": [  # de abajo hacia arriba; por omisión, todas las de capas.json
+        # "capas": [  # de abajo hacia arriba; por omisión, las de capas.json salvo 00_originales/
         #     {"ruta": "03_capas/vector/estados.gpkg", "nombre": "Estados"},          # nombre en la leyenda
         #     {"ruta": "03_capas/raster/relieve.tif", "nombre": "Relieve", "leyenda": False},  # solo fondo
         # ],

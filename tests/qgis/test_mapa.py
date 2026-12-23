@@ -157,6 +157,23 @@ def test_capas_con_nombre_fuera_de_leyenda_y_fuentes_usadas(tmp_path):
     assert puntos.renderer().categories()[0].symbol().size() == 1.5
 
 
+def test_sin_capas_pedidas_no_dibuja_los_originales(tmp_path):
+    # el clima de CHELSA queda registrado en capas.json: se cita en el modelo, no entra en el mapa de registros
+    raiz = _proyecto(tmp_path / "proy")
+    original = raiz / "00_originales" / "capas" / "clima.geojson"
+    original.parent.mkdir(parents=True)
+    original.write_bytes((raiz / "03_capas" / "vector" / "tierra.geojson").read_bytes())
+    registro = raiz / "03_capas" / "capas.json"
+    capas = json.loads(registro.read_text(encoding="utf-8"))
+    capas.append({"ruta": "00_originales/capas/clima.geojson", "crs": "EPSG:4326", "fuente": "CHELSA",
+                  "licencia": "CC0 1.0", "fecha": "2026-12-23"})
+    registro.write_text(json.dumps(capas), encoding="utf-8")
+    res = mapa.componer_mapa(raiz, {"titulo": "Registros", "puntos": "02_depuracion/limpio.csv"})
+    p, layout = _layout(res["qgz"])
+    assert not [c for c in p.mapLayers().values() if "00_originales" in c.source()]
+    assert "CHELSA" not in layout.itemById("fuentes").text()
+
+
 def test_pie_no_choca_con_coordenadas(resultado):
     # primera corrida real: "90°0′W" bajo el mapa se encimaba con la línea del SRC
     _, layout = _layout(resultado[1]["qgz"])

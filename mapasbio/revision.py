@@ -17,6 +17,8 @@ import yaml
 
 from mapasbio.correcciones import aplicar_correcciones, coordenada_valida
 from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
+from mapasbio.mapa_opciones import ARCHIVO as OPCIONES_MAPA
+from mapasbio.mapa_textos import es_original
 from mapasbio.nom059 import consultar, mayor_riesgo, nombres_por_especie
 from mapasbio.proyecto import aprobaciones, cargar_config, clave_fuente
 from mapasbio.src import MEXICO, elegir_src
@@ -342,7 +344,7 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
     src = _src_proyecto(config)
     for c in capas:
         # los originales (clima de CHELSA) no se dibujan: se quedan en su SRC
-        if src and c.get("crs") != src and not str(c.get("ruta", "")).startswith("00_originales/"):
+        if src and c.get("crs") != src and not es_original(c):
             add("MEDIA", "SRC", f"La capa {c.get('ruta')} está en {c.get('crs')} y el proyecto usa {src}.")
     sin = [str(c.get("ruta", "?")) for c in capas if not c.get("fuente") or not c.get("licencia")]
     if sin:
@@ -423,8 +425,15 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         frases.append("Los registros de presencia se obtuvieron de " + "; ".join(partes) + ".")
 
     capas, err = _json(ruta / "03_capas" / "capas.json", list)
+    opciones, err_opc = _json(ruta / OPCIONES_MAPA, dict)
+    pendientes |= err_opc is not None
+    pedidas = (opciones or {}).get("capas")
+    pedidas = {(ruta / str(p.get("ruta") if isinstance(p, dict) else p).split("|")[0]).resolve()
+               for p in (pedidas if isinstance(pedidas, list) else [])}
+    # un original (p. ej. el clima bajado) solo se cita si se pidió en el mapa
     citas = list(dict.fromkeys(f"{c.get('fuente')} ({c.get('licencia')})" for c in capas or []
-                               if isinstance(c, dict) and c.get("fuente")))
+                               if isinstance(c, dict) and c.get("fuente")
+                               and (not es_original(c) or (ruta / str(c.get("ruta"))).resolve() in pedidas)))
     if citas:
         frases.append("Capas geográficas: " + "; ".join(citas) + ".")
 

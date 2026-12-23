@@ -84,7 +84,7 @@ finally:
   se niegan a escribir en `00_originales/`.
 - Registra con `registrar_capa(RUTA, capa, crs, fuente, licencia)` **solo las capas finales**,
   con el SRC del proyecto: el revisor compara cada `crs` de `03_capas/capas.json` con el del
-  proyecto. Si no sabes la licencia, escribe "verificar" y dilo en el informe.
+  proyecto (menos los originales de `00_originales/`, como el clima, que registra `bajar_clima`). Si no sabes la licencia, escribe "verificar" y dilo en el informe.
 - Si el área viene como `area.poligono`, úsalo como máscara; si solo hay `bbox`, crea el
   polígono del bbox (en el mismo script, con `QgsGeometry.fromRect`) y guárdalo como
   `area_estudio.gpkg`.
@@ -96,7 +96,9 @@ finally:
   Solo trae ANP federales de México: si el área cubre otros países, dilo en el informe. Lee
   versión y licencia (CC BY-NC 2.5 MX) en el `anpmx.xml` del zip.
 - Registra con `registrar_capa` solo las capas que saldrán en el mapa (no máscaras como
-  `area_estudio.gpkg`): "Fuentes" del mapa y el párrafo de métodos citan `capas.json`.
+  `area_estudio.gpkg`): "Fuentes" del mapa y el párrafo de métodos citan `capas.json`. La excepción es el clima: queda
+  registrado aunque no salga en el mapa, y sus originales solo se dibujan y citan ahí si se piden en
+  `opciones["capas"]`.
 - Guarda un estilo `.qml` junto a cada capa final (`capa.saveNamedStyle(ruta.qml)`, mismo nombre que
   el archivo): QGIS lo carga solo al abrirla y el mapa no queda con colores al azar.
 - **Valores de raster en los puntos** (si el usuario los pidió): en el mismo tipo de script usa

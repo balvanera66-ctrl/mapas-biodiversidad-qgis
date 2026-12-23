@@ -304,6 +304,18 @@ def test_metodos_cita_capas_fechas_unicas_y_marcas_conservadas(tmp_path):
     assert "se conservaron por decisión de los autores" in m
 
 
+def test_metodos_cita_originales_solo_si_se_pidieron(tmp_path):
+    p = _limpio(tmp_path)
+    clima = "00_originales/capas/chelsa/bio01_ab.tif"
+    _json(p / "03_capas" / "capas.json",
+          [{"ruta": "03_capas/vector/e.gpkg", "crs": "EPSG:32616", "fuente": "INEGI", "licencia": "CC-BY"},
+           {"ruta": clima, "crs": "EPSG:4326", "fuente": "CHELSA", "licencia": "CC0 1.0"}])
+    assert "Capas geográficas: INEGI (CC-BY)." in redactar_metodos(p)
+    for pedida in (clima, {"ruta": str(p / clima), "nombre": "Temperatura"}):
+        _json(p / "05_mapas" / "opciones_mapa.json", {"capas": ["03_capas/vector/e.gpkg", pedida]})
+        assert "Capas geográficas: INEGI (CC-BY); CHELSA (CC0 1.0)." in redactar_metodos(p)
+
+
 def test_metodos_correccion_de_escritura_y_composicion_por_fuente(tmp_path):
     # segunda corrida real: "Paraphiddipus" -> "Paraphidippus" se describía como "sinónimo actualizado"
     p = _limpio(tmp_path)
