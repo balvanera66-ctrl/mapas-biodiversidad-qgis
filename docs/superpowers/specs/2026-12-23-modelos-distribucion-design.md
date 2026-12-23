@@ -1,6 +1,6 @@
 # Diseño del paso 4: modelos de distribución
 
-Fecha: 2026-12-23. Estado: por aprobar.
+Fecha: 2026-12-23. Estado: aprobado por el usuario el 2026-12-23.
 
 ## Para qué
 
@@ -86,6 +86,9 @@ La línea aprobada guarda las cuatro decisiones y un resumen de los datos. Si ca
 
 - Maxent de `elapid`, salida cloglog, semilla fija. Hasta 10 000 puntos de comparación, uno por cuadro, tomados de
   cuadros con registros del grupo. Los puntos y los cuadros de la especie usan la misma cuadrícula.
+- **Suavizado (agregado al planear):** en Windows, `elapid` 1.0.4 no aplica la regularización de Maxent, sino un valor
+  único que casi no cambia con el ajuste. El programa aplica la de Maxent, con un peso por función, como el paquete
+  `maxnet` de R. Así el resultado no depende de la computadora.
 - **Validación por zonas:** los registros se parten en 5 zonas geográficas; se entrena con 4 y se prueba en la que falta.
   Partir al azar haría parecer mejor el modelo, porque los puntos vecinos se parecen
   ([Roberts et al. 2017](https://www.biometrie.uni-freiburg.de/mitarbeiter/dormann/roberts-et-al-2017-ecography.pdf)).
