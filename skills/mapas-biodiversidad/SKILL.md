@@ -160,7 +160,7 @@ Todo proyecto lleva `area.bbox` (las descargas, el SRC y el mapa lo usan): nunca
 Si el usuario da un polígono, guarda su ruta en `area.poligono` y además su rectángulo envolvente
 en grados (EPSG:4326) en `area.bbox`, sacado del vector (con el Python de QGIS: extensión de la
 capa transformada a EPSG:4326); dile al usuario que lo derivaste y anótalo en la bitácora. El polígono va dentro
-del proyecto; para un modelo de distribución tiene que ser un GeoPackage (Aprobación 8, paso 2).
+del proyecto; para un modelo de distribución tiene que ser un GeoPackage (Aprobación 8, paso 3).
 
 Pregunta también **en qué carpeta** quiere el proyecto (una carpeta durable, no temporal) y si
 tiene CSV de campo. Luego crea el proyecto:
@@ -298,7 +298,7 @@ exacta que da el problema:
 `registrar(ruta, "localidades: <especie> se publican (NOM-059: <categoría>)", aprobado=True)`.
 Si la respuesta es no, **no registres esa línea**. Dile que toda la carpeta del proyecto contiene localidades y
 no debe compartirse así; lo más fácil de compartir por error es `05_mapas/mapa.png`, `mapa.pdf`, `mapa.qgz`, la
-capa "Registros" (`05_mapas/registros.gpkg`), `06_web/PRIVADO_mapa.html`, los CSV, `informes/` y `bitacora.md`. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
+capa "Registros" (`05_mapas/registros.gpkg` y, si hay, `05_mapas/registros_por_revisar*.gpkg`), `06_web/PRIVADO_mapa.html`, los CSV, `informes/` y `bitacora.md`. Puedes ofrecer quitar la especie del mapa, solo con su aprobación y motivo: borra sus puntos en la capa
 "Registros" y aprueba esos borrados con `mapasbio.correcciones.aprobar` (ver «Modo en vivo»); después vuelve a
 componer el mapa y corre `guardar_areas`. Eso la saca del mapa, la capa y las áreas, no del resto de la
 carpeta. Si es la única especie del mapa no se puede quitar (`componer_mapa` lanza "No hay puntos que mapear" y
@@ -431,12 +431,44 @@ python -X utf8 -c "import sys; print(sys.version_info >= (3, 11)); import elapid
 Tú haces las preguntas y registras las respuestas; el `modelador` hace el trabajo en tres encargos. En este orden:
 
 1. **Especie.** Pregunta cuál. Es un modelo por especie, nunca varias juntas.
-2. **Área.** Por omisión, la del proyecto. Haz las dos preguntas:
+2. **Registros reservados.** "Entre los registros de esta especie, ¿hay alguno sin publicar o cuya ubicación deba quedar
+   reservada?" Explica por qué: los archivos del modelo no llevan escritas coordenadas ni identificadores, pero con `idoneidad.tif`,
+   su copia dentro de `mapa_idoneidad/` y `modelo.json`, alguien que ya tenga casi todos los registros puede deducir el cuadro de
+   ~1 km de los que falten. Pasa con cualquier modelo que se publica junto con su método. No se ha medido si también se
+   puede con los mapas en PNG o PDF: dilo así, sin prometer que son seguros. Si dice que sí, o no sabe, que elija:
+   - **Solo con los públicos.** Pregunta cuáles son los reservados. Si hay correcciones pendientes, primero se aprueban o se
+     rechazan. Copia la carpeta del proyecto, sin `07_modelos/<especie>/`, y sigue en la copia todos los pasos que faltan, también
+     el `revisor` del final; el proyecto original no se toca. En la copia corre `scripts/NN_solo_publicos.py`:
+
+     ```python
+     from pathlib import Path
+     import pandas as pd
+     from mapasbio.correcciones import MANUALES, aplicar_correcciones, leer
+     from mapasbio.proyecto import registrar
+
+     COPIA = Path(r"<copia del proyecto>")
+     limpio = COPIA / "02_depuracion" / "limpio.csv"
+     df = aplicar_correcciones(pd.read_csv(limpio, dtype=str, keep_default_na=False, encoding="utf-8"), leer(COPIA, MANUALES))
+     reservados = df["fuente"].isin(["<fuente>"])  # o df["id_registro"].isin(["<id>", ...])
+     df[~reservados].to_csv(limpio, index=False, encoding="utf-8")
+     (COPIA / MANUALES).unlink(missing_ok=True)  # ya están aplicadas
+     registrar(COPIA, f"copia para el modelo: se quitaron {reservados.sum()} registros reservados")
+     ```
+
+     De la copia solo se entrega `07_modelos/<especie>/`: lo demás todavía trae los registros reservados. Del párrafo de métodos
+     que salga ahí se usa solo la parte del modelo; el resto habla de los registros del proyecto original.
+   - **Con todos.** Entonces no se entrega la carpeta `07_modelos/<especie>/` ni ninguno de sus `.tif`, `.json` o `.qgz`.
+
+   Registra la respuesta en el proyecto original y, si hay copia, también en ella:
+   `registrar(ruta, "registros reservados en el modelo de <especie>: <respuesta>", aprobado=True)`, donde la respuesta es
+   `no hay`, `se usan solo los públicos, en una copia del proyecto` o `se usan todos y la carpeta no se entrega`.
+3. **Área.** Por omisión, la del proyecto. Haz las dos preguntas:
    - "¿La especie pudo llegar a toda esta área?" Si una barrera (un mar, una sierra, un río) se lo impidió, el modelo tomaría
      como mal clima lugares a los que nunca llegó. Si dice que no, propón un polígono solo con la parte a la que pudo llegar, del usuario
      o hecho por `capas`. Antes de pedir el sí, dile que `area.poligono` es de todo el proyecto: los registros y mapas ya hechos se
      quedan como están, pero si se repiten las capas o la depuración usarán el polígono nuevo, y los modelos de otras especies
-     quedarán atrasados. Si ya hay otra especie con modelo y necesita otra área, haz este en una copia del proyecto. Con su sí,
+     quedarán atrasados. Si ya hay otra especie con modelo y necesita otra área, haz este en una copia del proyecto y quita de la
+     copia `07_modelos/<la otra especie>/`, que ahí quedaría atrasada; el original no se toca. Con su sí,
      ponlo en `area.poligono` de `proyecto.yaml`, sin tocar `area.bbox`, y registra
      `registrar(ruta, "área del proyecto para el modelo: <polígono> (antes: <valor anterior o vacío>)", aprobado=True)`.
    - "¿Vive también fuera de ella?" Si dice que sí, el modelo solo vale dentro del área y el título de los mapas lo dirá:
@@ -448,14 +480,14 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
 
    Registra las respuestas, también un "no sé":
    `registrar(ruta, "área del modelo de <especie>: pudo llegar a toda: <respuesta>; vive también fuera: <respuesta>", aprobado=True)`.
-3. **Uso comercial.** "¿El uso es comercial?" (cobrar por el estudio o el mapa cuenta). Si dice que sí, corre primero
+4. **Uso comercial.** "¿El uso es comercial?" (cobrar por el estudio o el mapa cuenta). Si dice que sí, corre primero
    `scripts/NN_licencias.py` (Aprobación 7, paso 2), que solo consulta las que falten. Si hay registros que no lo permiten,
    la propuesta se detiene con la lista y dos líneas: que tiene permiso para todo lo listado, o que se quita. Pregunta cuál y
    registra solo esa, copiada tal cual del mensaje; si no sabe, ofrece quitarlos. Las capas que saldrán en los mapas (límites
    y mapa de ubicación) no se revisan solas: mira su licencia en `03_capas/capas.json`. Si alguna no permite uso comercial o no se sabe, el usuario elige:
    conseguir permiso, usar otra capa que lo permita (p. ej. Natural Earth, de dominio público) o no hacer los mapas. Decídanlo antes
-   de la propuesta, porque la capa de límites es la de tierra firme del paso 4. No es una opinión legal.
-4. **Propuesta.** Hace falta una capa de tierra firme: polígonos en GeoPackage (si no, se convierte igual que el área), registrada en `capas.json`, p. ej. los estados de
+   de la propuesta, porque la capa de límites es la de tierra firme del paso 5. No es una opinión legal.
+5. **Propuesta.** Hace falta una capa de tierra firme: polígonos en GeoPackage (si no, se convierte igual que el área), registrada en `capas.json`, p. ej. los estados de
    INEGI. El modelo solo cubre la parte del área que esa capa toca; si no hay una, pídela a `capas`. Avisa que la primera vez se
    bajan de internet 15 capas de clima y datos de GBIF, y pide la propuesta al `modelador`. Muéstrala en una tabla:
 
@@ -467,16 +499,19 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
 
    Muestra también todos los avisos. Pregunta si alguna variable importa en especial para la biología de la especie y si el
    grupo le parece bien. Si ningún grupo cumple, enseña las opciones con su porcentaje y que elija. Si cambia algo, pide la
-   propuesta otra vez y vuelve a mostrarla. Con menos de 20 cuadros no se puede modelar: ofrece quedarse con el mapa de registros.
-5. **Línea aprobada.** Solo con el sí a la tabla:
+   propuesta otra vez y vuelve a mostrarla. Si la especie ya tiene un modelo aprobado y al día, la propuesta se detiene sin cambiar
+   nada: explica que volver a proponer puede dejarlo atrasado y que, aun con las mismas decisiones, quizá haya que aprobar y
+   ajustar otra vez. Solo con su sí, pídela con `rehacer=True`. Con menos de 20 cuadros no se puede modelar: ofrece quedarse con el mapa de registros.
+6. **Línea aprobada.** Solo con el sí a la tabla:
    `registrar(ruta, mapasbio.modelo.linea_modelo(ruta, "<especie>"), aprobado=True)`. Vale para esos datos y esas decisiones: si
    algo cambia, se propone y se pregunta de nuevo.
-6. **Corrida.** Pide el ajuste al `modelador` y muestra el veredicto con su explicación. Con "no usar" o "no se modela" no hay
-   mapas: explica qué puede hacer y termina en el paso 8. No propongas cambiar variables, grupo o área solo para que salga mejor.
+7. **Corrida.** Pide el ajuste al `modelador` y muestra el veredicto con su explicación. Con "no usar" o "no se modela" no hay
+   mapas: explica qué puede hacer y termina en el paso 9. No propongas cambiar variables, grupo o área solo para que salga mejor.
    Si quedan `mapa_idoneidad/` o `mapa_muestreo/` de una corrida anterior y no se van a rehacer, pregunta si se apartan o se borran, y
    registra la respuesta como `(APROBADO)`. Para apartarlas, muévelas fuera de `07_modelos/<especie>/` (p. ej. a `mapas_anteriores/`).
-   Mientras estén, la carpeta no se entrega.
-7. **Antes de los mapas para publicar.** "¿Se colecta o se vende?" Los mapas y las zonas para muestrear pueden guiar a quien
+   Mientras estén, la carpeta no se entrega. Si el informe dice que `metodos.md` quedó en `metodos_anterior.md`, avisa al usuario: ahí
+   está lo que haya escrito.
+8. **Antes de los mapas para publicar.** "¿Se colecta o se vende?" Los mapas y las zonas para muestrear pueden guiar a quien
    saquea. Si dice que sí, o si `nom059` de `modelo.json` no es `null`, adviértelo y pregunta si aun así se publican. Solo con el sí:
    - En la NOM-059: `registrar(ruta, "modelo: el mapa de <especie> se publica (NOM-059)", aprobado=True)`, con ese texto exacto.
    - Si no está en la norma: `registrar(ruta, "modelo: el mapa de <especie> se publica (se colecta o se vende)", aprobado=True)`.
@@ -486,14 +521,17 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
    Si dice "no sé", tampoco se hacen los mapas para publicar hasta tener una respuesta: puede preguntar a un especialista del grupo.
 
    Después pide los mapas al `modelador`. También en modo en vivo los corre él, fuera de QGIS y con su Python: no uses `execute_code`. Si la especie vive también fuera del área, dale el nombre para el título.
-8. **Aprobación.** Muestra otra vez el veredicto y, si los hay, los dos mapas (`mapa_idoneidad/05_mapas/mapa.png` y
+9. **Aprobación.** Muestra otra vez el veredicto y, si los hay, los dos mapas (`mapa_idoneidad/05_mapas/mapa.png` y
    `mapa_muestreo/05_mapas/mapa.png`; léelos con Read). Recuerda que las zonas para muestrear no consideran caminos, permisos,
    propiedad ni seguridad. Ajusta lo que pida y, con el sí:
-   `registrar(ruta, "modelo aprobado: <especie> (<veredicto>)", aprobado=True)`.
+   `registrar(ruta, mapasbio.modelo.linea_final(mapasbio.modelo.carpeta(ruta, "<especie>")), aprobado=True)`. Vale solo para ese
+   modelo: si se repite con otros datos u otras decisiones, se aprueba de nuevo.
 
 Al final vuelve a correr el `revisor`: su tema "Modelo" avisa si algo quedó atrasado o sin aprobar, y suma el modelo a los
 métodos. Dile al usuario que `07_modelos/<especie>/metodos.md` trae las referencias, los límites y la tabla ODMAP, con partes "por
-completar" que solo sabe el autor. Que las complete en una copia: si se repite el ajuste, el archivo se rehace.
+completar" que solo sabe el autor. Que las complete en una copia con otro nombre: si se repite el ajuste, el archivo se
+hace de nuevo y el anterior, si tenía cambios, queda en `metodos_anterior.md`. Recuérdale lo que se decidió en el paso 2 sobre
+entregar la carpeta: sin registros reservados se puede entregar; si el modelo usa alguno, no.
 `02_depuracion/secreto_modelos.txt` no se enseña, no se borra y no se entrega.
 
 ## Al terminar

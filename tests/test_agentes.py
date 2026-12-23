@@ -131,6 +131,8 @@ def _definiciones(modulo: str) -> dict:
     for n in arbol.body:  # lo que el módulo importa también se puede importar de él
         if isinstance(n, ast.ImportFrom):
             d.update({a.asname or a.name: None for a in n.names})
+        elif isinstance(n, ast.Assign):  # constantes
+            d.update({t.id: None for t in n.targets if isinstance(t, ast.Name)})
     return d
 
 
@@ -159,12 +161,22 @@ def test_codigo_de_la_skill_y_del_modelador_usa_nombres_que_existen():
 def test_aprobacion_8_en_orden():
     skill = SKILL.read_text(encoding="utf-8")
     ap8 = " ".join(skill.split("## Aprobación 8 — ")[1].split("\n## ")[0].split())
-    pasos = ["3.11", "[modelos]", "**Especie.**", "¿La especie pudo llegar a toda esta área?", "¿Vive también fuera de ella?",
+    pasos = ["3.11", "[modelos]", "**Especie.**", "¿hay alguno sin publicar", "¿La especie pudo llegar a toda esta área?", "¿Vive también fuera de ella?",
              "¿El uso es comercial?", "| Decisión |", "mapasbio.modelo.linea_modelo(ruta,", "¿Se colecta o se vende?",
-             "modelo: el mapa de <especie> se publica (NOM-059)", '"modelo aprobado: <especie> (<veredicto>)"']
+             "modelo: el mapa de <especie> se publica (NOM-059)", "mapasbio.modelo.linea_final("]
     assert all(p in ap8 for p in pasos), [p for p in pasos if p not in ap8]
     assert [ap8.index(p) for p in pasos] == sorted(ap8.index(p) for p in pasos)
     assert "modelos de distribución, zoonosis" not in " ".join(skill.split())  # ya no es un pendiente
+
+
+def test_no_se_promete_que_la_carpeta_del_modelo_es_segura():
+    ap8 = " ".join(SKILL.read_text(encoding="utf-8").split("## Aprobación 8 — ")[1].split("\n## ")[0].split())
+    modelador, readme = (" ".join((RAIZ / a).read_text(encoding="utf-8").split()) for a in ("agents/modelador.md", "README.md"))
+    for texto in (ap8, modelador, readme):
+        assert "deducir el cuadro de ~1 km" in texto and "no se ha medido" in texto.lower()
+        assert "se puede entregar: no lleva coordenadas" not in texto
+    assert "registros reservados en el modelo de <especie>:" in ap8
+    assert "rehacer=True" in ap8 and "rehacer=" in modelador
 
 
 def test_modelador_dice_los_limites():

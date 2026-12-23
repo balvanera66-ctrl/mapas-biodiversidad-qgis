@@ -108,7 +108,7 @@ A partir de tus registros depurados y del clima, el modelo (Maxent, con el paque
 adecuadas para una especie. Tú apruebas antes el área, las variables y el grupo de comparación. El resultado queda en
 `07_modelos/<especie>/`:
 
-- un mapa de idoneidad y otro de zonas para muestrear: buen clima donde nadie ha registrado el grupo de la especie;
+- un mapa de idoneidad y otro de zonas para muestrear: buen clima donde GBIF no tiene registros del grupo de la especie;
 - `metodos.md`, con el párrafo para el artículo, los límites, las referencias y la tabla ODMAP;
 - la validación, con un veredicto: útil, débil, no usar o no se modela. Si no se debe usar, lo dice y no hace mapas.
 
@@ -119,6 +119,10 @@ Ten en cuenta:
 - Usa el clima de CHELSA 1981–2010 (~1 km). No incluye vegetación, uso de suelo ni clima futuro.
 - Las zonas para muestrear no consideran caminos, permisos, propiedad ni seguridad.
 - Solo vale dentro del área de estudio, y necesita registros en al menos 20 cuadros de ~1 km.
+- Los archivos del modelo no llevan escritas las coordenadas de tus registros, pero con `idoneidad.tif`, su copia dentro de
+  `mapa_idoneidad/` y `modelo.json`, alguien que ya tenga casi todos los registros puede deducir el cuadro de ~1 km de los que
+  falten. No se ha medido si también se puede con los mapas en PNG o PDF. Si tienes registros sin publicar o con ubicación
+  reservada, Claude te pregunta antes: el modelo se hace solo con los públicos o la carpeta no se entrega.
 - La primera vez baja 15 capas de clima recortadas a tu área.
 
 ## Estructura de un proyecto

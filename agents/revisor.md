@@ -54,7 +54,8 @@ registros o es la privada guardada con ese nombre, MEDIA si una página está at
 el motivo y lo que hay que correr); y, si hay modelos en `07_modelos/`, tema "Modelo": ALTA si `modelo.json` está
 dañado, si falta aprobar sus decisiones o que se publique el mapa de una especie de la NOM-059, o si quedan mapas que no son
 del modelo de hoy o de un modelo con veredicto "no usar" o "no se modela"; MEDIA si el modelo está atrasado, no se puede
-comprobar, es débil o le falta el párrafo de `metodos.md`. Una carpeta con solo la propuesta no es un problema. No necesita `elapid`.
+comprobar, es débil, le falta el párrafo de `metodos.md` o, con veredicto "útil" o "débil", la aprobación final (el detalle da
+la línea exacta). Una carpeta con solo la propuesta no es un problema. No necesita `elapid`.
 La NOM-059 solo aplica en México y no estar en sus listas no significa que la especie no esté en riesgo.
 
 ## Paso 3 — Revisión a mano (solo leer)
