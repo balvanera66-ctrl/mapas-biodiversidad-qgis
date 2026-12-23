@@ -30,7 +30,7 @@ def test_boyce_a_mano():
     assert maxent.boyce(np.full(50, 0.3), np.full(9, 0.3)) == 0.0
 
 
-def test_boyce_como_ecospat():
+def test_boyce_ventana_por_ventana():
     """Contra la definición, ventana por ventana, con huecos en el fondo y presencias donde no hay fondo."""
     rng = np.random.default_rng(3)
     fondo = np.r_[rng.uniform(0, 0.3, 40), rng.uniform(0.55, 0.8, 40)]
@@ -237,6 +237,13 @@ def test_veredicto(cuadros, m, esperado):
     assert bool(motivos) == (cual != "útil")
 
 
+def test_motivos_no_se_contradicen():
+    """El número redondeado no puede cumplir el corte que el motivo dice que no cumple."""
+    motivos = maxent.veredicto(60, medidas(auc=0.698, boyce=0.498, omision=0.252))[1]
+    assert motivos == ["AUC de 0.698, menor de 0.700", "Boyce de 0.498, menor de 0.500", "omisión de 25.2 %, mayor de 25 %"]
+    assert maxent.veredicto(60, medidas(auc=0.598))[1] == ["AUC de 0.598, menor de 0.600"]
+
+
 def test_sin_elapid(monkeypatch):
     real = builtins.__import__
 
@@ -347,6 +354,44 @@ def test_repetible(elapid):
     X, _, especie, grupo, *_ = virtual(1, 200, 2000)
     a, b = (maxent.nuevo(TODAS, 1).fit(*datos(X, especie, grupo)).predict(X) for _ in range(2))
     assert (a == b).all()
+
+
+def montana(semilla, ancho, presencias=60, fondo=5000):
+    """Doce variables correlacionadas y una especie que solo vive en un rango angosto de dos de ellas."""
+    from scipy.ndimage import gaussian_filter
+    rng = np.random.default_rng(semilla)
+
+    def capa(suave):
+        a = gaussian_filter(rng.normal(size=(LADO, LADO)), suave, mode="wrap")
+        return ((a - a.mean()) / a.std()).ravel()
+
+    altitud, humedad = capa(12), capa(15)
+    X = pd.DataFrame({f"bio{i:02d}": (-1) ** i * altitud * rng.uniform(0.5, 1) + humedad * rng.uniform(0, 0.8)
+                      + 0.3 * capa(6) for i in range(1, 13)})
+    X = (X - X.mean()) / X.std()
+    p = np.exp(-((X["bio01"] - 1.8) ** 2) / (2 * ancho ** 2) - (X["bio02"] + 1) ** 2 / (32 * ancho ** 2)).to_numpy()
+    especie = rng.choice(LADO ** 2, presencias, replace=False, p=p / p.sum())
+    return X, especie, rng.choice(LADO ** 2, fondo, replace=False)
+
+
+@pytest.mark.parametrize("semilla", range(1, 7))
+def test_nicho_angosto(elapid, semilla):
+    """Una microendémica se separa casi por completo del fondo; el ajuste debe llegar igual al mínimo."""
+    X, especie, fondo = montana(semilla, 0.15)
+    p = maxent.nuevo(CUADRATICAS, 1).fit(*datos(X, especie, fondo)).predict(X)
+    assert np.isfinite(p).all() and maxent._auc(p[fondo], p[especie]) > 0.95
+
+
+@pytest.mark.parametrize("b", [-2000.0, 2000.0])
+def test_idoneidad_casi_cero_en_el_fondo(elapid, monkeypatch, b):
+    """exp(-2000) baja a 0 y exp(2000) no cabe: el límite de x·log(x) es 0, no NaN."""
+    monkeypatch.setattr(maxent, "_minimizar", lambda *a: np.array([b]))
+    X = pd.DataFrame({"bio01": np.r_[0.0, 1.0, np.linspace(0, 1, 11)]})
+    m = maxent.nuevo(["linear"], 1).fit(X, np.r_[1, 1, np.zeros(11, int)])
+    # todo el peso queda en un punto del fondo: entropía 0 y ahí 1 - exp(-1)
+    esperado = np.zeros(11)
+    esperado[0 if b < 0 else -1] = 1 - np.exp(-1)
+    assert m.predict(X)[2:] == pytest.approx(esperado, abs=1e-12)
 
 
 def test_variable_constante(elapid):

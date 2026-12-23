@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
-modelos = ["elapid>=1.0.4,<2; python_version >= '3.11'"]
+modelos = ["elapid>=1.0.4,<2; python_version >= '3.11'", "scipy>=1.15; python_version >= '3.11'"]
 
 [tool.setuptools]
 packages = ["mapasbio", "mapasbio.qgis"]

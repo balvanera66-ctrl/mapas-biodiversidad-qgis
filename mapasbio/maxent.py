@@ -47,16 +47,17 @@ def _minimizar(f, y, w, r) -> np.ndarray:
     t = np.full(len(y), b0)
     lasso = Lasso(precompute=True, warm_start=True, tol=1e-9, max_iter=10_000)
     for _ in range(_VUELTAS):
-        p = np.clip(1 / (1 + np.exp(-t)), 1e-10, 1 - 1e-10)
+        p = 1 / (1 + np.exp(-np.clip(t, -600, 600)))  # sin más recorte: movería el gradiente y no convergería
         falta = w * (p - y) / n
         gradiente = g.T @ falta
         # en el mínimo el gradiente vale -signo(b_j) donde b_j != 0 y está entre -1 y 1 en lo demás
         if max(np.where(b != 0, np.abs(gradiente + np.sign(b)), np.abs(gradiente) - 1).max(), abs(falta.sum())) < 1e-3:
             return b / r
-        h = w * p * (1 - p)
+        curva = np.maximum(p * (1 - p), 1e-16)  # solo cambia el paso, no el mínimo al que se llega
+        h = w * curva
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)  # quien decide es la condición de arriba
-            lasso.set_params(alpha=n / h.sum()).fit(g, t + (y - p) / (p * (1 - p)), sample_weight=h)
+            lasso.set_params(alpha=n / h.sum()).fit(g, t + (y - p) / curva, sample_weight=h)
         antes, paso = objetivo(b, t), 1.0
         while True:
             b_, b0_ = b + paso * (lasso.coef_ - b), b0 + paso * (lasso.intercept_ - b0)
@@ -96,13 +97,20 @@ def nuevo(funciones: list[str], suavizado: float, semilla: int = 1):
             self.estimator = _Regresion(self)
 
         def fit(self, x, y, **otros):
-            super().fit(_numeros(x), y, **otros)
-            if not np.isfinite([self.alpha_, self.entropy_]).all():
-                raise RuntimeError("el modelo dio valores fuera de rango")
+            x = _numeros(x)
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                super().fit(x, y, **otros)
+            # elapid hace exp y luego log: si la idoneidad del fondo baja a 0, da NaN. Aquí 0·log(0) = 0
+            e = self.transformer.transform(x[np.asarray(y) == 0]) @ self.beta_scores_
+            q = np.exp(e - e.max())
+            self.alpha_ = -(e.max() + np.log(q.sum()))
+            q = q[q > 0] / q.sum()
+            self.entropy_ = -(q * np.log(q)).sum()
             return self
 
         def predict(self, x):
-            return super().predict(_numeros(x))
+            with np.errstate(over="ignore"):  # exp muy grande es infinito y la idoneidad, 1
+                return super().predict(_numeros(x))
 
     return _Maxent(feature_types=list(funciones), beta_multiplier=float(suavizado), random_state=semilla,
                    transform="cloglog", clamp=True, class_weights=100, use_sklearn=True)
@@ -120,7 +128,7 @@ def _auc(pred_fondo, pred_presencias) -> float:
 
 
 def boyce(pred_fondo, pred_presencias) -> float:
-    """Índice de Boyce continuo (Hirzel et al. 2006), calculado como `ecospat`; 0.0 si no hay variación."""
+    """Índice de Boyce continuo (Hirzel et al. 2006), 101 ventanas de un décimo del rango; 0.0 si no hay variación."""
     fondo, presencias = np.sort(pred_fondo), np.sort(pred_presencias)
     minimo, maximo = min(fondo[0], presencias[0]), max(fondo[-1], presencias[-1])
     ancho = (maximo - minimo) / 10
@@ -135,7 +143,7 @@ def boyce(pred_fondo, pred_presencias) -> float:
 
     p, e = parte(presencias), parte(fondo)
     hay = (p > 0) | (e > 0)
-    # una ventana con presencias y sin fondo vale infinito, el rango más alto, como en ecospat
+    # una ventana con presencias y sin fondo vale infinito, el rango más alto
     razon = np.divide(p[hay], e[hay], out=np.full(hay.sum(), np.inf), where=e[hay] > 0).round(10)
     distinto = np.append(razon[1:] != razon[:-1], True)
     if distinto.sum() < 2:
@@ -251,19 +259,19 @@ def veredicto(cuadros: int, medidas: dict) -> tuple[str, list[str]]:
     # «not >=» y no «<»: así un valor que falte (NaN) nunca pasa por bueno
     motivos = []
     if not auc >= 0.6:
-        motivos.append(f"AUC de {auc:.2f}, menor de 0.60")
+        motivos.append(f"AUC de {auc:.3f}, menor de 0.600")
     if not b > 0:
-        motivos.append(f"Boyce de {b:.2f}, no mayor de 0")
+        motivos.append(f"Boyce de {b:.3f}, no mayor de 0")
     if motivos:
         return "no usar", motivos
     if cuadros < 50:
         motivos.append(f"solo hay {cuadros} cuadros con registros, menos de 50")
     if not auc >= 0.7:
-        motivos.append(f"AUC de {auc:.2f}, menor de 0.70")
+        motivos.append(f"AUC de {auc:.3f}, menor de 0.700")
     if not b >= 0.5:
-        motivos.append(f"Boyce de {b:.2f}, menor de 0.50")
+        motivos.append(f"Boyce de {b:.3f}, menor de 0.500")
     if not o <= 0.25:
-        motivos.append(f"omisión de {o:.0%}, mayor de 25 %")
+        motivos.append(f"omisión de {o * 100:.1f} %, mayor de 25 %")
     return ("débil" if motivos else "útil"), motivos
 
 
