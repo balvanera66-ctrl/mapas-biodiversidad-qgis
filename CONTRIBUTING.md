@@ -35,7 +35,7 @@ Q=$(cygpath -m -s "/c/Program Files/QGIS 3.44.16")   # forma corta, sin espacios
 "$Q/bin/python-qgis-ltr.bat" "$(cygpath -m "$(pwd)")/correr_en_qgis.py" -m pytest tests/qgis -q
 ```
 
-No uses `PYTHONPATH` (el `.bat` de QGIS lo borra) ni un `venv` creado con el Python de QGIS (su `python.exe` no arranca sin las variables del `.bat`). Las pruebas de satélite necesitan `rasterio` y se corren con el Python normal. Todo esto se comprobó con QGIS 3.44.16: 231 pruebas de QGIS pasan (y 701 con el Python normal, 60 omitidas; con `elapid`, 753 y 8 omitidas). Si repartes las de QGIS en varios procesos, da a cada uno su propia carpeta en `TEMP` y `TMP`: compartiéndola, QGIS a veces no puede guardar `mapa.qgz`.
+No uses `PYTHONPATH` (el `.bat` de QGIS lo borra) ni un `venv` creado con el Python de QGIS (su `python.exe` no arranca sin las variables del `.bat`). Las pruebas de satélite necesitan `rasterio` y se corren con el Python normal. Todo esto se comprobó con QGIS 3.44.16: 247 pruebas de QGIS pasan (y 770 con el Python normal, 53 omitidas; con `elapid` no se volvió a medir tras el paso 5). Si repartes las de QGIS en varios procesos, da a cada uno su propia carpeta en `TEMP` y `TMP`: compartiéndola, QGIS a veces no puede guardar `mapa.qgz`.
 
 Esto nunca modifica el intérprete propio de QGIS; todo se instala en `.venv-qgis/`.
 
