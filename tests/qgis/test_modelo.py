@@ -115,7 +115,7 @@ def test_mapas_modelo(hecho):
         assert "CHELSA" in fuentes and "CC0" in fuentes and "Anura" in fuentes and "INEGI (2016) (Libre uso MX)" in fuentes
         assert "No es probabilidad de presencia" in fuentes and "GBIF (1)" not in fuentes
         assert "decorativo" not in layout.itemById("autor").text()
-        assert layout.itemById("leyenda").title() == "Simbología" and layout.itemById("leyenda").hasBackground()
+        assert layout.itemById("leyenda").title() == "Simbología" and not layout.itemById("leyenda").hasBackground()
         assert not any("anda" in str(t) or "Band" in str(t) for n in _nodos(layout.itemById("leyenda")) for t in n)
         assert all(c.crs().authid() == "EPSG:32616" for c in p.mapLayers().values())
 

@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+import zipfile
 from datetime import date
 from pathlib import Path
 
@@ -554,6 +555,16 @@ def _borrar_registros(qp: QgsProject, proyecto: Path, avisar) -> None:
                          "capas que lo usan, ciérralo en otros programas y vuelve a correr componer_mapa")
 
 
+def _trae_registros(qgz: Path) -> bool:
+    """El .qgz tiene la capa Registros (también renombrada); uno que no se puede leer cuenta como que sí."""
+    try:
+        with zipfile.ZipFile(qgz) as z:
+            xml = b"".join(z.read(n) for n in z.namelist() if n.endswith(".qgs"))
+    except (OSError, zipfile.BadZipFile):
+        return True
+    return b"registros.gpkg" in xml or b"<layername>Registros</layername>" in xml
+
+
 def _recargar(capa: QgsVectorLayer) -> None:
     if capa.isEditable():  # ediciones sin guardar ya decididas (aprobadas o rechazadas)
         capa.rollBack()
@@ -969,6 +980,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         guardar_opciones(proyecto, opciones)
     if not con_puntos:
         _borrar_registros(qp, proyecto, avisar)
+        manuales += [f"{f.relative_to(proyecto).as_posix()} es un respaldo que guarda el mapa con puntos: no lo compartas"
+                     for f in sorted(salida.rglob("*.qgz")) if f != qgz and _trae_registros(f)]
     if v1:
         que = ("composición rehecha sin estado anterior (faltaba 05_mapas/estado/aplicado.json)" if habia_foto
                else "composición de la v1 rehecha")

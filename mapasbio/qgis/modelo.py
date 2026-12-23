@@ -164,7 +164,6 @@ def _opciones(ruta: Path, destino: Path, especie: str, texto: str, raster: Path,
     capas = [{"ruta": f"03_capas/raster/{raster.name}", "nombre": texto, "estilo": f"03_capas/raster/{raster.stem}.qml"},
              {"ruta": "03_capas/vector/limites.gpkg", "nombre": "Límites", "estilo": "03_capas/vector/limites.qml"}]
     return {**{k: v for k, v in calculado.items() if v}, **o, "mostrar_puntos": False, "capas": capas,
-            "leyenda": {**(o.get("leyenda") or {}), "fondo": True},  # puede quedar encima de la costa
             "titulo": f'<i>{especie}</i>\n<span style="font-size:{round(tamano * 0.55)}pt">{texto}</span>'}
 
 

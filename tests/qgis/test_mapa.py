@@ -1,5 +1,6 @@
 import csv
 import json
+import shutil
 import struct
 import zipfile
 
@@ -949,9 +950,16 @@ def test_quitar_y_volver_a_poner_los_puntos(tmp_path):
     for nombre in ("registros.gpkg", "estado/puntos.csv", "estado/capa.csv", "estado/rechazadas.csv"):
         assert not (raiz / "05_mapas" / nombre).exists()
     assert _con_rastro(raiz / "05_mapas", (*ids, adentro)) == set()
-    # el respaldo solo guarda la extensión de la capa; la corrida siguiente lo reemplaza
+    # el respaldo del usuario se queda (guarda la extensión de la capa) y se avisa hasta que deja de traerla
     assert _con_rastro(raiz / "05_mapas", orillas) <= {"mapa_anterior.qgz"}
-    mapa.componer_mapa(raiz, exportar=False)
+    estado = raiz / "05_mapas" / "estado"
+    shutil.copy2(estado / "mapa_anterior.qgz", estado / "mapa_v1.qgz")
+    aviso = "05_mapas/estado/{} es un respaldo que guarda el mapa con puntos: no lo compartas".format
+    assert aviso("mapa_anterior.qgz") in r["manuales"]
+    r = mapa.componer_mapa(raiz, exportar=False)
+    assert [x for x in r["manuales"] if "respaldo" in x] == [aviso("mapa_v1.qgz")]
+    (estado / "mapa_v1.qgz").unlink()
+    assert mapa.componer_mapa(raiz, exportar=False)["manuales"] == []
     assert _con_rastro(raiz / "05_mapas", (*ids, adentro, *orillas)) == set()
 
     guardar_opciones(raiz, {**opciones, "mostrar_puntos": True})
