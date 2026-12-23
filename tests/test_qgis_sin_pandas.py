@@ -11,7 +11,7 @@ for nombre in ("qgis", "qgis.core", "qgis.PyQt", "qgis.PyQt.QtCore", "qgis.PyQt.
     m.__getattr__ = lambda attr: MagicMock()  # QGIS falso: cualquier nombre existe
     sys.modules[nombre] = m
 sys.modules["pandas"] = None  # import pandas -> ImportError
-import mapasbio.qgis.capas, mapasbio.qgis.mapa, mapasbio.qgis.web
+import mapasbio.qgis.capas, mapasbio.qgis.mapa, mapasbio.qgis.modelo, mapasbio.qgis.web
 """
 
 

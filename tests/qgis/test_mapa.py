@@ -9,7 +9,9 @@ pytest.importorskip("qgis.core")
 
 import yaml  # noqa: E402
 from qgis.core import QgsProject, QgsRectangle  # noqa: E402
+from qgis.PyQt.QtGui import QImage  # noqa: E402
 
+from mapasbio.mapa_opciones import guardar_opciones  # noqa: E402
 from mapasbio.qgis import mapa  # noqa: E402
 
 
@@ -873,3 +875,58 @@ def test_escala_fija_sobre_zoom_a_mano_avisa(tmp_path):
     _, layout = _layout(qgz)
     assert abs(layout.itemById("mapa").scale() - 2000000) < 1
     assert not any("revisar a mano" in m for m in mapa.componer_mapa(raiz, exportar=False)["manuales"])
+
+
+_SIN_PUNTOS = {"titulo": "T", "mostrar_puntos": False, "extension": [200000, 2200000, 420000, 2440000]}
+
+
+def test_sin_puntos(tmp_path):
+    raiz = _proyecto(tmp_path)
+    (raiz / "02_depuracion" / "limpio.csv").unlink()  # no se lee
+    with pytest.raises(ValueError, match="'extension'"):
+        mapa.componer_mapa(raiz, {"titulo": "T", "mostrar_puntos": False}, exportar=False)
+    with pytest.raises(ValueError, match="mostrar_puntos"):
+        mapa.componer_mapa(raiz, {**_SIN_PUNTOS, "mostrar_puntos": "no", "puntos": "x.csv"}, exportar=False)
+    r = mapa.componer_mapa(raiz, _SIN_PUNTOS)
+    assert r["faltantes"] == [] and r["png"].exists()
+    assert not list(raiz.rglob("registros.gpkg")) and not list(raiz.rglob("puntos.csv"))
+    ids = []
+    for _ in range(2):  # la segunda corrida actualiza sin duplicar ni soltar capas
+        p, layout = _layout(r["qgz"])
+        assert [c.name() for c in p.mapLayers().values()] == ["tierra"]
+        assert [c.name() for c in layout.itemById("mapa").layers()] == ["tierra"]
+        ids.append(list(p.mapLayers()))
+        del p, layout
+        r = mapa.componer_mapa(raiz)
+        assert r["manuales"] == []
+    assert ids[0] == ids[1]
+
+
+def test_quitar_y_volver_a_poner_los_puntos(tmp_path):
+    raiz = _proyecto(tmp_path)
+    opciones = {**_SIN_PUNTOS, "puntos": "02_depuracion/limpio.csv"}
+    del opciones["mostrar_puntos"]
+    mapa.componer_mapa(raiz, opciones, exportar=False)
+    for valor, capas in ((False, ["tierra"]), (True, ["Registros", "tierra"])):
+        guardar_opciones(raiz, {**opciones, "mostrar_puntos": valor})
+        r = mapa.componer_mapa(raiz, exportar=False)
+        p, layout = _layout(r["qgz"])
+        assert sorted(c.name() for c in p.mapLayers().values()) == sorted(capas)
+        assert [c.name() for c in layout.itemById("mapa").layers()] == capas
+        assert [c.name() for c in layout.itemById("leyenda").model().rootGroup().findLayers()] == capas
+        assert r["manuales"] == []
+
+
+_CON_IDS = ("leyenda", "capas_mapa", "capas_ubicacion", "registros")  # llevan ids al azar: cambian en cada corrida
+
+
+def test_por_omision_igual(tmp_path):
+    escritos = []
+    for nombre, extra in (("a", {}), ("b", {"mostrar_puntos": True})):  # sin capas: QGIS les da un color al azar
+        raiz = _proyecto(tmp_path / nombre)
+        r = mapa.componer_mapa(raiz, {"titulo": "T", "puntos": "02_depuracion/limpio.csv", "capas": [], **extra})
+        aplicado = json.loads((raiz / "05_mapas" / "estado" / "aplicado.json").read_text(encoding="utf-8"))
+        assert aplicado["ids"]["registros"]
+        escritos.append(({k: v for k, v in aplicado["escrito"].items() if k not in _CON_IDS},
+                         aplicado["extension"], aplicado["fuentes"], QImage(str(r["png"]))))  # el PNG lleva la hora: se compara la imagen
+    assert escritos[0] == escritos[1]

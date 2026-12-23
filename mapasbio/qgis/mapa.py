@@ -13,6 +13,7 @@ from pathlib import Path
 from qgis.core import (
     QgsApplication,
     QgsCategorizedSymbolRenderer,
+    QgsColorRampLegendNode,
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsLayoutExporter,
@@ -28,9 +29,11 @@ from qgis.core import (
     QgsLayoutSize,
     QgsLegendRenderer,
     QgsLegendStyle,
+    QgsMapLayerLegendUtils,
     QgsMarkerSymbol,
     QgsPrintLayout,
     QgsProject,
+    QgsRasterLayer,
     QgsRectangle,
     QgsRendererCategory,
     QgsScaleBarSettings,
@@ -39,7 +42,7 @@ from qgis.core import (
     QgsVectorFileWriter,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import QSizeF, Qt
 from qgis.PyQt.QtGui import QColor, QFont
 
 from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se reexporta)
@@ -212,7 +215,7 @@ def _validar_estilo(opciones: dict, proyecto: Path) -> None:
                 and str(v.get("alineacion", "izquierda")) in _ALINEACIONES):
             mal("titulo_formato", "fuente: texto, tamano: número > 0, negrita: true/false, "
                                   "alineacion: izquierda, centro o derecha")
-    for clave in ("marco_mapa", "escala_numerica"):
+    for clave in ("marco_mapa", "escala_numerica", "mostrar_puntos"):
         if opciones.get(clave) is not None and not isinstance(opciones[clave], bool):
             mal(clave, "true o false")
     if opciones.get("escala_fija") is not None and not (num(opciones["escala_fija"]) and opciones["escala_fija"] > 0):
@@ -410,13 +413,22 @@ def _grados(mapa: QgsLayoutItemMap, crs, qp) -> QgsRectangle:
         .transformBoundingBox(mapa.extent())
 
 
-def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list) -> None:
+def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list, con_puntos: bool = True) -> None:
     """Leyenda con solo las capas del grupo "05 Mapa" (las de trabajo de otras fases no salen) y sin las
     capas de fondo (p. ej. relieve), que siguen en el mapa. El modelo queda fijo: lo rehace este código
     cuando cambia la lista de capas."""
     leyenda.setAutoUpdateModel(True)  # toma el árbol del proyecto...
     leyenda.setAutoUpdateModel(False)  # ...y lo congela
     raiz = leyenda.model().rootGroup()
+    if not con_puntos:  # sin la línea "Banda 1" que QGIS pone antes de la rampa o de las clases de un ráster
+        for nodo in raiz.findLayers():
+            if isinstance(nodo.layer(), QgsRasterLayer):
+                nodos = nodo.layer().legend().createLayerTreeModelLegendNodes(nodo)
+                QgsMapLayerLegendUtils.setLegendNodeOrder(nodo, list(range(1, len(nodos))))
+                for i, n in enumerate(nodos):
+                    if isinstance(n, QgsColorRampLegendNode):  # la de QGIS es tan baja que el 0 y el 1 casi se tocan
+                        QgsMapLayerLegendUtils.setLegendNodeSymbolSize(nodo, i, QSizeF(7, 24))
+                leyenda.model().refreshLayerLegend(nodo)
     for nodo in list(raiz.children()):
         if nodo.name() != GRUPOS["mapa"]:
             raiz.removeChildNode(nodo)
@@ -429,8 +441,9 @@ def _modelo_leyenda(leyenda: QgsLayoutItemLegend, ocultas: list) -> None:
 def _capas_de_mapas(layout, crs, puntos, extras, contexto, nuevo: bool) -> None:
     """Capas del mapa principal y del de ubicación (los que existan en la composición). El SRC del de
     ubicación solo se pone al armarlo: después puede ser otro por decisión del usuario (QGIS reproyecta)."""
-    for ident, capas in (("mapa", [puntos] + list(reversed(extras))),
-                         ("mapa_ubicacion", list(reversed(contexto)) or [puntos])):
+    puntos = [] if puntos is None else [puntos]
+    for ident, capas in (("mapa", puntos + list(reversed(extras))),
+                         ("mapa_ubicacion", list(reversed(contexto)) or puntos)):
         item = layout.itemById(ident)
         if isinstance(item, QgsLayoutItemMap):
             if nuevo or ident == "mapa":
@@ -561,7 +574,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     existe, la actualiza sin tocar los elementos que agregó el usuario; si no, la arma y pone los
     elementos manuales guardados. Las opciones viven en 05_mapas/opciones_mapa.json: con None se leen
     de ahí; con un dict se guardan (si no hay archivo) o deben coincidir con el archivo. Con
-    exportar=False no se exportan PNG ni PDF.
+    exportar=False no se exportan PNG ni PDF. Con "mostrar_puntos": false no se lee ni se dibuja ningún
+    registro: "puntos" no hace falta y "extension" sí.
     """
     proyecto = Path(ruta_proyecto)
     salida = proyecto / "05_mapas"
@@ -610,7 +624,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     elif existente != json.loads(json.dumps(opciones, default=str)):
         raise ValueError(f"Ya existe {ARCHIVO_OPCIONES} y es distinto de las opciones dadas: "
                          f"edita {ARCHIVO_OPCIONES} (o bórralo) en vez de pasar otro diccionario.")
-    for k in ("titulo", "puntos"):
+    con_puntos = opciones.get("mostrar_puntos", True) is not False
+    for k in ("titulo", "puntos" if con_puntos else "extension"):
         if not opciones.get(k):
             raise ValueError(f"Falta la opción obligatoria '{k}'.")
     for s in opciones.get("siluetas") or []:  # antes de tocar el proyecto: a medias quedaría sin terminar
@@ -706,7 +721,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
 
     def_capas = json.loads(json.dumps([pedidas, opciones.get("contexto")], default=str))
     previas = {k: [qp.mapLayer(i) for i in v] for k, v in aplicado["ids"].items()} if aplicado else {}
-    capas_cambian = (aplicado is None or aplicado["capas"] != def_capas
+    capas_cambian = (aplicado is None or aplicado["capas"] != def_capas or cambio("mostrar_puntos")
                      or any(c is None for c in previas["extras"] + previas["contexto"]))
 
     if capas_cambian:
@@ -731,21 +746,23 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     else:
         extras, contexto, ocultas = previas["extras"], previas["contexto"], []
 
-    temporal, sin_coordenadas = _puntos_temporales(proyecto, opciones["puntos"], crs_id)
-    if temporal.featureCount() == 0:
-        if sin_coordenadas:
-            raise ValueError(f"No hay puntos que mapear: las {sin_coordenadas} filas de {opciones['puntos']} no tienen "
-                             "coordenadas válidas (lat/lon vacías, no numéricas o fuera de rango).")
-        raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
-    campo = opciones.get("campo_categoria", "especie")
-    _simbologia(temporal, campo, float(opciones.get("tamano_punto", 2.4)),
-                bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)))
-    if opciones.get("color_puntos"):  # un solo color para todas las categorías
-        rend = temporal.renderer()
-        for i, cat in enumerate(rend.categories()):
-            simbolo = cat.symbol().clone()
-            simbolo.setColor(QColor(opciones["color_puntos"]))
-            rend.updateCategorySymbol(i, simbolo)
+    sin_coordenadas = 0
+    if con_puntos:
+        temporal, sin_coordenadas = _puntos_temporales(proyecto, opciones["puntos"], crs_id)
+        if temporal.featureCount() == 0:
+            if sin_coordenadas:
+                raise ValueError(f"No hay puntos que mapear: las {sin_coordenadas} filas de {opciones['puntos']} no tienen "
+                                 "coordenadas válidas (lat/lon vacías, no numéricas o fuera de rango).")
+            raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
+        campo = opciones.get("campo_categoria", "especie")
+        _simbologia(temporal, campo, float(opciones.get("tamano_punto", 2.4)),
+                    bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)))
+        if opciones.get("color_puntos"):  # un solo color para todas las categorías
+            rend = temporal.renderer()
+            for i, cat in enumerate(rend.categories()):
+                simbolo = cat.symbol().clone()
+                simbolo.setColor(QColor(opciones["color_puntos"]))
+                rend.updateCategorySymbol(i, simbolo)
 
     # Opciones, capas y estilos ya se abrieron sin error. La capa Registros de la corrida anterior se
     # conserva (la leyenda y los mapas la siguen) y se recarga tras reescribir registros.gpkg; sin
@@ -753,7 +770,10 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     # anteriores y las que el usuario agregó a mano y ya están en las opciones (no se duplican).
     try:
         puntos = (previas.get("registros") or [None])[0]
-        quitar = [] if puntos is not None else _capas_previas(qp, layout, proyecto)
+        if con_puntos or aplicado is None:
+            quitar = [] if puntos is not None else _capas_previas(qp, layout, proyecto)
+        else:
+            quitar, puntos = [puntos] if puntos is not None else [], None
         if capas_cambian:
             nuevas = {_clave_capa(c, proyecto) for c in extras + contexto}
             quitar += [c for c in previas.get("extras", []) + previas.get("contexto", []) if c is not None]
@@ -766,32 +786,34 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             shutil.copy2(qgz, salida / "estado" / "mapa_v1.qgz")
             qp.layoutManager().removeLayout(layout)
             layout = None
-        # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
-        gpkg = _escribir_registros(qp, proyecto, temporal)
         raiz = qp.layerTreeRoot()
-        if puntos is None:
-            puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
-            nueva_capa = True
-        else:
-            _recargar(puntos)
-            nueva_capa = False
-        if not puntos.isValid() or puntos.featureCount() == 0:
-            raise RuntimeError(f"No se pudieron leer los puntos guardados en {gpkg}.")
-        etiquetas = [c.label() for c in temporal.renderer().categories()]
-        actuales = [c.label() for c in puntos.renderer().categories()] if hasattr(puntos.renderer(), "categories") \
-            else etiquetas
-        if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n", "color_puntos") \
-                or actuales != etiquetas:
-            avisar(not nueva_capa and "registros" in escrito and _estilo_hash(puntos) != escrito["registros"],
-                   "simbología de Registros rehecha desde las opciones")
-            puntos.setRenderer(temporal.renderer().clone())
-            reescritos.add("registros")
-        if nueva_capa:
-            qp.addMapLayer(puntos, False)
+        if con_puntos:
+            # Puntos: se guardan en un GeoPackage para que el .qgz se pueda volver a abrir.
+            gpkg = _escribir_registros(qp, proyecto, temporal)
+            if puntos is None:
+                puntos = QgsVectorLayer(str(gpkg), "Registros", "ogr")
+                nueva_capa = True
+            else:
+                _recargar(puntos)
+                nueva_capa = False
+            if not puntos.isValid() or puntos.featureCount() == 0:
+                raise RuntimeError(f"No se pudieron leer los puntos guardados en {gpkg}.")
+            etiquetas = [c.label() for c in temporal.renderer().categories()]
+            actuales = [c.label() for c in puntos.renderer().categories()] if hasattr(puntos.renderer(), "categories") \
+                else etiquetas
+            if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n", "color_puntos") \
+                    or actuales != etiquetas:
+                avisar(not nueva_capa and "registros" in escrito and _estilo_hash(puntos) != escrito["registros"],
+                       "simbología de Registros rehecha desde las opciones")
+                puntos.setRenderer(temporal.renderer().clone())
+                reescritos.add("registros")
+            if nueva_capa:
+                qp.addMapLayer(puntos, False)
         # Las capas del mapa van en el grupo "05 Mapa" (sin encabezado en la leyenda). Un proyecto anterior
         # con las capas sueltas en la raíz las pasa al grupo conservando ids y estilos.
         QgsLegendRenderer.setNodeLegendStyle(grupo_de_fase(qp, "mapa"), QgsLegendStyle.Hidden)
-        poner_en_grupo(qp, "mapa", puntos, 0)  # arriba de todo en el árbol (y en la leyenda)
+        if con_puntos:
+            poner_en_grupo(qp, "mapa", puntos, 0)  # arriba de todo en el árbol (y en la leyenda)
         if capas_cambian:
             for capa in reversed(extras):
                 qp.addMapLayer(capa, False)
@@ -826,7 +848,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             escala = layout.itemById("escala")
             escala.applyDefaultSize(QgsUnitTypes.DistanceKilometers)  # según la extensión ya puesta
             escala.update()
-            _modelo_leyenda(layout.itemById("leyenda"), ocultas)
+            _modelo_leyenda(layout.itemById("leyenda"), ocultas, con_puntos)
             layout.itemById("leyenda").adjustBoxSize()
             qp.layoutManager().addLayout(layout)
             _poner_siluetas(layout, proyecto, siluetas)
@@ -848,7 +870,7 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
                 leyenda = layout.itemById("leyenda")
                 if isinstance(leyenda, QgsLayoutItemLegend):
                     avisar("leyenda" in hechas_a_mano, "leyenda rehecha por cambio de capas")
-                    _modelo_leyenda(leyenda, ocultas)
+                    _modelo_leyenda(leyenda, ocultas, con_puntos)
                     leyenda.adjustBoxSize()
             if ext_cambia and isinstance(mapa, QgsLayoutItemMap):
                 mapa.zoomToExtent(extension)
@@ -932,13 +954,15 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         registrar(proyecto, f"opciones del mapa cambiadas: {_opciones_cambiadas(aplicado['opciones'], editadas)}")
     final = foto(qp, proyecto)
     guardar_foto(proyecto, final)  # lo que sigue se compara contra este estado
-    hechas = {**{k: final.get(k) for k in HUELLAS}, "registros": _estilo_hash(puntos), **_huellas_estilo(layout)}
+    hechas = {**{k: final.get(k) for k in HUELLAS}, **_huellas_estilo(layout)}
+    if con_puntos:
+        hechas["registros"] = _estilo_hash(puntos)
     if not (nuevo or aplicado is None):  # lo que esta corrida no reescribió conserva su referencia anterior
         hechas.update({k: escrito[k] for k in escrito if k not in reescritos})
     guardar_aplicado(proyecto, {
         "opciones": opc_json, "capas": def_capas, "extension": ext_lista, "fuentes": fuentes, "escrito": hechas,
         "sin_coordenadas": sin_coordenadas,
-        "ids": {"registros": [puntos.id()], "extras": [c.id() for c in extras],
+        "ids": {"registros": [puntos.id()] if con_puntos else [], "extras": [c.id() for c in extras],
                 "contexto": [c.id() for c in contexto]}})
     if not exportar:
         return {"qgz": qgz, "faltantes": faltantes, "manuales": manuales}
