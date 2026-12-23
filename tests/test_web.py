@@ -390,6 +390,19 @@ def test_la_llamada_conserva_las_capas_ya_quitadas(tmp_path):
         generar(ruta, "publico", True)
 
 
+def test_la_decision_comercial_de_un_uso_no_vale_para_otro(tmp_path):
+    ruta = _proyecto(tmp_path, capas=(), license="cc-by-nc")
+    df, sin_capas = web._registros(ruta), {"capas": []}
+    registrar(ruta, SE_QUITA, aprobado=True)
+    assert web._para_uso_comercial(ruta, df, sin_capas).empty
+    with pytest.raises(ValueError) as e:
+        web._para_uso_comercial(ruta, df, sin_capas, "modelo de A b")
+    assert str(e.value).splitlines()[-1] == "modelo de A b: se quita lo que no permite uso comercial"
+    registrar(ruta, web._linea_permiso(df, sin_capas, "modelo de A b"), aprobado=True)
+    assert len(web._para_uso_comercial(ruta, df, sin_capas, "modelo de A b")) == 1
+    assert web._para_uso_comercial(ruta, df, sin_capas).empty
+
+
 def test_comercial_sin_nada_que_lo_impida(tmp_path):
     ruta = _proyecto(tmp_path, capas=(LIBRE,))
     assert sin_permiso_comercial(ruta) == {"capas": [], "registros": {}}

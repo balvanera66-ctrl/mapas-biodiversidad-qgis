@@ -17,6 +17,7 @@ CARPETAS = (
     "04_satelite",
     "05_mapas",
     "06_web",
+    "07_modelos",
     "scripts",
     "informes",
 )

@@ -42,7 +42,6 @@ MARCAS = {
     "observacion_no_vigente": "observación de iNaturalist no vigente", "cerca_de_capital": "cerca de una capital",
     "cerca_de_centroide": "cerca del centro de un estado o país", "cerca_de_institucion": "cerca de una institución"}
 _PREFIJO = "mapa web público: "
-_PREFIJO_PERMISO = "mapa web: con permiso para uso comercial de todo lo listado"
 _PREFIJO_CAPAS = _PREFIJO + "ninguna de estas capas se hizo con los registros: "
 _COLUMNAS = ["id_registro", "especie", "lat", "lon", "fecha", "fuente", "institucion", "incertidumbre_m", "motivos",
              "url_origen"]
@@ -70,7 +69,7 @@ def _registros(ruta: Path) -> pd.DataFrame:
     pendientes = len(leer(ruta, PENDIENTES))
     if pendientes:
         raise ValueError(f"Hay correcciones de registros pendientes ({pendientes}): apruébalas con correcciones.aprobar "
-                         "o recházalas con correcciones.rechazar, y vuelve a generar el mapa web.")
+                         "o recházalas con correcciones.rechazar, y vuelve a intentarlo.")
     limpio = pd.read_csv(ruta / "02_depuracion" / "limpio.csv", dtype=str, keep_default_na=False, encoding="utf-8")
     df = aplicar_correcciones(limpio, leer(ruta, MANUALES)).fillna("").astype(str)
     for c in _COLUMNAS:
@@ -306,28 +305,30 @@ def linea_permiso(ruta: Path) -> str:
     return _linea_permiso(_registros(ruta), _fondo(ruta)[0])
 
 
-def _linea_permiso(df: pd.DataFrame, fondo: dict) -> str:
+def _linea_permiso(df: pd.DataFrame, fondo: dict, uso: str = "mapa web") -> str:
     capas = sorted([c["nombre"], c.get("licencia") or ""] for c in fondo["capas"] if not permite_comercial(c.get("licencia")))
     registros = sorted([i, f, li] for i, f, li in zip(df["id_registro"], df["fuente"], df["license"])
                        if not permite_comercial(li))
     resumen = hashlib.sha256(_json([capas, registros]).encode("utf-8")).hexdigest()[:8]
-    return f"{_PREFIJO_PERMISO} (lista {resumen})"
+    return f"{uso}: con permiso para uso comercial de todo lo listado (lista {resumen})"
 
 
-def _para_uso_comercial(ruta: Path, df: pd.DataFrame, fondo: dict) -> pd.DataFrame:
-    """df sin los registros que se decidió quitar. ValueError si falta la decisión o quitar una capa."""
+def _para_uso_comercial(ruta: Path, df: pd.DataFrame, fondo: dict, uso: str = "mapa web") -> pd.DataFrame:
+    """df sin los registros que se decidió quitar. ValueError si falta la decisión o quitar una capa. `uso` encabeza
+    las líneas de la decisión: la de un uso no vale para otro."""
     falta = _sin_permiso(df, fondo)
     if not falta["capas"] and not falta["registros"]:
         return df
-    permiso = _linea_permiso(df, fondo)
-    decision = next((a for a in reversed(aprobaciones(ruta)) if a == SE_QUITA or a.startswith(_PREFIJO_PERMISO)), None)
+    permiso, se_quita = _linea_permiso(df, fondo, uso), SE_QUITA.replace("mapa web", uso, 1)
+    decision = next((a for a in reversed(aprobaciones(ruta))
+                     if a == se_quita or a.startswith(permiso.rpartition(" (lista ")[0])), None)
     if decision == permiso:
         return df
-    if decision != SE_QUITA:  # sin decidir, o un permiso para otra lista
+    if decision != se_quita:  # sin decidir, o un permiso para otra lista
         lista = [f"- capa {c['nombre']}: {c['licencia']}" for c in falta["capas"]]
         lista += [f"- {n} registros: {li}" for li, n in falta["registros"].items()]
         raise ValueError("Esto no permite uso comercial, o su licencia no se conoce:\n" + "\n".join(lista)
-                         + f"\nFalta aprobar una de estas dos líneas:\n{permiso}\n{SE_QUITA}")
+                         + f"\nFalta aprobar una de estas dos líneas:\n{permiso}\n{se_quita}")
     if falta["capas"]:
         # exportar_fondo rehace todo: también se nombran las que ya se habían quitado, para que no vuelvan
         presentes = {str(c["ruta"]) for c in fondo["capas"]}
