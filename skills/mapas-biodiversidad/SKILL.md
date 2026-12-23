@@ -562,18 +562,21 @@ con el Python de QGIS. En este orden:
      una base histórica de la DGE con las mismas columnas. Por omisión, solo confirmados; pregunta si suma los probables.
 
    Bajar el Anuario o el dengue pide permiso al usuario la primera vez: di qué archivo, de dónde y cuánto pesa.
-3. **Nivel:** estado o municipio. Los límites son el Marco Geoestadístico 2024 del INEGI: se bajan con permiso y **solo los
-   estados que toca el área** (el nacional pesa 3.1 GB).
+3. **Nivel:** estado o municipio. Los límites son el Marco Geoestadístico del INEGI del **último año del
+   periodo** (si no hay edición de ese año, la más cercana anterior, y dilo): se bajan con permiso y **solo los estados que toca
+   el área** (el nacional de 2024 pesa 3.1 GB).
 4. **Periodo:** los años. Por omisión van todos los registros depurados de la especie; pregunta si solo los del periodo.
 5. **Medida:** tasa anual promedio por 100 000 habitantes (por omisión) o número de casos. La tasa usa la población de
-   CONAPO, en Excel (nacional 53 MB, o por estado), que también se baja con permiso. Con medida «tasa» a nivel municipio
-   hace falta openpyxl; comprueba `python -c "import openpyxl"` y, si falta, pide permiso e instala en el Python
+   CONAPO, en Excel (nacional 53 MB, o por estado), que también se baja con permiso. Con medida «tasa» (estado o municipio) o si la
+   tabla es Excel hace falta openpyxl; comprueba `python -c "import openpyxl"` y, si falta, pide permiso e instala en el Python
    normal, nunca en el de QGIS: `python -m pip install -e "<RAIZ_PLUGIN>[zoonosis]"`.
 6. **Especies encima:** ninguna, hasta 5 del proyecto con sus registros, o el mapa de idoneidad si es una sola con modelo
    aprobado y al día.
-7. **Tablas propias:** de dónde salió y si se puede publicar. Anota la fuente y registra la respuesta:
-   `registrar(ruta, "zoonosis: tabla de <enfermedad> publicable: <sí|no|no sé>", aprobado=True)`, con el nombre de la
-   enfermedad tal como irá en la propuesta. Sin un «sí», el mapa no se publica.
+7. **Tablas propias:** de dónde salió y si se puede publicar. Registra las dos respuestas, con el nombre de la
+   enfermedad tal como irá en la propuesta:
+   `registrar(ruta, "zoonosis: tabla de <enfermedad>, origen: <de dónde salió>", aprobado=True)` y
+   `registrar(ruta, "zoonosis: tabla de <enfermedad> publicable: <sí|no|no sé>", aprobado=True)`. Sin un «sí», el mapa no
+   se publica.
 8. **Propuesta.** Pide el encargo 1 al `epidemiologo` y muestra la fuente, las unidades (sin unir y sin casos), la medida,
    las especies y todos los avisos. Los conteos de 1 a 4 se muestran tal cual; con medida «tasa», avisa que la suya es
    inestable. Las claves sin unir se listan: pregunta si se sigue sin ellas. Si un aviso dice que una especie está en la

@@ -27,9 +27,12 @@ QGIS. Cada script se guarda numerado en `scripts/` (NN = siguiente número libre
 
 Solo conteos agregados: nunca copies al informe ni al chat filas, folios, fechas o nombres de las bases de casos.
 
-### Límites (Marco Geoestadístico 2024 del INEGI)
+### Límites (Marco Geoestadístico del INEGI)
 
-Baja **solo los estados que toca el área** (URL y cita en `referencias/fuentes.md`; el nacional pesa 3.1 GB). Antes di cuáles
+Usa la edición del **último año del periodo**: con otra, un municipio creado después saldría con 0 casos, un cero falso. Si el
+INEGI no publicó edición de ese año, la más cercana anterior, y dilo en el informe. `referencias/fuentes.md` dice cómo buscarla.
+
+Baja **solo los estados que toca el área** (URL y cita en `referencias/fuentes.md`; el nacional de 2024 pesa 3.1 GB). Antes di cuáles
 son y cuánto pesan, y espera el permiso. Cada ZIP va a `00_originales/capas/` y se extrae en su propia carpeta vacía. Junta
 los shapefiles `conjunto_de_datos/NNmun.shp` (o `NNent.shp`, si el nivel es estado) en un GeoPackage, también si es un solo
 estado. Script `scripts/NN_limites.py`, con el lanzador:
@@ -54,12 +57,12 @@ try:
     cfg = cargar_config(RUTA)
     SRC = cfg.get("src") or elegir_src(cfg["area"]["bbox"])[0]
     partes = [r"<ruta del primer NNmun.shp>"]  # uno por estado
-    salida = RUTA / "00_originales" / "capas" / "marco_2024_<estados>_mun.gpkg"  # termina en mun o ent
+    salida = RUTA / "00_originales" / "capas" / "marco_<edición>_<estados>_mun.gpkg"  # termina en mun o ent
     if salida.exists():
         raise SystemExit(f"{salida.name} ya existe: úsalo o da otro nombre.")
     processing.run("native:mergevectorlayers",
                    {"LAYERS": partes, "CRS": QgsCoordinateReferenceSystem(SRC), "OUTPUT": str(salida)})
-    registrar_capa(RUTA, salida, SRC, "INEGI, Marco Geoestadístico 2024",
+    registrar_capa(RUTA, salida, SRC, "INEGI, Marco Geoestadístico <edición>",
                    "Términos de Libre Uso de la Información del INEGI")
     registrar(RUTA, f"límites para los casos: {salida.name}")
 finally:
@@ -74,7 +77,8 @@ Hace falta para la tasa. Es un Excel: la base de un estado sirve si el área toc
 (53 MB), porque `poblacion` recibe un solo archivo. Con permiso, baja el ZIP a `00_originales/poblacion/` y extrae el Excel
 `3_Indicadores_Dem` (columnas `CLAVE`, `AÑO`, `POB_MIT_MUN`).
 
-Con medida «tasa» a nivel municipio (y siempre que se lea un Excel) hace falta `openpyxl` en el Python normal. Compruébalo con
+Con medida «tasa» (estado o municipio: la población es un Excel) o si la tabla propia es Excel hace falta `openpyxl` en el
+Python normal. Compruébalo con
 `python -c "import openpyxl"`; si falta, pide el permiso al coordinador y, con él:
 `python -m pip install -e "<RAIZ_PLUGIN>[zoonosis]"`. Nunca en el Python de QGIS.
 
@@ -118,7 +122,7 @@ p = proponer(
     encima="registros",    # "modelo" solo con una especie que tenga modelo aprobado y al día
     tabla="00_originales/casos/<archivo>",  # tabla propia o base histórica de dengue; si no, quítalo
     estatus="confirmados",  # dengue; "confirmados_y_probables" si el usuario lo pide
-    limites="00_originales/capas/marco_2024_<estados>_mun.gpkg",
+    limites="00_originales/capas/marco_<edición>_<estados>_mun.gpkg",
     poblacion="00_originales/poblacion/<archivo>.xlsx",  # "" sin población (solo conteos)
     solo_periodo=False,    # True: de la especie, solo los registros de los años de los casos
     diagnosticos=None,     # Anuario: los nombres que se suman

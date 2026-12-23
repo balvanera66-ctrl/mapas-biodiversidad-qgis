@@ -190,7 +190,12 @@ Licencias leídas el 2026-12-23. Los formatos de los archivos están en el plan 
   (https://www.datos.gob.mx/dataset/proyecciones-de-poblacion), se publica con CC BY 4.0.
 - Cómo citar: `SGCONAPO (2024). Reconstrucción y proyecciones de la población de los municipios de México, 1990-2040.`
 
-### INEGI — Marco Geoestadístico 2024 (límites de estados y municipios)
+### INEGI — Marco Geoestadístico (límites de estados y municipios)
+- Edición: la del último año del periodo de los casos; si no hay de ese año, la más cercana anterior. Abajo solo está
+  comprobada la de 2024.
+- Otras ediciones (por verificar): cada una tiene su propia ficha y sus propias URL. Se buscan como «Marco Geoestadístico
+  <año>» en la biblioteca de publicaciones de https://www.inegi.org.mx/ y se toma el enlace de descarga de esa ficha; no se
+  arma la URL cambiando la de 2024. Citar la edición usada.
 - Ficha: https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=794551132173
 - Descarga nacional (3.1 GB):
   https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/marcogeo/794551132173_s.zip ;
