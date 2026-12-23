@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 RAIZ = Path(__file__).resolve().parent.parent
-AGENTES = ("taxonomo", "depurador", "capas", "percepcion-remota", "cartografo", "revisor", "modelador")
+AGENTES = ("taxonomo", "depurador", "capas", "percepcion-remota", "cartografo", "revisor", "modelador", "epidemiologo")
 SKILL = RAIZ / "skills" / "mapas-biodiversidad" / "SKILL.md"
 
 
@@ -33,7 +33,7 @@ def test_frontmatter_agentes():
     texto = SKILL.read_text(encoding="utf-8")
     for agente in AGENTES:
         assert agente in texto, f"SKILL.md no menciona {agente}"
-    assert [int(n) for n in re.findall(r"^## Aprobación (\d) — ", texto, re.M)] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [int(n) for n in re.findall(r"^## Aprobación (\d) — ", texto, re.M)] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 
 def test_fuentes_existe():
@@ -137,7 +137,7 @@ def _definiciones(modulo: str) -> dict:
 
 
 def test_codigo_de_la_skill_y_del_modelador_usa_nombres_que_existen():
-    for archivo in (SKILL, RAIZ / "agents" / "modelador.md"):
+    for archivo in (SKILL, RAIZ / "agents" / "modelador.md", RAIZ / "agents" / "epidemiologo.md"):
         texto = archivo.read_text(encoding="utf-8")
         bloques = [textwrap.dedent(b) for b in re.findall(r"```python\n(.*?)```", texto, re.S)]
         bloques += re.findall(r'python -X utf8 -c "(.*?)"\n', texto, re.S)
@@ -198,3 +198,18 @@ def test_aprobacion_8_casos_que_detienen():
                   "no permite uso comercial", '"no sé"'):
         assert frase in ap8, frase
     assert "Los registros y los mapas ya aprobados no cambian" not in ap8
+
+
+def test_aprobacion_9_en_orden():
+    skill = SKILL.read_text(encoding="utf-8")
+    ap9 = " ".join(skill.split("## Aprobación 9 — ")[1].split("\n## ")[0].split())
+    pasos = ["**Enfermedad.**", "**Fuente de casos**", "**Nivel:**", "**Periodo:**", "**Medida:**", "**Especies encima:**",
+             "publicable: <sí|no|no sé>", "**Propuesta.**", "mapasbio.casos.linea_zoonosis(ruta,", "encargo 3",
+             "mapa de zoonosis aprobado: "]
+    assert all(p in ap9 for p in pasos), [p for p in pasos if p not in ap9]
+    assert [ap9.index(p) for p in pasos] == sorted(ap9.index(p) for p in pasos)
+    epi = " ".join((RAIZ / "agents" / "epidemiologo.md").read_text(encoding="utf-8").split())
+    for texto in (ap9, epi):
+        for frase in ("[zoonosis]", "no mide relación", "solo trae el año en curso", "3.1 GB", "53 MB", "ponzoñosos"):
+            assert frase in texto, frase
+    assert "atrasado(" in epi and "mapa_zoonosis" not in (RAIZ / "agents" / "cartografo.md").read_text(encoding="utf-8")

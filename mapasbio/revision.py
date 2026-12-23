@@ -350,6 +350,96 @@ def _modelos(ruta: Path, aprobadas: Optional[List[str]]):
     return salida
 
 
+def _leer_zoonosis(ruta: Path):
+    """[(carpeta, propuesta.json, error)] de las carpetas de 08_zoonosis/ con resultados. Solo la propuesta no cuenta."""
+    salida = []
+    for carpeta in sorted((ruta / "08_zoonosis").glob("*")):
+        if not any((carpeta / n).exists() for n in ("casos.csv", "metodos.md", "mapa")):
+            continue
+        p, error = _json(carpeta / "propuesta.json", dict)
+        if not error:
+            try:
+                d = p["decisiones"]
+                if not (_texto(p["linea"]) and _texto(d["enfermedad"]) and _texto(d["fuente"]) and d["anios"]
+                        and all(isinstance(a, int) for a in d["anios"])):
+                    raise ValueError
+            except (LookupError, TypeError, AttributeError, ValueError):
+                error = "propuesta.json falta o tiene datos que faltan o no son válidos."
+        salida.append((carpeta, p, error))
+    return salida
+
+
+def _zoonosis_sin_aprobar(carpeta: Path, p: dict, aprobadas: List[str]) -> List[str]:
+    """Líneas que le faltan en la bitácora: la de la propuesta y, si ya hay mapa, la aprobación final."""
+    lineas = [p["linea"]]
+    if (carpeta / "mapa" / "05_mapas" / "mapa.png").exists():
+        lineas.append(f"mapa de zoonosis aprobado: {p['linea']}")
+    return [li for li in lineas if li not in aprobadas]
+
+
+def _zoonosis(ruta: Path, aprobadas: Optional[List[str]]):
+    """[(gravedad, detalle)] de 08_zoonosis/. `aprobadas` None: la bitácora no se pudo leer."""
+    salida = []
+    for carpeta, p, error in _leer_zoonosis(ruta):
+        nombre = f"08_zoonosis/{carpeta.name}"
+        if error:
+            salida.append(("ALTA", f"{nombre}: {error} No uses sus casos ni su mapa; vuelve a correr casos.proponer."))
+            continue
+        d = p["decisiones"]
+        que = f"{d['enfermedad']} {min(d['anios'])}-{max(d['anios'])}"
+        faltan = _zoonosis_sin_aprobar(carpeta, p, aprobadas) if aprobadas is not None else []
+        for linea in faltan:
+            if linea == p["linea"]:
+                salida.append(("ALTA", f"Los casos de {que} no están aprobados: no uses {nombre}. Línea que falta: «{linea}»."))
+            else:
+                salida.append(("MEDIA", f"Falta la aprobación final del mapa de {que}: enséñalo al usuario y, solo con su sí, "
+                               f"regístrala. Línea que falta: «{linea}»."))
+        mapa = carpeta / "mapa"
+        if (mapa / "05_mapas" / "mapa.png").exists() and (carpeta / "casos.csv").exists():
+            huella = hashlib.sha256((carpeta / "casos.csv").read_bytes()).hexdigest().encode()
+            marca = mapa / "casos.sha256"
+            if not marca.is_file() or marca.read_bytes().strip() != huella:
+                salida.append(("ALTA", f"El mapa de {que} no corresponde a los casos de hoy o quedó a medias: no lo uses. Vuelve "
+                               "a correr mapasbio.qgis.coropleta.mapa_zoonosis."))
+        if d["fuente"] == "tabla" and aprobadas is not None:
+            prefijo = f"zoonosis: tabla de {d['enfermedad']} publicable: "
+            respuesta = next((li[len(prefijo):] for li in reversed(aprobadas) if li.startswith(prefijo)), None)
+            if respuesta != "sí":
+                salida.append(("MEDIA", f"La tabla propia de {que} " + (
+                    "no tiene registrado si se puede publicar" if respuesta is None else
+                    f"tiene registrado que se puede publicar: {respuesta}") + ". No publiques el mapa ni casos.csv sin un sí "
+                    f"del usuario. Línea: «{prefijo}<sí|no|no sé>»."))
+        if p["linea"] in faltan:
+            continue  # sin aprobar no importa si además está atrasado
+        rehacer = ("Vuelve a correr casos.proponer, enseña la propuesta al usuario para aprobar su línea y corre "
+                   "casos.generar y el mapa.")
+        try:
+            from mapasbio import casos  # casos importa web, y web este módulo
+            if casos.atrasado(ruta, carpeta):
+                casos.linea_zoonosis(ruta, carpeta)  # si no se puede calcular, dice por qué
+                salida.append(("MEDIA", f"Los casos de {que} están atrasados: casos.csv o metodos.md faltan o ya no "
+                               f"corresponden a los datos de hoy. {rehacer}"))
+        except Exception as e:  # el revisor informa de cualquier archivo roto; nunca se detiene
+            salida.append(("MEDIA", f"No se puede comprobar si los casos de {que} están al día: {_motivo(e)}. {rehacer}"))
+    return salida
+
+
+def _parrafo_zoonosis(carpeta: Path, p: dict) -> Optional[str]:
+    """La introducción, la medida y las clases de metodos.md, con la advertencia sobre las especies."""
+    try:
+        texto = (carpeta / "metodos.md").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    titulo = re.search(r"^# Métodos: (.+)\n+(.+)$", texto, re.M)
+    medida = re.search(r"^## Medida y clases\n+(.+?)(?=^## |\Z)", texto, re.M | re.S)
+    if not (titulo and medida):
+        return None
+    frases = [f"Mapa de casos de {titulo[1]}.", titulo[2], *medida[1].split("\n\n")]
+    if p["decisiones"].get("especies"):
+        frases += re.findall(r"^La superposición .+$", texto, re.M)
+    return " ".join(f.strip() for f in frases if f.strip())
+
+
 def revisar_proyecto(ruta: Path) -> List[Problema]:
     ruta = Path(ruta)
     ps: List[Problema] = []
@@ -479,6 +569,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
         add(gravedad, "Mapa web", detalle)
     for gravedad, detalle in _modelos(ruta, None if err_bitacora else aprobadas):
         add(gravedad, "Modelo", detalle)
+    for gravedad, detalle in _zoonosis(ruta, None if err_bitacora else aprobadas):
+        add(gravedad, "Zoonosis", detalle)
 
     return sorted(ps, key=lambda p: _ORDEN.index(p["gravedad"]))  # sorted es estable
 
@@ -658,6 +750,13 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
         modelos.append(f"{parrafo}\n\nLas referencias completas de este modelo están en {metodos}." if parrafo else
                        f"Falta el párrafo del modelo de *{carpeta.name.replace('_', ' ') if error else m['especie']}*: no se "
                        f"pudo leer en {metodos}.")
+
+    for carpeta, p, error in _leer_zoonosis(ruta):
+        pendientes |= error is not None or bool(_zoonosis_sin_aprobar(carpeta, p, aprobadas))
+        parrafo = None if error else _parrafo_zoonosis(carpeta, p)
+        metodos = f"08_zoonosis/{carpeta.name}/metodos.md"
+        modelos.append(f"{parrafo}\n\nLas fuentes, los avisos y las licencias de este mapa están en {metodos}." if parrafo
+                       else f"Faltan los métodos del mapa de casos de {carpeta.name}: no se pudieron leer en {metodos}.")
 
     cierre = (f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}. "
               + (FRASE_ALTERNA if pendientes else FRASE_IA))

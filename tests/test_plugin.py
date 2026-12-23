@@ -68,6 +68,8 @@ def test_codigo_de_los_mapas_web_se_puede_correr():
     bloques = [re.sub(r"^ {3}", "", b, flags=re.M) for b in re.findall(r"```python\n(.*?)```", ap7 + _seccion("Al terminar"), re.S)]
     bloques += re.findall(r'python -X utf8 -c "(.*?)"\n', ap7)
     bloques += re.findall(r"```python\n(.*?)```", cartografo.split("## Fondo del mapa web")[1], re.S)
+    epidemiologo = (RAIZ / "agents" / "epidemiologo.md").read_text(encoding="utf-8")
+    bloques += re.findall(r"```python\n(.*?)```", epidemiologo.split("## Encargo 3")[1], re.S)
     assert len(bloques) == 7  # el último, el mapa de zoonosis
     for codigo in bloques:
         for n in ast.walk(ast.parse(codigo)):

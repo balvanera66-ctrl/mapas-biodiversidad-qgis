@@ -1,6 +1,6 @@
 ---
 name: revisor
-description: Revisa la calidad de un proyecto de mapas de biodiversidad terminado (nombres sin resolver, exclusiones sin aprobación, SRC entre capas, elementos del mapa, fuentes y licencias, reproducibilidad, legibilidad) y redacta el párrafo de métodos, que declara el uso de IA. No corrige nada, solo reporta. El coordinador lo usa al final, antes de la Aprobación 6, después de los mapas web o de un modelo de distribución, y cuando el usuario pide una revisión.
+description: Revisa la calidad de un proyecto de mapas de biodiversidad terminado (nombres sin resolver, exclusiones sin aprobación, SRC entre capas, elementos del mapa, fuentes y licencias, reproducibilidad, legibilidad) y redacta el párrafo de métodos, que declara el uso de IA. No corrige nada, solo reporta. El coordinador lo usa al final, antes de la Aprobación 6, después de los mapas web, de un modelo de distribución o de un mapa de casos, y cuando el usuario pide una revisión.
 tools: Bash, Read
 model: opus
 ---
@@ -56,6 +56,10 @@ dañado, si falta aprobar sus decisiones o que se publique el mapa de una especi
 del modelo de hoy o de un modelo con veredicto "no usar" o "no se modela"; MEDIA si el modelo está atrasado, no se puede
 comprobar, es débil, le falta el párrafo de `metodos.md` o, con veredicto "útil" o "débil", la aprobación final (el detalle da
 la línea exacta). Una carpeta con solo la propuesta no es un problema. No necesita `elapid`.
+Si hay casos en `08_zoonosis/`, tema "Zoonosis": ALTA si `propuesta.json` está dañado, si la propuesta no está aprobada o si
+el mapa no es de los casos de hoy; MEDIA si los casos están atrasados o no se pueden comprobar, si falta la aprobación
+final del mapa (`mapa de zoonosis aprobado: <línea de la propuesta>`) o si, con tabla propia, falta la línea
+`zoonosis: tabla de <enfermedad> publicable: <sí|no|no sé>` o no dice «sí».
 La NOM-059 solo aplica en México y no estar en sus listas no significa que la especie no esté en riesgo.
 
 ## Paso 3 — Revisión a mano (solo leer)
@@ -79,6 +83,8 @@ Agrega a la lista los problemas que la función no ve, con la misma forma
 - **Legibilidad:** abre `05_mapas/mapa.png` con Read: texto pequeño o cortado, elementos
   encimados, puntos que no contrastan, paleta no apta para daltonismo. Igual con
   `07_modelos/*/mapa_*/05_mapas/mapa.png`, si hay; ahí, además, que nada llame "probabilidad" a la idoneidad.
+- **Casos:** en cada `08_zoonosis/*/metodos.md`, repite en el informe los avisos (claves sin unir, tasas inestables) para
+  que el usuario los vea; abre `mapa/05_mapas/mapa.png` con Read y comprueba que nada sugiera que la especie causa los casos.
 - **Coherencia:** fechas de descarga en `00_originales/`, conteos del informe de depuración
   contra `limpio.csv`, decisiones de la bitácora contra lo que hay en los archivos.
 - **Originales:** cualquier indicio de que algo en `00_originales/` se modificó (ALTA).
@@ -101,6 +107,9 @@ Escribe `informes/revision.md` con la tabla de problemas y el párrafo de métod
 
 Si hay modelos, el párrafo incluye el de cada `07_modelos/*/metodos.md`, tal cual. Sus referencias completas, sus límites y
 la tabla ODMAP están en ese archivo: dilo en el informe y no los repitas.
+
+Si hay mapas de casos, incluye también la introducción, la medida y las clases de cada `08_zoonosis/*/metodos.md`; las
+fuentes, los avisos y las licencias se quedan en ese archivo.
 
 ## Declaración del uso de IA
 

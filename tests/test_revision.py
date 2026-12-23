@@ -6,11 +6,12 @@ import sys
 
 import pandas as pd
 import pytest
+import test_casos as tc
 import test_modelo as tm
 import yaml
 from test_modelo import mundo  # noqa: F401
 
-from mapasbio import modelo, web
+from mapasbio import casos, modelo, web
 from mapasbio.mapa_opciones import guardar_opciones, huella_fondo
 from mapasbio.proyecto import crear_proyecto, registrar
 from mapasbio.revision import FRASE_IA, FRASE_ALTERNA, escribir_informe, redactar_metodos, revisar_proyecto
@@ -1102,3 +1103,94 @@ def test_metodos_suman_modelo(con_modelo):
     m = redactar_metodos(ruta)
     assert _PARRAFO not in m and "referencias completas" not in m  # lo apartado no se toma
     assert "Falta el párrafo del modelo de *Rara ficticia*" in m
+
+
+# --- zoonosis ---
+
+_PUBLICABLE = "zoonosis: tabla de Chagas publicable: "
+
+
+def _con_casos(tmp_path):
+    """(proyecto, carpeta de casos) con tabla propia publicable, aprobada, generada y al día."""
+    ruta = tc._proyecto(tmp_path)
+    tc._proponer(ruta)
+    carpeta = tc._generar(ruta)[0]
+    registrar(ruta, _PUBLICABLE + "sí", aprobado=True)
+    return ruta, carpeta
+
+
+def _problemas_zoonosis(ruta):
+    ps = [(x["gravedad"], x["detalle"]) for x in revisar_proyecto(ruta) if x["tema"] == "Zoonosis"]
+    assert all("\n" not in d for _, d in ps)
+    return ps
+
+
+def test_zoonosis_al_dia_no_avisa(tmp_path):
+    ruta, _ = _con_casos(tmp_path)
+    assert _problemas_zoonosis(ruta) == []
+
+
+def test_zoonosis_atrasada(tmp_path):
+    ruta, _ = _con_casos(tmp_path)
+    (ruta / tc.TABLA).write_text("clave,anio,casos\n06001,2023,4\n", encoding="utf-8")
+    [(gravedad, detalle)] = _problemas_zoonosis(ruta)
+    assert gravedad == "MEDIA" and "Chagas 2023-2023" in detalle and "atrasados" in detalle
+    (ruta / tc.TABLA).unlink()
+    [(gravedad, detalle)] = _problemas_zoonosis(ruta)
+    assert gravedad == "MEDIA" and "No se puede comprobar" in detalle and "tabla" in detalle
+
+
+def test_zoonosis_sin_aprobar(tmp_path):
+    ruta, carpeta = _con_casos(tmp_path)
+    linea = casos.linea_zoonosis(ruta, carpeta)
+    _quitar_de_la_bitacora(ruta, linea)
+    registrar(ruta, linea)  # anotada, no aprobada
+    [(gravedad, detalle)] = _problemas_zoonosis(ruta)
+    assert gravedad == "ALTA" and "Chagas 2023-2023" in detalle and linea in detalle
+    assert redactar_metodos(ruta).endswith(FRASE_ALTERNA)
+    (carpeta / "propuesta.json").write_text("{}", encoding="utf-8")
+    [(gravedad, detalle)] = _problemas_zoonosis(ruta)
+    assert gravedad == "ALTA" and "propuesta.json" in detalle
+
+
+@pytest.mark.parametrize("respuesta", [None, "no", "no sé"])
+def test_tabla_sin_publicable(tmp_path, respuesta):
+    ruta, _ = _con_casos(tmp_path)
+    if respuesta is None:
+        _quitar_de_la_bitacora(ruta, _PUBLICABLE + "sí")
+    else:
+        registrar(ruta, _PUBLICABLE + respuesta, aprobado=True)  # manda la última
+    [(gravedad, detalle)] = _problemas_zoonosis(ruta)
+    assert gravedad == "MEDIA" and "publica" in detalle and "Chagas" in detalle
+
+
+def test_mapa_de_zoonosis(tmp_path):
+    ruta, carpeta = _con_casos(tmp_path)
+    (carpeta / "mapa" / "05_mapas").mkdir(parents=True)
+    (carpeta / "mapa" / "05_mapas" / "mapa.png").write_bytes(b"x")
+    ps = _problemas_zoonosis(ruta)
+    assert [g for g, _ in ps] == ["MEDIA", "ALTA"] or [g for g, _ in ps] == ["ALTA", "MEDIA"]
+    (carpeta / "mapa" / "casos.sha256").write_text(hashlib.sha256((carpeta / "casos.csv").read_bytes()).hexdigest(),
+                                                   encoding="utf-8")
+    registrar(ruta, f"mapa de zoonosis aprobado: {casos.linea_zoonosis(ruta, carpeta)}", aprobado=True)
+    assert _problemas_zoonosis(ruta) == []
+
+
+def test_sin_zoonosis_no_avisa(tmp_path, monkeypatch):
+    p = _limpio(tmp_path)
+    antes = redactar_metodos(p)
+    monkeypatch.setitem(sys.modules, "mapasbio.casos", None)  # importarlo fallaría
+    monkeypatch.delattr("mapasbio.casos", raising=False)
+    _json(p / "08_zoonosis" / "Chagas_2023-2023" / "propuesta.json", {})  # solo la propuesta
+    assert revisar_proyecto(p) == [] and redactar_metodos(p) == antes
+    shutil.rmtree(p / "08_zoonosis")
+    assert revisar_proyecto(p) == [] and redactar_metodos(p) == antes
+
+
+def test_metodos_suman_zoonosis(tmp_path):
+    ruta, carpeta = _con_casos(tmp_path)
+    m = redactar_metodos(ruta)
+    intro = (carpeta / "metodos.md").read_text(encoding="utf-8").split("\n\n")[1]
+    assert intro in m and "Chagas, 2023-2023" in m and "100 000" in m and "Jenks" in m and "## " not in m
+    assert "08_zoonosis/Chagas_2023-2023/metodos.md" in m
+    assert m.index(intro) < m.index("Los mapas se elaboraron")

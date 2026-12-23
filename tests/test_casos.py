@@ -308,7 +308,8 @@ def _proyecto(tmp_path, tabla="06001,2023,3\n06002,2023,10\n", bbox=BBOX, poligo
 
 def _proponer(ruta, anios=(2023,), nivel="municipio", **kw):
     pytest.importorskip("openpyxl")
-    kw = {"tabla": TABLA, "limites": MARCO, "poblacion": POBLACION, "fuente": "tabla", **kw}
+    kw = {"tabla": TABLA if kw.get("fuente", "tabla") == "tabla" else None, "limites": MARCO, "poblacion": POBLACION,
+          "fuente": "tabla", **kw}
     fuente = kw.pop("fuente")
     return casos.proponer(ruta, kw.pop("enfermedad", "Chagas"), fuente, nivel, list(anios), **kw)
 
@@ -536,6 +537,19 @@ def test_sin_filas_de_pacientes(tmp_path):
         assert f["ID_REGISTRO"] not in escrito and f["FECHA_SIGN_SINTOMAS"] not in escrito
     with pytest.raises(ValueError, match="2025"):
         _proponer(ruta, (2025, 2026), fuente="dengue", obtener=lambda url, **_: Resp(DENGUE.read_bytes()))
+
+
+def test_dengue_base_historica_sin_bajar(tmp_path):
+    ruta = _proyecto(tmp_path)
+    (ruta / "00_originales/casos/dengue_2019.csv").write_text(
+        "ENTIDAD_RES,MUNICIPIO_RES,FECHA_SIGN_SINTOMAS,ESTATUS_CASO\n06,001,2019-02-01,2\n", encoding="utf-8")
+
+    def sin_red(*a, **k):
+        raise AssertionError("no debía bajar nada")
+
+    p = _proponer(ruta, (2019,), fuente="dengue", tabla="00_originales/casos/dengue_2019.csv", obtener=sin_red)
+    assert p["decisiones"]["archivos"] == ["00_originales/casos/dengue_2019.csv"]
+    assert p["anios_casos"] == [2019, 2019]
 
 
 def test_dengue_por_estado_cuenta_municipio_sin_especificar(tmp_path):

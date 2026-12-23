@@ -4,7 +4,7 @@ Plugin de [Claude Code](https://claude.com/claude-code) para elaborar mapas de b
 
 ## Qué hace
 
-Una skill coordinadora (`mapas-biodiversidad`) y siete subagentes (taxónomo, depurador, capas, percepción remota, cartógrafo, revisor y modelador) hacen el trabajo en fases:
+Una skill coordinadora (`mapas-biodiversidad`) y ocho subagentes (taxónomo, depurador, capas, percepción remota, cartógrafo, revisor, modelador y epidemiólogo) hacen el trabajo en fases:
 
 | Fase | Qué pasa |
 |---|---|
@@ -17,8 +17,9 @@ Una skill coordinadora (`mapas-biodiversidad`) y siete subagentes (taxónomo, de
 | 6. Revisión | Lista de problemas por gravedad y párrafo de métodos. |
 | 7. Mapas web (opcional) | Un archivo HTML para compartir: privado, con puntos exactos, o público, en cuadrícula. |
 | 8. Modelo de distribución (opcional) | Dónde hay clima adecuado para una especie y dónde conviene buscarla, con validación, métodos y dos mapas. |
+| 9. Mapa de casos (opcional) | Casos de una enfermedad por estado o municipio, con la especie que la transmite o la guarda encima. |
 
-**Seis aprobaciones.** El flujo se detiene seis veces y espera tu "sí": (1) plan del proyecto, (2) nombres dudosos y sinónimos, (3) registros a excluir, (4) capas y SRC, (5) vista previa del mapa, (6) problemas de la revisión que se corrigen. Si pides mapas web hay una séptima, y si pides un modelo de distribución, una octava. Nada se excluye y ningún nombre se cambia sin tu aprobación, y todo queda en `bitacora.md`. Los datos originales (`00_originales/`) nunca se modifican.
+**Seis aprobaciones.** El flujo se detiene seis veces y espera tu "sí": (1) plan del proyecto, (2) nombres dudosos y sinónimos, (3) registros a excluir, (4) capas y SRC, (5) vista previa del mapa, (6) problemas de la revisión que se corrigen. Si pides mapas web hay una séptima, si pides un modelo de distribución, una octava, y si pides un mapa de casos, una novena. Nada se excluye y ningún nombre se cambia sin tu aprobación, y todo queda en `bitacora.md`. Los datos originales (`00_originales/`) nunca se modifican.
 
 ## Requisitos
 
@@ -37,7 +38,7 @@ En Claude Code:
 ```
 
 
-El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS. Los modelos de distribución necesitan además el extra `modelos` (`python -m pip install -e "<carpeta del plugin>[modelos]"`), que la skill también pide permiso para instalar; sin él, todo lo demás funciona.
+El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS. Los modelos de distribución necesitan además el extra `modelos` (`python -m pip install -e "<carpeta del plugin>[modelos]"`), que la skill también pide permiso para instalar; sin él, todo lo demás funciona. Para las tasas de los mapas de casos hace falta el extra `zoonosis` (`openpyxl`), que se instala igual.
 
 ### Que QGIS pueda importar `mapasbio`
 
@@ -125,6 +126,19 @@ Ten en cuenta:
   reservada, Claude te pregunta antes: el modelo se hace solo con los públicos o la carpeta no se entrega.
 - La primera vez baja 15 capas de clima recortadas a tu área.
 
+## Mapas de casos (zoonosis)
+
+Coropletas de casos de una enfermedad por estado o municipio, con hasta 5 especies del proyecto (o el mapa de idoneidad de
+una) encima. Los casos salen de una tabla tuya, del Anuario de Morbilidad de la DGE (solo por estado) o de la base abierta
+de dengue (la vigente solo trae el año en curso). La tasa usa la población de CONAPO y los límites son los del Marco
+Geoestadístico del INEGI. El resultado queda en `08_zoonosis/<enfermedad>_<periodo>/`: `casos.csv`, `metodos.md` y el mapa.
+
+- La superposición de la especie y los casos no mide relación entre ellas.
+- Los conteos de 1 a 4 casos se muestran tal cual; su tasa es inestable.
+- Ahí solo llegan conteos por unidad, ninguna fila por paciente. La carpeta `mapa/` sí lleva las coordenadas de tus
+  registros: comparte solo el PNG o el PDF.
+- No hace estadística, y los envenenamientos por animales ponzoñosos no entran.
+
 ## Estructura de un proyecto
 
 ```
@@ -139,6 +153,7 @@ mi-proyecto/
 ├── 05_mapas/           mapa.png, mapa.pdf, mapa.qgz, mapa.json, creditos.csv
 ├── 06_web/             PRIVADO_mapa.html, publico_mapa.html, titulares.csv, fondo/
 ├── 07_modelos/         una carpeta por especie: idoneidad, zonas para muestrear, metodos.md y mapas
+├── 08_zoonosis/        una carpeta por enfermedad y periodo: casos.csv, metodos.md y mapa
 ├── scripts/            scripts numerados para regenerar el mapa
 └── informes/           informes de cada fase, areas_uicn.csv y revision.md
 ```
@@ -165,7 +180,7 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 ## Hoja de ruta (versión 2)
 
 - Análisis estadísticos sobre los datos limpios.
-- Zoonosis: casos por municipio o estado y mapas de coropletas.
+- Envenenamientos por animales ponzoñosos.
 
 ## Contribuir
 

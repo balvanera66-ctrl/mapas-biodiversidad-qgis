@@ -1,6 +1,6 @@
 ---
 name: mapas-biodiversidad
-description: Coordina la elaboración de mapas de biodiversidad con QGIS de principio a fin, con subagentes para taxonomía, depuración de registros, capas, imágenes Landsat/Sentinel, cartografía, modelos de distribución y revisión de calidad. Úsala cuando el usuario pida un mapa de distribución, un mapa de especies, un mapa temático o satelital de organismos, un mapa web de registros, un modelo de distribución o de nicho (Maxent, idoneidad climática), saber dónde muestrear, depurar registros de ocurrencia, validar nombres científicos, descargar datos de GBIF o iNaturalist/NaturaLista, o trabajar un proyecto de QGIS para un artículo, tesis o informe. Entrevista al usuario, crea una carpeta de proyecto, lanza las fases en orden y se detiene en seis puntos de aprobación (y uno más por los mapas web y otro por el modelo, si se piden); nada se excluye ni se cambia sin el "sí" del usuario y todo queda en la bitácora.
+description: Coordina la elaboración de mapas de biodiversidad con QGIS de principio a fin, con subagentes para taxonomía, depuración de registros, capas, imágenes Landsat/Sentinel, cartografía, modelos de distribución, mapas de casos y revisión de calidad. Úsala cuando el usuario pida un mapa de distribución, un mapa de especies, un mapa temático o satelital de organismos, un mapa web de registros, un modelo de distribución o de nicho (Maxent, idoneidad climática), saber dónde muestrear, un mapa de casos de una enfermedad o de zoonosis, depurar registros de ocurrencia, validar nombres científicos, descargar datos de GBIF o iNaturalist/NaturaLista, o trabajar un proyecto de QGIS para un artículo, tesis o informe. Entrevista al usuario, crea una carpeta de proyecto, lanza las fases en orden y se detiene en seis puntos de aprobación (más los de mapas web, modelo y casos, si se piden); nada se excluye ni se cambia sin el "sí" del usuario y todo queda en la bitácora.
 ---
 
 # Mapas de biodiversidad con QGIS (coordinador)
@@ -35,7 +35,7 @@ sustituyó, es la carpeta que contiene `mapasbio/`, dos niveles arriba de esta s
 siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`, en forma Windows con barras
 normales (`C:/Users/...`; conviértela una vez con `cygpath -m "<ruta>"`).
 
-- **Python normal** (taxonomía, descargas, depuración, SRC, satélite, modelos, revisión): comprueba con
+- **Python normal** (taxonomía, descargas, depuración, SRC, satélite, modelos, casos, revisión): comprueba con
   `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar
   (`python -m pip install -e "<RAIZ_PLUGIN>"`). Corre los scripts con `python -X utf8`: sin eso, en Git Bash los
   acentos salen rotos.
@@ -189,9 +189,10 @@ campo del usuario a `00_originales/` (copia; el original queda donde estaba). Co
 | 6. Revisión de calidad | `revisor` | `informes/revision.md` | 6 |
 | 7. Mapas web (opcional) | (tú) y `cartografo` | `06_web/` | 7 |
 | 8. Modelo de distribución (opcional) | `modelador` | `07_modelos/<especie>/` | 8 |
+| 9. Mapa de casos (opcional) | `epidemiologo` | `08_zoonosis/<enfermedad>_<periodo>/` | 9 |
 
 Lanza cada subagente con la herramienta de agentes (nombre `taxonomo`, `depurador`, `capas`,
-`percepcion-remota`, `cartografo`, `revisor` o `modelador`; instalado como plugin puede aparecer como
+`percepcion-remota`, `cartografo`, `revisor`, `modelador` o `epidemiologo`; instalado como plugin puede aparecer como
 `mapas-biodiversidad-qgis:<nombre>`). En el mensaje dale siempre: ruta del proyecto,
 `RAIZ_PLUGIN`, ruta del Python de QGIS si aplica, qué hacer y lo ya aprobado. Las fases 3 y 4 van
 una después de la otra (no en paralelo): primero `capas`, luego `percepcion-remota`. Si el usuario pide repetir una fase, la fase se rehace sin tocar
@@ -541,11 +542,59 @@ hace de nuevo y el anterior, si tenía cambios, queda en `metodos_anterior.md`. 
 entregar la carpeta: sin registros reservados se puede entregar; si el modelo usa alguno, no.
 `02_depuracion/secreto_modelos.txt` no se enseña, no se borra y no se entrega.
 
+## Aprobación 9 — Mapa de casos (opcional)
+
+Mapa de casos de una enfermedad por estado o municipio, con la especie que la transmite o la guarda encima. Va después de
+la Aprobación 6; sin especie encima basta la Aprobación 4 (en un proyecto solo de casos, la revisión marcará como pendientes
+la taxonomía y el mapa de especies: dilo). Dilo antes de empezar: **la superposición no mide relación** entre la especie y
+los casos. Los envenenamientos por animales ponzoñosos no entran aquí: tendrán su propio paso.
+
+Tú haces las preguntas y registras las respuestas; el `epidemiologo` corre lo de `mapasbio.casos` fuera de QGIS y el mapa
+con el Python de QGIS. En este orden:
+
+1. **Enfermedad.** Cuál, con el nombre del Anuario o el de su tabla.
+2. **Fuente de casos**, una por mapa:
+   - **Tabla propia** (CSV o Excel) con clave INEGI, año y casos, o una fila por paciente, que se cuenta. Cópiala a
+     `00_originales/casos/`.
+   - **Anuario de Morbilidad de la DGE:** solo por estado. Chagas y otras enfermedades vienen en varios diagnósticos:
+     pregunta cuáles sumar, con la lista que saque el `epidemiologo`.
+   - **Base abierta de dengue de la DGE:** la vigente solo trae el año en curso. Para años anteriores, el usuario puede dar
+     una base histórica de la DGE con las mismas columnas. Por omisión, solo confirmados; pregunta si suma los probables.
+
+   Bajar el Anuario o el dengue pide permiso al usuario la primera vez: di qué archivo, de dónde y cuánto pesa.
+3. **Nivel:** estado o municipio. Los límites son el Marco Geoestadístico 2024 del INEGI: se bajan con permiso y **solo los
+   estados que toca el área** (el nacional pesa 3.1 GB).
+4. **Periodo:** los años. Por omisión van todos los registros depurados de la especie; pregunta si solo los del periodo.
+5. **Medida:** tasa anual promedio por 100 000 habitantes (por omisión) o número de casos. La tasa usa la población de
+   CONAPO, en Excel (nacional 53 MB, o por estado), que también se baja con permiso. Con medida «tasa» a nivel municipio
+   hace falta openpyxl; comprueba `python -c "import openpyxl"` y, si falta, pide permiso e instala en el Python
+   normal, nunca en el de QGIS: `python -m pip install -e "<RAIZ_PLUGIN>[zoonosis]"`.
+6. **Especies encima:** ninguna, hasta 5 del proyecto con sus registros, o el mapa de idoneidad si es una sola con modelo
+   aprobado y al día.
+7. **Tablas propias:** de dónde salió y si se puede publicar. Anota la fuente y registra la respuesta:
+   `registrar(ruta, "zoonosis: tabla de <enfermedad> publicable: <sí|no|no sé>", aprobado=True)`, con el nombre de la
+   enfermedad tal como irá en la propuesta. Sin un «sí», el mapa no se publica.
+8. **Propuesta.** Pide el encargo 1 al `epidemiologo` y muestra la fuente, las unidades (sin unir y sin casos), la medida,
+   las especies y todos los avisos. Los conteos de 1 a 4 se muestran tal cual; con medida «tasa», avisa que la suya es
+   inestable. Las claves sin unir se listan: pregunta si se sigue sin ellas. Si un aviso dice que una especie está en la
+   NOM-059, pregunta si sus localidades se publican (Aprobación 6); si no, el mapa va sin ella.
+9. **Línea aprobada.** Solo con el sí:
+   `registrar(ruta, mapasbio.casos.linea_zoonosis(ruta, mapasbio.casos.carpeta(ruta, "<enfermedad>", anios)), aprobado=True)`.
+   Vale para esos datos y esas decisiones: si algo cambia, se propone y se pregunta de nuevo.
+10. **Corrida y mapa.** Pide el encargo 2 (`casos.csv` y `metodos.md`) y luego el encargo 3 (mapa).
+11. **Aprobación.** Enseña `mapa/05_mapas/mapa.png` (léelo con Read), di que la superposición no mide relación entre la
+    especie y los casos, ajusta lo que pida y, con el sí:
+    `registrar(ruta, "mapa de zoonosis aprobado: " + mapasbio.casos.linea_zoonosis(ruta, carpeta), aprobado=True)`.
+
+Al final vuelve a correr el `revisor`: su tema "Zoonosis" avisa si algo quedó atrasado, sin aprobar o sin saber si se puede
+publicar, y suma el mapa a los métodos. La carpeta `<carpeta>/mapa/` lleva las coordenadas de los registros: se comparte
+solo el PNG o el PDF, con las fuentes que da `metodos.md`.
+
 ## Al terminar
 
 Resume al usuario dónde quedó cada archivo, el párrafo de métodos y cómo regenerar el mapa con
-los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (p. ej. zoonosis) se anota
-como pendiente para la versión 2.
+los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (p. ej. envenenamientos por animales
+ponzoñosos o estadística) se anota como pendiente.
 
 Si hay mapa web público y es para un artículo, explica cómo depositarlo en un repositorio que dé un DOI (p. ej.
 Zenodo, figshare o Dryad). Lo hace el usuario con su cuenta; el plugin no sube nada a internet:

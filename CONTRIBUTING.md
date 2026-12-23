@@ -24,6 +24,9 @@ python -m venv .venv
 
 `mapasbio` debe poder importarse sin `elapid`: impórtalo dentro de las funciones. Proponer un modelo y revisarlo tampoco lo necesitan. Corre siempre también las pruebas con un Python que no lo tenga.
 
+Las pruebas de casos (zoonosis) que leen Excel necesitan `openpyxl` (extra `zoonosis`) y se omiten si no está. Sus datos, en
+`tests/datos/zoonosis/`, son inventados: nunca pongas filas reales de pacientes.
+
 Las pruebas que necesitan PyQGIS están en `tests/qgis/`, marcadas con `qgis`, y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest. No se le instala nada: pytest va en la carpeta `.venv-qgis/Lib/site-packages` del repositorio (ignorada por git), que el lanzador `correr_en_qgis.py` agrega a la ruta de búsqueda. Desde la carpeta del repositorio, en Git Bash:
 
 ```bash

@@ -598,7 +598,8 @@ def proponer(ruta: Path, enfermedad: str, fuente: str, nivel: str, anios: list[i
              obtener=requests.get, diagnosticos: list[str] | None = None, cortes="jenks") -> dict:
     """Escribe propuesta.json en la carpeta de la enfermedad para que el usuario decida; baja el Anuario o el dengue.
 
-    `anios`: todos los años del periodo. `tabla`, `limites` y `poblacion`: rutas dentro del proyecto. `diagnosticos`:
+    `anios`: todos los años del periodo. Con fuente «dengue», `tabla` es una base histórica en vez de bajar la vigente.
+    `tabla`, `limites` y `poblacion`: rutas dentro del proyecto. `diagnosticos`:
     nombres del Anuario que se suman (por omisión, `enfermedad`). `cortes`: «jenks», «cuantiles» o límites propios.
     """
     ruta, enfermedad = Path(ruta), _una_linea(enfermedad)
@@ -630,6 +631,8 @@ def proponer(ruta: Path, enfermedad: str, fuente: str, nivel: str, anios: list[i
     elif fuente == "anuario":
         bajados = bajar_anuario(ruta, anios, obtener)
         archivos = [bajados[a].relative_to(ruta).as_posix() for a in anios]
+    elif tabla:  # base histórica de dengue que da el usuario, con las mismas columnas
+        archivos = [_en_proyecto(ruta, tabla, "dengue")[1]]
     else:
         archivos = [bajar_dengue(ruta, obtener).relative_to(ruta).as_posix()]
     decisiones = {
