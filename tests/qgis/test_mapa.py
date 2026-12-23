@@ -11,11 +11,11 @@ pytest.importorskip("qgis.core")
 
 import yaml  # noqa: E402
 from osgeo import gdal  # noqa: E402
-from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, edit  # noqa: E402
+from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, edit  # noqa: E402
 from qgis.PyQt.QtGui import QImage  # noqa: E402
 
 from mapasbio.mapa_opciones import guardar_opciones  # noqa: E402
-from mapasbio.qgis import mapa  # noqa: E402
+from mapasbio.qgis import estado, mapa  # noqa: E402
 
 
 def _proyecto(raiz):
@@ -973,6 +973,91 @@ def test_quitar_y_volver_a_poner_los_puntos(tmp_path):
     assert abs(lugar[ids[2]].x() - 300000) < 0.1 and abs(lugar[ids[2]].y() - 2300000) < 0.1  # la corrección aprobada
 
 
+def _apagar_puntos(tmp_path, con_ids=True, editar=None, despues=None):
+    """Mapa con puntos, edición a mano guardada en la capa y, al final, puntos apagados: (raiz, manuales)."""
+    raiz = _proyecto(tmp_path)
+    if con_ids:
+        (raiz / "02_depuracion" / "limpio.csv").write_text(
+            "id_registro,especie,lat,lon,fecha,nota\n1,A b,20.812345,-89.323456,2020-05-01,\n"
+            "2,A b,21.234567,-88.723456,,x\n", encoding="utf-8")
+    opciones = {**_SIN_PUNTOS, "puntos": "02_depuracion/limpio.csv", "mostrar_puntos": True}
+    r = mapa.componer_mapa(raiz, opciones, exportar=False)
+    p = _layout(r["qgz"])[0]
+    capa = p.mapLayersByName("Registros")[0]
+    if editar:
+        with edit(capa):
+            editar(capa, next(capa.getFeatures()).id())
+    if despues:
+        despues(raiz, p, capa)
+        p.write()
+    del capa, p
+    guardar_opciones(raiz, {**opciones, "mostrar_puntos": False})
+    return raiz, mapa.componer_mapa(raiz, exportar=False)["manuales"]
+
+
+def _mover(capa, fid):
+    capa.changeGeometry(fid, QgsGeometry.fromPointXY(QgsPointXY(300000, 2300000)))
+
+
+_EDICIONES = {
+    "capa_quitada": {"editar": _mover, "despues": lambda raiz, p, capa: p.removeMapLayer(capa.id())},
+    "capa_renombrada": {"editar": _mover, "despues": lambda raiz, p, capa: capa.setName("Mis puntos")},
+    "sin_id": {"editar": _mover, "con_ids": False},
+    "sin_foto": {"editar": _mover, "despues": lambda raiz, p, capa: (raiz / estado.ARCHIVO).unlink()},
+    "atributo": {"editar": lambda capa, fid: capa.changeAttributeValue(fid, capa.fields().indexOf("especie"), "C d")},
+    "sin_csv": {"despues": lambda raiz, p, capa: (p.removeMapLayer(capa.id()),
+                                                  (raiz / "05_mapas/estado/puntos.csv").unlink())},
+}
+
+
+@pytest.mark.parametrize("caso", _EDICIONES)
+def test_ediciones_sin_registrar_no_se_borran_con_los_puntos(tmp_path, caso):
+    raiz, manuales = _apagar_puntos(tmp_path, **_EDICIONES[caso])
+    assert (raiz / "05_mapas" / "registros.gpkg").exists()
+    assert (raiz / "05_mapas" / "estado" / "puntos.csv").exists() == (caso != "sin_csv")
+    assert any("05_mapas/registros.gpkg" in x and "sin registrar" in x and "no compartas" in x for x in manuales)
+    antes = (raiz / "05_mapas" / "registros.gpkg").stat().st_size
+    r = mapa.componer_mapa(raiz, exportar=False)  # repetir tampoco lo borra
+    assert (raiz / "05_mapas" / "registros.gpkg").stat().st_size == antes
+    assert any("sin registrar" in x for x in r["manuales"])
+
+
+@pytest.mark.parametrize("con_ids", [True, False])
+def test_registros_sin_ediciones_se_borran_con_los_puntos(tmp_path, con_ids):
+    raiz, manuales = _apagar_puntos(tmp_path, con_ids)
+    assert not list((raiz / "05_mapas").glob("registros.gpkg*"))
+    assert not (raiz / "05_mapas" / "estado" / "puntos.csv").exists()
+    assert not any("registros.gpkg" in x for x in manuales)
+
+
+def test_edicion_rechazada_no_detiene_el_borrado(tmp_path):
+    from mapasbio import correcciones
+
+    def rechazar(raiz, p, capa):
+        estado.sincronizar_cambios(raiz, p)
+        correcciones.rechazar(raiz, list(correcciones.leer(raiz, correcciones.PENDIENTES)["id_registro"]))
+
+    raiz, _ = _apagar_puntos(tmp_path, editar=_mover, despues=rechazar)
+    assert not (raiz / "05_mapas" / "registros.gpkg").exists()
+
+
+def test_punto_agregado_y_aprobado_se_borra(tmp_path):
+    from mapasbio import correcciones
+
+    def agregar(capa, fid):
+        f = QgsFeature(capa.fields())
+        f["especie"] = "A b"
+        f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(300000, 2300000)))
+        assert capa.addFeature(f)
+
+    def aprobar(raiz, p, capa):
+        estado.sincronizar_cambios(raiz, p)
+        correcciones.aprobar(raiz, ["manual-1"], "visto en campo")
+
+    raiz, _ = _apagar_puntos(tmp_path, editar=agregar, despues=aprobar)
+    assert not (raiz / "05_mapas" / "registros.gpkg").exists()
+
+
 def test_registros_en_uso_no_se_borran_y_se_avisa(tmp_path):
     raiz = _proyecto(tmp_path)
     opciones = {**_SIN_PUNTOS, "puntos": "02_depuracion/limpio.csv", "mostrar_puntos": True}
@@ -986,7 +1071,14 @@ def test_registros_en_uso_no_se_borran_y_se_avisa(tmp_path):
     guardar_opciones(raiz, {**opciones, "mostrar_puntos": False})
     r = mapa.componer_mapa(raiz, exportar=False)
     assert (raiz / "05_mapas" / "registros.gpkg").exists()
+    assert (raiz / "05_mapas" / "estado" / "puntos.csv").exists()  # hace falta para comparar cuando ya no se use
     assert any("registros.gpkg todavía tiene" in x for x in r["manuales"])
+    p = _layout(r["qgz"])[0]
+    p.removeMapLayer(p.mapLayersByName("copia")[0].id())
+    p.write()
+    del p
+    mapa.componer_mapa(raiz, exportar=False)
+    assert not (raiz / "05_mapas" / "registros.gpkg").exists()
 
 
 def test_leyenda_de_un_raster_sin_puntos(tmp_path):

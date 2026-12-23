@@ -537,22 +537,76 @@ def _soltar_archivos() -> None:
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+def _es_copia(proyecto: Path) -> bool:
+    """registros.gpkg, leído del disco (el proyecto puede ya no tener la capa), solo tiene lo de estado/puntos.csv y
+    cambios ya aprobados o rechazados. Ante cualquier duda, False: puede ser la única copia de una edición."""
+    from osgeo import ogr
+
+    from mapasbio import correcciones
+    from mapasbio.qgis.estado import _texto, cambios_en_registros
+
+    archivo, puntos = proyecto / "05_mapas" / "registros.gpkg", proyecto / correcciones.PUNTOS
+    if not puntos.exists() or ogr.Open(str(archivo)).GetLayerCount() != 1:  # otra tabla no la puso este código
+        return False
+    capa = _abrir(archivo)[0]
+    base = cargar_puntos(puntos, capa.crs().authid())  # como se escribió: mismos tipos y mismo SRC
+    campos, de_base = ([c.name() for c in x.fields() if c.name() != "fid"] for x in (capa, base))
+
+    def filas(x) -> list:
+        return sorted(([_texto(f[c]) for c in campos], f.geometry().asWkt(9)) for f in x.getFeatures())
+
+    if campos == de_base and filas(capa) == filas(base):
+        return True
+    if "id_registro" not in campos or "id_registro" not in de_base:
+        return False
+    # una edición aprobada está en el CSV, pero las columnas lat y lon de la capa conservan lo anterior
+    rechazadas = correcciones.leer(proyecto, correcciones.RECHAZADAS).to_dict("records")
+    hechos = cambios_en_registros(capa, correcciones.leer(proyecto, correcciones.PUNTOS)).to_dict("records")
+    if not all(any(correcciones._misma(c, r) for r in rechazadas) for c in hechos):
+        return False
+    referencia = list(base.getFeatures())
+    por_id, cerca = {_texto(f["id_registro"]): f for f in referencia}, 2e-7 if capa.crs().isGeographic() else 0.02
+    for f in capa.getFeatures():
+        con_id = por_id.get(_texto(f["id_registro"]))
+        igual = con_id if con_id is not None else next(
+            (r for r in referencia if r.geometry().distance(f.geometry()) <= cerca), None)
+        if igual is None:
+            continue  # agregado y rechazado
+        for c in set(campos) - {"lat", "lon"}:
+            valor = _texto(f[c])
+            if valor != (_texto(igual[c]) if c in de_base else "") and (valor or con_id is not None):
+                return False
+    return True
+
+
 def _borrar_registros(qp: QgsProject, proyecto: Path, avisar) -> None:
     """Un mapa sin puntos no guarda sus coordenadas: si se vuelven a poner, los archivos se rehacen con el CSV de
-    "puntos" y las correcciones aprobadas."""
+    "puntos" y las correcciones aprobadas. Solo se borra lo que se demuestra que es copia."""
     from mapasbio.correcciones import CAPA, PUNTOS, RECHAZADAS
 
-    _soltar_archivos()
     gpkg = "05_mapas/registros.gpkg"
-    # una copia de la capa que el usuario dejó en el mapa sigue leyendo el archivo
-    quedan = [gpkg] if (proyecto / gpkg).exists() and _capas_previas(qp, None, proyecto) else []
-    for archivo in (PUNTOS, CAPA, RECHAZADAS, *(() if quedan else (gpkg, f"{gpkg}-wal", f"{gpkg}-shm"))):
+    _soltar_archivos()
+    if (proyecto / gpkg).exists():
         try:
+            copia = _es_copia(proyecto)
+        except Exception:  # dañado, con otra estructura...: no se pudo demostrar
+            copia = False
+        _soltar_archivos()
+        if not copia:
+            avisar(True, f"{gpkg} se queda: tiene las coordenadas de los registros y puede tener ediciones hechas a mano "
+                         "sin registrar. Revísalo, no compartas la carpeta hasta entonces y guarda una copia antes de "
+                         "volver a poner los puntos, porque se reescribe")
+            return
+    # una copia de la capa que el usuario dejó en el mapa sigue leyendo el archivo
+    en_uso = (proyecto / gpkg).exists() and bool(_capas_previas(qp, None, proyecto))
+    try:
+        # el .gpkg primero: si no se puede borrar, los CSV hacen falta para compararlo la próxima vez
+        for archivo in () if en_uso else (gpkg, f"{gpkg}-wal", f"{gpkg}-shm", PUNTOS, CAPA, RECHAZADAS):
             (proyecto / archivo).unlink(missing_ok=True)
-        except OSError:  # abierto en otro programa
-            quedan.append(archivo)
-    avisar(bool(quedan), f"{', '.join(quedan)} todavía tiene las coordenadas de los registros: quita del proyecto las "
-                         "capas que lo usan, ciérralo en otros programas y vuelve a correr componer_mapa")
+    except OSError:  # abierto en otro programa
+        en_uso = True
+    avisar(en_uso, f"{gpkg} todavía tiene las coordenadas de los registros: quita del proyecto las capas que lo usan, "
+                   "ciérralo en otros programas y vuelve a correr componer_mapa")
 
 
 def _trae_registros(qgz: Path) -> bool:

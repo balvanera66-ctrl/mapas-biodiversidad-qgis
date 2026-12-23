@@ -428,3 +428,15 @@ def test_errores_en_espanol(tmp_path):
     with pytest.raises(ValueError, match=re.escape("mapa.qgz") + ".*componer_mapa"):
         web.exportar_fondo(raiz)
     assert not (raiz / "06_web" / "fondo").exists()
+
+
+def test_con_los_puntos_apagados_pide_encenderlos(tmp_path):
+    raiz = tmp_path / "p"
+    _proyecto(raiz)
+    archivo = raiz / "05_mapas" / "opciones_mapa.json"
+    archivo.write_text(json.dumps({**json.loads(archivo.read_text(encoding="utf-8")), "mostrar_puntos": False}),
+                       encoding="utf-8")
+    mapa.componer_mapa(raiz, exportar=False)
+    with pytest.raises(ValueError, match="mostrar_puntos.*componer_mapa.*exportar_fondo"):
+        web.exportar_fondo(raiz)
+    assert not (raiz / "06_web").exists()

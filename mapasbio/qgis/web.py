@@ -348,6 +348,10 @@ def exportar_fondo(ruta_proyecto: Path, sin_capas: list[str] = ()) -> Path:
     if not qgz.exists() or not opciones:
         raise ValueError(f"Falta 05_mapas/mapa.qgz o 05_mapas/opciones_mapa.json en {proyecto}: primero haz el mapa "
                          "con componer_mapa.")
+    if opciones.get("mostrar_puntos", True) is False:  # sin registros.gpkg no se sabe qué capas se hicieron con ellos
+        raise ValueError("El mapa tiene los puntos apagados y sin ellos no se puede comprobar que ninguna capa deje ver "
+                         'los registros: pon "mostrar_puntos": true en 05_mapas/opciones_mapa.json, vuelve a correr '
+                         "componer_mapa y luego exportar_fondo.")
     huella = huella_fondo(proyecto)
     qp = QgsProject()  # propio: ni el abierto en QGIS ni el archivo cambian
     _leer(qp, qgz)
