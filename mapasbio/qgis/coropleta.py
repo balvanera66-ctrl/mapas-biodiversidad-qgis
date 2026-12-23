@@ -28,7 +28,7 @@ from qgis.core import (
 
 from mapasbio.capas_registro import registrar_capa
 from mapasbio.mapa_opciones import guardar_opciones, leer_opciones
-from mapasbio.proyecto import aprobaciones, cargar_config, escribir_atomico
+from mapasbio.proyecto import aprobaciones, cargar_config, escribir_atomico, huella_mapa_casos
 from mapasbio.qgis import modelo
 from mapasbio.qgis.capas import _a_temporal_y_reemplazar, _abrir, reproyectar
 from mapasbio.qgis.estado import leer_foto, sincronizar_cambios
@@ -299,6 +299,6 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
     if faltan:
         manuales.append(f"(MANUAL) revisar a mano: sin registros en el periodo de los casos, no salen en el mapa de "
                         f"zoonosis: {', '.join(faltan)}")
-    huella = hashlib.sha256((carpeta / "casos.csv").read_bytes()).hexdigest()
+    huella = huella_mapa_casos(carpeta, p["linea"])
     escribir_atomico(destino / "casos.sha256", lambda t: t.write_text(huella, encoding="utf-8"))
     return {**r, "manuales": manuales + r["manuales"]}

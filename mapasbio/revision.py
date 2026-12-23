@@ -21,7 +21,7 @@ from mapasbio.depuracion import MOTIVOS_EXCLUIBLES
 from mapasbio.mapa_opciones import ARCHIVO as OPCIONES_MAPA
 from mapasbio.mapa_textos import es_original
 from mapasbio.nom059 import consultar, mayor_riesgo, nombres_por_especie
-from mapasbio.proyecto import aprobaciones, cargar_config, clave_fuente
+from mapasbio.proyecto import aprobaciones, cargar_config, clave_fuente, huella_mapa_casos
 from mapasbio.src import MEXICO, elegir_src
 from mapasbio.taxonomia import nombres_aprobados
 
@@ -396,7 +396,7 @@ def _zoonosis(ruta: Path, aprobadas: Optional[List[str]]):
                                f"regístrala. Línea que falta: «{linea}»."))
         mapa = carpeta / "mapa"
         if (mapa / "05_mapas" / "mapa.png").exists() and (carpeta / "casos.csv").exists():
-            huella = hashlib.sha256((carpeta / "casos.csv").read_bytes()).hexdigest().encode()
+            huella = huella_mapa_casos(carpeta, p["linea"]).encode()
             marca = mapa / "casos.sha256"
             if not marca.is_file() or marca.read_bytes().strip() != huella:
                 salida.append(("ALTA", f"El mapa de {que} no corresponde a los casos de hoy o quedó a medias: no lo uses. Vuelve "

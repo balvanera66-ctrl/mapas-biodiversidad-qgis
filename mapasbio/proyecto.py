@@ -1,6 +1,7 @@
 """Carpeta de proyecto, configuración y bitácora."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime
@@ -82,6 +83,11 @@ def reemplazar(pares) -> None:
             for t, _ in pares[i:]:
                 Path(t).unlink(missing_ok=True)
             raise
+
+
+def huella_mapa_casos(carpeta: Path, linea: str) -> str:
+    """De lo que sale el mapa de casos: casos.csv y la línea de la propuesta (especies, registros y `encima`)."""
+    return hashlib.sha256((Path(carpeta) / "casos.csv").read_bytes() + linea.encode("utf-8")).hexdigest()
 
 
 def escribir_atomico(archivo: Path, escribir) -> Path:

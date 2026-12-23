@@ -13,7 +13,7 @@ from test_modelo import mundo  # noqa: F401
 
 from mapasbio import casos, modelo, web
 from mapasbio.mapa_opciones import guardar_opciones, huella_fondo
-from mapasbio.proyecto import crear_proyecto, registrar
+from mapasbio.proyecto import crear_proyecto, registrar, huella_mapa_casos
 from mapasbio.revision import FRASE_IA, FRASE_ALTERNA, escribir_informe, redactar_metodos, revisar_proyecto
 
 IA = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin "
@@ -1169,11 +1169,30 @@ def test_mapa_de_zoonosis(tmp_path):
     (carpeta / "mapa" / "05_mapas").mkdir(parents=True)
     (carpeta / "mapa" / "05_mapas" / "mapa.png").write_bytes(b"x")
     ps = _problemas_zoonosis(ruta)
-    assert [g for g, _ in ps] == ["MEDIA", "ALTA"] or [g for g, _ in ps] == ["ALTA", "MEDIA"]
-    (carpeta / "mapa" / "casos.sha256").write_text(hashlib.sha256((carpeta / "casos.csv").read_bytes()).hexdigest(),
-                                                   encoding="utf-8")
+    assert [g for g, _ in ps] == ["ALTA", "MEDIA"]
+    linea = casos.linea_zoonosis(ruta, carpeta)
+    huella = hashlib.sha256((carpeta / "casos.csv").read_bytes() + linea.encode("utf-8")).hexdigest()
+    (carpeta / "mapa" / "casos.sha256").write_text(huella, encoding="utf-8")
     registrar(ruta, f"mapa de zoonosis aprobado: {casos.linea_zoonosis(ruta, carpeta)}", aprobado=True)
     assert _problemas_zoonosis(ruta) == []
+
+
+def test_mapa_de_zoonosis_con_otras_especies(tmp_path):
+    ruta, carpeta = _con_casos(tmp_path)
+    (carpeta / "mapa" / "05_mapas").mkdir(parents=True)
+    (carpeta / "mapa" / "05_mapas" / "mapa.png").write_bytes(b"x")
+    linea = casos.linea_zoonosis(ruta, carpeta)
+    (carpeta / "mapa" / "casos.sha256").write_text(huella_mapa_casos(carpeta, linea), encoding="utf-8")
+    registrar(ruta, f"mapa de zoonosis aprobado: {linea}", aprobado=True)
+    assert _problemas_zoonosis(ruta) == []
+    antes = (carpeta / "casos.csv").read_bytes()
+    (ruta / "02_depuracion").mkdir(exist_ok=True)
+    (ruta / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,especie,lat,lon,fecha\n1,Rara ficticia,19.1,-103.7,2023-05-01\n", encoding="utf-8")
+    tc._proponer(ruta, especies=[tc.ESPECIE])
+    carpeta = tc._generar(ruta)[0]
+    assert (carpeta / "casos.csv").read_bytes() == antes  # la tabla no cambia; el mapa sí
+    assert any(g == "ALTA" and "no corresponde" in d for g, d in _problemas_zoonosis(ruta))
 
 
 def test_sin_zoonosis_no_avisa(tmp_path, monkeypatch):
