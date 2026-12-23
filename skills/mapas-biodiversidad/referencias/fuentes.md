@@ -77,8 +77,8 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 
 ### INEGI (Instituto Nacional de Estadística y Geografía)
 - URL: https://www.inegi.org.mx/ (Marco Geoestadístico, relieve, uso de suelo y vegetación)
-- Licencia: Términos de Libre Uso de la Información del INEGI; verificar la licencia vigente en
-  el sitio.
+- Licencia: Términos de Libre Uso de la Información del INEGI
+  (https://www.inegi.org.mx/inegi/terminos.html, leídos el 2026-12-23).
 - Cómo citar: `INEGI (<año>). <Nombre del producto>. Instituto Nacional de Estadística y
   Geografía, Aguascalientes, México.`
 
@@ -160,6 +160,44 @@ vigente en el sitio", no estamos seguros de los términos actuales.
 - Cómo citar: `UNEP-WCMC e IUCN (<año>). Protected Planet: The World Database on Protected Areas
   (WDPA) [en línea], <mes/año>. Cambridge, Reino Unido: UNEP-WCMC e IUCN.
   www.protectedplanet.net`.
+
+## Casos de enfermedades y población (zoonosis)
+
+Licencias leídas el 2026-12-23. Los formatos de los archivos están en el plan del paso 5.
+
+### DGE — Anuario de Morbilidad (casos por estado y año)
+- Descarga: https://datosabiertos.salud.gob.mx/gobmx/salud/datos_abiertos/Anuarios/Anuario_<año>.zip (2015 a 2025) ;
+  diccionario: https://datosabiertos.salud.gob.mx/gobmx/salud/datos_abiertos/Anuarios/DiccionarioDatos.zip
+- Licencia: Términos de Libre Uso de Datos Abiertos de la DGE
+  (https://www.gob.mx/salud/documentos/terminos-de-libre-uso-de-datos-abiertos-de-la-direccion-general-de-epidemiologia).
+  Permite copiar, difundir, adaptar y uso comercial, sin modificar los datos originales, con crédito visible (también en
+  mapas y publicaciones) y sin aparentar aval oficial.
+- Cómo citar: `Fuente: SSA/DGE/SINAVE <año de actualización>`; en la bibliografía: `Secretaría de Salud, Dirección
+  General de Epidemiología (<año>). Anuario de Morbilidad <año> [datos abiertos], consultado el <fecha>.`
+
+### DGE — Base abierta de dengue (casos individuales anónimos)
+- Descarga: https://datosabiertos.salud.gob.mx/gobmx/salud/datos_abiertos/etv/datos_abiertos_dengue.zip (año en curso) ;
+  diccionario: https://datosabiertos.salud.gob.mx/gobmx/salud/datos_abiertos/etv/diccionario_datos_dengue.zip
+- Años anteriores: https://www.gob.mx/salud/documentos/datos-abiertos-bases-historicas-de-enfermedades-transmitidas-por-vector
+  (URL del cierre de cada año: por verificar).
+- Licencia y cita: las de la DGE de arriba. La base original no sale de `00_originales/casos/`.
+
+### CONAPO — población municipal 1990–2040
+- Página: https://www.gob.mx/conapo/documentos/reconstruccion-y-proyecciones-de-la-poblacion-de-los-municipios-de-mexico-1990-2040
+- Descarga: https://conapo.segob.gob.mx/work/models/CONAPO/pry23/DBMun/00_Republica_mexicana.zip (53 MB; por estado,
+  `01` a `32` en lugar de `00_Republica_mexicana`).
+- Licencia: la página de gob.mx y los Excel no declaran una (por verificar). La misma serie en datos.gob.mx, en CSV
+  (https://www.datos.gob.mx/dataset/proyecciones-de-poblacion), se publica con CC BY 4.0.
+- Cómo citar: `SGCONAPO (2024). Reconstrucción y proyecciones de la población de los municipios de México, 1990-2040.`
+
+### INEGI — Marco Geoestadístico 2024 (límites de estados y municipios)
+- Ficha: https://www.inegi.org.mx/app/biblioteca/ficha.html?upc=794551132173
+- Descarga nacional (3.1 GB):
+  https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/marcogeo/794551132173_s.zip ;
+  por estado: `.../794551132173/NN_<estado>.zip` (Colima, `06_colima.zip`, 32 MB).
+- Licencia: Términos de Libre Uso de la Información del INEGI (https://www.inegi.org.mx/inegi/terminos.html). Permite
+  copiar, adaptar y uso comercial, con crédito, avisando de las transformaciones y sin aparentar aval del INEGI.
+- Cómo citar: `Fuente: INEGI, Marco Geoestadístico 2024.` No es fuente oficial de la división político-administrativa.
 
 ## Imágenes de satélite
 
