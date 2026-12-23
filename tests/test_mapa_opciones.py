@@ -20,3 +20,15 @@ def test_leer_opciones_no_objeto(tmp_path):
     (tmp_path / mapa_opciones.ARCHIVO).write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError):
         mapa_opciones.leer_opciones(tmp_path)
+
+
+def test_huella_fondo_cambia_con_cualquiera_de_los_dos(tmp_path):
+    mapa_opciones.guardar_opciones(tmp_path, {"titulo": "A"})
+    qgz = tmp_path / "05_mapas" / "mapa.qgz"
+    qgz.write_bytes(b"uno")
+    primera = mapa_opciones.huella_fondo(tmp_path)
+    assert len(primera) == 64 and primera == mapa_opciones.huella_fondo(tmp_path)
+    qgz.write_bytes(b"dos")
+    segunda = mapa_opciones.huella_fondo(tmp_path)
+    mapa_opciones.guardar_opciones(tmp_path, {"titulo": "B"})
+    assert len({primera, segunda, mapa_opciones.huella_fondo(tmp_path)}) == 3
