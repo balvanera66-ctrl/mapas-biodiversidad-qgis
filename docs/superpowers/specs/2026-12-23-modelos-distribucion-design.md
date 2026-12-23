@@ -2,6 +2,8 @@
 
 Fecha: 2026-12-23. Estado: aprobado por el usuario el 2026-12-23.
 
+Lo que cambió después está marcado en el texto o en la última sección, «Cambios después de aprobar el diseño».
+
 ## Para qué
 
 Estimar dónde hay condiciones adecuadas para una especie a partir de sus registros y del clima. El usuario lo quiere
@@ -27,7 +29,7 @@ abundancia, vegetación o uso de suelo como variables, y la publicación del mod
 
 ```
 Modelo de Paraphidippus aurantius          (valores de ejemplo)
-  Registros usados     4 770 de 5 206 → 2 435 cuadros de 1 km
+  Registros usados     4 770 de 5 206 → 2 440 cuadros de 1 km
   Comparado contra     arañas registradas en GBIF
   Variables            6 de 15
   Validación           5 zonas separadas · AUC 0.00 · Boyce 0.00 · omisión 00 %
@@ -43,8 +45,8 @@ por cuadro de 1 km. Con los datos de hoy:
 
 | | Registros | > 1 km | Sin incertidumbre | Cuadros |
 |---|---|---|---|---|
-| *Paraphidippus aurantius* | 5 206 | 436 | 1 361 | 2 435 |
-| *Rhinella horribilis* | 1 282 | 126 | 325 | 684 |
+| *Paraphidippus aurantius* | 5 206 | 436 | 1 361 | 2 440 |
+| *Rhinella horribilis* | 1 282 | 126 | 325 | 680 |
 
 **Clima.** [CHELSA-bioclim 2.1](https://www.chelsa-climate.org/datasets/chelsa_bioclim), 1981–2010, ~1 km, CC0. Se baja
 solo el recorte del área: una variable para todo México tardó 2.6 s. Va a `00_originales/capas/chelsa/` y se registra en
@@ -107,7 +109,7 @@ La línea aprobada guarda las cuatro decisiones y un resumen de los datos. Si ca
 
 | Veredicto | Condición | Qué pasa |
 |---|---|---|
-| No se modela | Menos de 20 cuadros con registros | Se detiene y ofrece el mapa de registros |
+| No se modela | Menos de 20 cuadros con registros, o menos de 3 zonas que se puedan evaluar | Se detiene y ofrece el mapa de registros |
 | No usar | AUC < 0.6 o Boyce ≤ 0 | Entrega solo el informe, sin mapas |
 | Débil | De 20 a 49 cuadros, AUC < 0.7, Boyce < 0.5 u omisión > 25 % | Entrega todo con el aviso en el título |
 | Útil | Lo demás | Entrega todo |
@@ -133,7 +135,7 @@ En `07_modelos/<especie>/`:
   [ODMAP](https://doi.org/10.1111/ecog.04960). Lo que solo sabe el autor queda como "por completar", nunca inventado.
 - `modelo.json`: decisiones, ajustes, medidas, versiones y huella de los datos, para poder repetirlo.
 - **Mapas para el artículo:** uno de idoneidad y otro de muestreo, hechos con `componer_mapa` y las mismas opciones de
-  estilo. Cada uno vive en su carpeta, así que **no toca el mapa de registros ya aprobado**. Se agrega a `componer_mapa` la
+  estilo, sobre fondo blanco. Cada uno vive en su carpeta, así que **no toca el mapa de registros ya aprobado**. Se agrega a `componer_mapa` la
   opción de no dibujar los puntos, y así salen por omisión.
 
 El usuario ve el informe y los mapas, y los aprueba antes de usarlos.
@@ -176,3 +178,38 @@ El usuario ve el informe y los mapas, y los aprueba antes de usarlos.
 - Boyce y omisión contra casos calculados a mano; mosaicos vacíos, con error y en el borde.
 - Sin decisiones aprobadas, o si cambian los datos, no corre.
 - De principio a fin con las dos especies, sobre copias, sin tocar `mapas/`. Meta: menos de 10 minutos por especie.
+
+## Cambios después de aprobar el diseño
+
+**Al programar y probar con datos reales**
+
+- **Secreto del proyecto.** La línea aprobada lleva un código que resume los datos. Como la línea se comparte, sin más cuidado
+  quien conociera casi todos los registros encontraría el que falta probando celdas. El código mezcla un secreto al azar,
+  `02_depuracion/secreto_modelos.txt`, que no se enseña ni se entrega.
+- **Cuándo no se modela.** Además de los 20 cuadros, hacen falta al menos 3 zonas que se puedan evaluar: con 5 cuadros de la
+  especie y 30 celdas de comparación cada una. Con menos, sus medidas cambian demasiado por azar. Una zona que no se evalúa
+  sí sirve para entrenar a las demás, y `metodos.md` lo dice.
+- **Corte a 2 decimales** (mínimo 0.01). Con todos sus decimales sería el valor de un solo cuadro, el de un registro.
+- **`cuadros_propios_en_zonas`.** `modelo.json` y `metodos.md` dicen cuántos cuadros con registros de la especie caen en zonas para
+  muestrear. No se quitan del mapa, porque el hueco los señalaría.
+- **Polígonos solo en GeoPackage**, tanto el del área como el de tierra firme: fuera de QGIS no hay con qué leer otros formatos.
+- **Mapas fuera del modo en vivo y con fondo blanco.** Son dos proyectos de QGIS aparte, y en vivo solo se trabaja en
+  `mapa.qgz`. Van sin mar ni países, para que se lean los colores.
+- **Especie sin registros en GBIF.** Si GBIF no tiene ninguno en el área, ningún grupo cumple y elige el usuario.
+
+**En la revisión final**
+
+- **Lo que permite deducir el modelo.** Los archivos no llevan escritas coordenadas ni identificadores, pero con `idoneidad.tif`, su
+  copia dentro de `mapa_idoneidad/` y `modelo.json`, quien ya tenga casi todos los registros puede repetir el ajuste con cada
+  candidato y deducir el cuadro de ~1 km del que falta (en la prueba, 8 de 8). Es propio de cualquier modelo que se publica con
+  un método repetible: redondear no lo evita, y esconder la semilla quitaría la repetibilidad sin proteger a los grupos con
+  menos de 10 000 celdas. No se cambia el cálculo: se dice, y antes de proponer se pregunta si hay registros sin publicar o
+  reservados. Si los hay, el modelo se hace solo con los públicos, en una copia del proyecto, o se usan todos y la carpeta no se
+  entrega. Con los mapas en PNG y PDF no se midió.
+- **Rehacer un modelo al día.** `proponer` se detiene, sin bajar ni escribir nada, salvo con `rehacer=True` y el sí del usuario.
+- **`metodos.md` editado.** Si al repetir el ajuste no se puede demostrar que sigue como se generó, se conserva como
+  `metodos_anterior.md` (`_2`, `_3`…). El archivo describe además los 9 ajustes, cómo se hicieron las zonas y cómo se extrapola.
+- **Aprobación final.** Tiene su propia línea, `modelo aprobado: <especie> (datos <código>)`, con el código de la propuesta. El
+  revisor avisa (MEDIA) si el modelo es útil o débil y falta. Los mapas no la exigen: se ven para poder darla.
+- `modelo.json` guarda las medidas con 3 decimales y sin los conteos por zona, y el `proyecto.yaml` de cada mapa solo lleva lo que
+  el mapa usa.
