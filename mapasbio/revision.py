@@ -1,6 +1,7 @@
 """Revisor de calidad de un proyecto terminado y redacción del párrafo de métodos (sin QGIS)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from html.parser import HTMLParser
@@ -31,6 +32,9 @@ FRASE_IA = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic
             "mapas-biodiversidad-qgis; todas las decisiones fueron revisadas y aprobadas por los autores.")
 FRASE_ALTERNA = ("El procesamiento y la cartografía se apoyaron en Claude (Anthropic) mediante el plugin "
                  "mapas-biodiversidad-qgis; las decisiones de los autores constan en la bitácora del proyecto.")
+# lo que usan esta revisión y mapasbio.qgis.modelo
+_CAMPOS_MODELO = {"especie": str, "linea": str, "veredicto": str, "comercial": bool, "nom059": (str, type(None)),
+                  "tierra": str, "fecha_grupo": str, "area": dict, "grupo": dict}
 _ORIGINAL = re.compile(r"^(.+?)_(\d{4}-\d{2}-\d{2})(?:_\d+)?\.csv$")
 
 
@@ -179,6 +183,12 @@ def _marcas_web(metas: dict, publico: bool):
     return huella, comercial == "si", niveles
 
 
+def _motivo(e: Exception) -> str:
+    """El error en un renglón (va en una tabla) y sin punto final."""
+    motivo = str(e) if type(e) is ValueError else f"{type(e).__name__}: {e}"
+    return " · ".join(li.strip() for li in motivo.splitlines() if li.strip()).rstrip(".")
+
+
 def _mapa_web(ruta: Path, aprobadas: Optional[List[str]]):
     """[(gravedad, detalle)] de las páginas de 06_web/. `aprobadas` None: la bitácora no se pudo leer."""
     if not any((ruta / "06_web").glob("*.html")):
@@ -238,10 +248,78 @@ def _mapa_web(ruta: Path, aprobadas: Optional[List[str]]):
                 salida.append(("MEDIA", f"06_web/{nombre} está atrasado: los datos, el mapa o las opciones cambiaron "
                                f"después de generarlo. {rehacer[0].upper()}{rehacer[1:]}."))
         except Exception as e:  # el revisor informa de cualquier archivo roto; nunca se detiene
-            motivo = str(e) if type(e) is ValueError else f"{type(e).__name__}: {e}"
-            motivo = " · ".join(li.strip() for li in motivo.splitlines() if li.strip())  # va en una tabla
-            salida.append(("MEDIA", f"06_web/{nombre} no se puede comprobar si está al día: {motivo.rstrip('.')}. "
+            salida.append(("MEDIA", f"06_web/{nombre} no se puede comprobar si está al día: {_motivo(e)}. "
                            f"Después {rehacer}."))
+    return salida
+
+
+def _leer_modelos(ruta: Path):
+    """[(carpeta, modelo.json, error)] de 07_modelos/; con error, los datos no sirven. Solo la propuesta no cuenta."""
+    salida = []
+    for archivo in sorted((ruta / "07_modelos").glob("*/modelo.json")):
+        m, error = _json(archivo, dict)
+        if not error:
+            malos = [k for k, tipo in _CAMPOS_MODELO.items() if k not in m or not isinstance(m[k], tipo)]
+            if not malos and m["veredicto"] not in ("útil", "débil", "no usar", "no se modela"):
+                malos = ["veredicto"]
+            if malos:
+                error = f"modelo.json tiene datos que faltan o no son válidos: {', '.join(malos)}."
+        salida.append((archivo.parent, m, error))
+    return salida
+
+
+def _mapas_modelo(carpeta: Path) -> List[str]:
+    return [n for n in ("mapa_idoneidad", "mapa_muestreo") if (carpeta / n).is_dir()]
+
+
+def _modelo_sin_aprobar(carpeta: Path, m: dict, aprobadas: List[str]) -> List[str]:
+    """Líneas que le faltan al modelo en la bitácora: la de sus decisiones y, con mapas y NOM-059, la de publicarlos."""
+    lineas = [m["linea"]]
+    if m["nom059"] and m["veredicto"] in ("útil", "débil") and _mapas_modelo(carpeta):
+        lineas.append(f"modelo: el mapa de {m['especie']} se publica (NOM-059)")
+    return [li for li in lineas if li not in aprobadas]
+
+
+def _modelos(ruta: Path, aprobadas: Optional[List[str]]):
+    """[(gravedad, detalle)] de los modelos de 07_modelos/. `aprobadas` None: la bitácora no se pudo leer."""
+    salida = []
+    for carpeta, m, error in _leer_modelos(ruta):
+        if error:
+            salida.append(("ALTA", f"07_modelos/{carpeta.name}: {error} No uses el modelo ni sus mapas; vuelve a correr "
+                           "modelo.ajustar."))
+            continue
+        from mapasbio import modelo  # modelo importa web, y web este módulo
+        especie, mapas = m["especie"], _mapas_modelo(carpeta)
+        for linea in _modelo_sin_aprobar(carpeta, m, aprobadas) if aprobadas is not None else []:
+            salida.append(("ALTA", (f"El modelo de {especie} no está aprobado: no lo uses." if linea == m["linea"] else
+                                    f"{especie} está en la NOM-059 ({m['nom059']}) y falta aprobar que los mapas de su modelo "
+                                    "se publiquen: pueden guiar a quien colecta.")
+                           + f" Línea que falta: «{linea}»."))
+        if m["veredicto"] in ("no usar", "no se modela"):
+            if mapas:
+                salida.append(("ALTA", f"El veredicto del modelo de {especie} es «{m['veredicto']}» y quedan mapas de una corrida "
+                               f"anterior en 07_modelos/{carpeta.name}/ ({', '.join(mapas)}): no los uses."))
+        else:
+            huella = hashlib.sha256((carpeta / "modelo.json").read_bytes()).hexdigest().encode()
+            marcas = {n: carpeta / n / "modelo.sha256" for n in mapas}
+            ajenos = [n for n, marca in marcas.items() if not marca.is_file() or marca.read_bytes().strip() != huella]
+            if ajenos:
+                salida.append(("ALTA", f"Los mapas del modelo de {especie} ({', '.join(ajenos)}) no corresponden al modelo de hoy "
+                               "o quedaron a medias: no los uses. Vuelve a correr mapasbio.qgis.modelo.mapas_modelo."))
+            if m["veredicto"] == "débil":
+                salida.append(("MEDIA", f"El modelo de {especie} es débil: dilo donde lo publiques."))
+        if aprobadas is None and m["comercial"]:
+            continue  # sin bitácora no se sabe qué registros entraban; ya hay un problema ALTA: Bitácora
+        rehacer = ("vuelve a correr modelo.proponer, enseña la propuesta al usuario para aprobar su línea y corre "
+                   "modelo.ajustar")
+        try:
+            if modelo.atrasado(ruta, carpeta):
+                salida.append(("MEDIA", f"El modelo de {especie} está atrasado: ya no corresponde a los registros, el área, la "
+                               "tierra firme o la propuesta de hoy. Si hay correcciones de registros pendientes, primero se "
+                               f"aprueban o se rechazan. Después {rehacer}."))
+        except Exception as e:  # el revisor informa de cualquier archivo roto; nunca se detiene
+            salida.append(("MEDIA", f"No se puede comprobar si el modelo de {especie} está al día ({_motivo(e)}): si "
+                           f"proyecto.yaml se lee bien, {rehacer}."))
     return salida
 
 
@@ -370,6 +448,8 @@ def revisar_proyecto(ruta: Path) -> List[Problema]:
 
     for gravedad, detalle in _mapa_web(ruta, None if err_bitacora else aprobadas):
         add(gravedad, "Mapa web", detalle)
+    for gravedad, detalle in _modelos(ruta, None if err_bitacora else aprobadas):
+        add(gravedad, "Modelo", detalle)
 
     return sorted(ps, key=lambda p: _ORDEN.index(p["gravedad"]))  # sorted es estable
 
@@ -542,9 +622,23 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
     if src:
         frases.append(f"El sistema de referencia de coordenadas del proyecto fue {src}.")
 
-    frases.append(f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}.")
-    frases.append(FRASE_ALTERNA if pendientes else FRASE_IA)
-    return " ".join(frases)
+    modelos = []  # el párrafo de cada metodos.md, tal cual: ya trae sus citas
+    for carpeta, m, error in _leer_modelos(ruta):
+        pendientes |= error is not None or bool(_modelo_sin_aprobar(carpeta, m, aprobadas))
+        try:
+            texto = (carpeta / "metodos.md").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            texto = ""
+        parrafo = re.search(r"^## Párrafo\n(.+?)(?=^## |\Z)", texto, re.M | re.S)
+        modelos.append(parrafo[1].strip() if parrafo else
+                       f"Falta el párrafo del modelo de *{carpeta.name.replace('_', ' ') if error else m['especie']}*: no se "
+                       f"pudo leer en 07_modelos/{carpeta.name}/metodos.md.")
+
+    cierre = (f"Los mapas se elaboraron en {'QGIS ' + version_qgis if version_qgis else 'QGIS (versión LTR)'}. "
+              + (FRASE_ALTERNA if pendientes else FRASE_IA))
+    if modelos:
+        return "\n\n".join([" ".join(frases), *modelos, cierre])
+    return " ".join([*frases, cierre])
 
 
 def _umbrales(p) -> dict:

@@ -1,6 +1,6 @@
 ---
 name: mapas-biodiversidad
-description: Coordina la elaboración de mapas de biodiversidad con QGIS de principio a fin, con subagentes para taxonomía, depuración de registros, capas, imágenes Landsat/Sentinel, cartografía y revisión de calidad. Úsala cuando el usuario pida un mapa de distribución, un mapa de especies, un mapa temático o satelital de organismos, un mapa web de registros, depurar registros de ocurrencia, validar nombres científicos, descargar datos de GBIF o iNaturalist/NaturaLista, o trabajar un proyecto de QGIS para un artículo, tesis o informe. Entrevista al usuario, crea una carpeta de proyecto, lanza las fases en orden y se detiene en seis puntos de aprobación (y uno más si se piden mapas web para compartir); nada se excluye ni se cambia sin el "sí" del usuario y todo queda en la bitácora.
+description: Coordina la elaboración de mapas de biodiversidad con QGIS de principio a fin, con subagentes para taxonomía, depuración de registros, capas, imágenes Landsat/Sentinel, cartografía, modelos de distribución y revisión de calidad. Úsala cuando el usuario pida un mapa de distribución, un mapa de especies, un mapa temático o satelital de organismos, un mapa web de registros, un modelo de distribución o de nicho (Maxent, idoneidad climática), saber dónde muestrear, depurar registros de ocurrencia, validar nombres científicos, descargar datos de GBIF o iNaturalist/NaturaLista, o trabajar un proyecto de QGIS para un artículo, tesis o informe. Entrevista al usuario, crea una carpeta de proyecto, lanza las fases en orden y se detiene en seis puntos de aprobación (y uno más por los mapas web y otro por el modelo, si se piden); nada se excluye ni se cambia sin el "sí" del usuario y todo queda en la bitácora.
 ---
 
 # Mapas de biodiversidad con QGIS (coordinador)
@@ -35,7 +35,7 @@ sustituyó, es la carpeta que contiene `mapasbio/`, dos niveles arriba de esta s
 siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`, en forma Windows con barras
 normales (`C:/Users/...`; conviértela una vez con `cygpath -m "<ruta>"`).
 
-- **Python normal** (taxonomía, descargas, depuración, SRC, satélite, revisión): comprueba con
+- **Python normal** (taxonomía, descargas, depuración, SRC, satélite, modelos, revisión): comprueba con
   `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar
   (`python -m pip install -e "<RAIZ_PLUGIN>"`). Corre los scripts con `python -X utf8`: sin eso, en Git Bash los
   acentos salen rotos.
@@ -187,9 +187,10 @@ campo del usuario a `00_originales/` (copia; el original queda donde estaba). Co
 | 5. Mapa | `cartografo` | `05_mapas/mapa.{png,pdf,qgz}` | 5 |
 | 6. Revisión de calidad | `revisor` | `informes/revision.md` | 6 |
 | 7. Mapas web (opcional) | (tú) y `cartografo` | `06_web/` | 7 |
+| 8. Modelo de distribución (opcional) | `modelador` | `07_modelos/<especie>/` | 8 |
 
 Lanza cada subagente con la herramienta de agentes (nombre `taxonomo`, `depurador`, `capas`,
-`percepcion-remota`, `cartografo` o `revisor`; instalado como plugin puede aparecer como
+`percepcion-remota`, `cartografo`, `revisor` o `modelador`; instalado como plugin puede aparecer como
 `mapas-biodiversidad-qgis:<nombre>`). En el mensaje dale siempre: ruta del proyecto,
 `RAIZ_PLUGIN`, ruta del Python de QGIS si aplica, qué hacer y lo ya aprobado. Las fases 3 y 4 van
 una después de la otra (no en paralelo): primero `capas`, luego `percepcion-remota`. Si el usuario pide repetir una fase, la fase se rehace sin tocar
@@ -408,11 +409,86 @@ La página pública no nombra a los titulares, y licencias como CC BY piden darl
 deposite junto a ella la lista de titulares (ver «Al terminar») o el DOI de un derived dataset de GBIF para esos
 registros (`referencias/fuentes.md`), o que dé la lista a quien la pida.
 
+## Aprobación 8 — Modelo de distribución (opcional)
+
+Después de la Aprobación 6 (antes o después de la 7), ofrece estimar dónde hay clima adecuado para una especie y dónde
+conviene buscarla. Si el usuario lo pidió desde el principio, dile que va aquí porque usa los registros ya depurados.
+Dilo antes de empezar: el resultado es idoneidad climática relativa, no dice dónde está la especie ni cuántos individuos hay,
+y puede salir que el modelo no se debe usar.
+
+**Requisitos.** Comprueba el Python normal:
+
+```bash
+python -X utf8 -c "import sys; print(sys.version_info >= (3, 11)); import elapid, scipy"
+```
+
+- Si imprime `False`, explica que los modelos piden Python 3.11 o más reciente, que lo demás sigue funcionando y que puede
+  volver cuando lo tenga. No intentes otra cosa.
+- Si imprime `True` y falla la importación, pide permiso e instala en el Python normal, nunca en el de QGIS:
+  `python -m pip install -e "<RAIZ_PLUGIN>[modelos]"`.
+
+Tú haces las preguntas y registras las respuestas; el `modelador` hace el trabajo en tres encargos. En este orden:
+
+1. **Especie.** Pregunta cuál. Es un modelo por especie, nunca varias juntas.
+2. **Área.** Por omisión, la del proyecto. Haz las dos preguntas:
+   - "¿La especie pudo llegar a toda esta área?" Si una barrera (un mar, una sierra, un río) se lo impidió, el modelo tomaría
+     como mal clima lugares a los que nunca llegó. Si dice que no, propón un polígono solo con la parte a la que pudo llegar: un
+     GeoPackage en `03_capas/vector/`, del usuario o hecho por `capas`. Con su sí, ponlo en `area.poligono` de
+     `proyecto.yaml`, sin tocar `area.bbox`, y registra
+     `registrar(ruta, "área del proyecto para el modelo: <polígono> (antes: <valor anterior o vacío>)", aprobado=True)`. Los
+     registros y los mapas ya aprobados no cambian.
+   - "¿Vive también fuera de ella?" Si dice que sí, el modelo solo vale dentro del área y el título de los mapas lo dirá:
+     pregunta cómo nombrarla.
+
+   Registra las respuestas, también un "no sé":
+   `registrar(ruta, "área del modelo de <especie>: pudo llegar a toda: <respuesta>; vive también fuera: <respuesta>", aprobado=True)`.
+3. **Uso comercial.** "¿El uso es comercial?" (cobrar por el estudio o el mapa cuenta). Si dice que sí, corre primero
+   `scripts/NN_licencias.py` (Aprobación 7, paso 2), que solo consulta las que falten. Si hay registros que no lo permiten,
+   la propuesta se detiene con la lista y dos líneas: que tiene permiso para todo lo listado, o que se quita. Pregunta cuál y
+   registra solo esa, copiada tal cual del mensaje; si no sabe, ofrece quitarlos. Las capas que saldrán en los mapas (límites
+   y mapa de ubicación) no se revisan solas: mira su licencia en `03_capas/capas.json`. No es una opinión legal.
+4. **Propuesta.** Hace falta una capa de tierra firme: polígonos en GeoPackage, registrada en `capas.json`, p. ej. los estados de
+   INEGI. El modelo solo cubre la parte del área que esa capa toca; si no hay una, pídela a `capas`. Avisa que la primera vez se
+   bajan de internet 15 capas de clima y datos de GBIF, y pide la propuesta al `modelador`. Muéstrala en una tabla:
+
+   | Decisión | Propuesta | Por qué |
+   |---|---|---|
+   | Registros | cuántos se usan y en cuántos cuadros de ~1 km | cuántos se quitaron y por qué |
+   | Variables | las que quedan, por su nombre | las demás repiten a alguna de ellas |
+   | Grupo de comparación | el grupo y qué porcentaje de sus registros es la especie | corrige que se busca más en unos lugares que en otros |
+
+   Muestra también todos los avisos. Pregunta si alguna variable importa en especial para la biología de la especie y si el
+   grupo le parece bien. Si ningún grupo cumple, enseña las opciones con su porcentaje y que elija. Si cambia algo, pide la
+   propuesta otra vez y vuelve a mostrarla. Con menos de 20 cuadros no se puede modelar: ofrece quedarse con el mapa de registros.
+5. **Línea aprobada.** Solo con el sí a la tabla:
+   `registrar(ruta, mapasbio.modelo.linea_modelo(ruta, "<especie>"), aprobado=True)`. Vale para esos datos y esas decisiones: si
+   algo cambia, se propone y se pregunta de nuevo.
+6. **Corrida.** Pide el ajuste al `modelador` y muestra el veredicto con su explicación. Con "no usar" o "no se modela" no hay
+   mapas: explica qué puede hacer y termina en el paso 8. No propongas cambiar variables, grupo o área solo para que salga mejor.
+7. **Antes de los mapas para publicar.** "¿Se colecta o se vende?" Los mapas y las zonas para muestrear pueden guiar a quien
+   saquea. Si dice que sí, o si `nom059` de `modelo.json` no es `null`, adviértelo y pregunta si aun así se publican. Solo con el sí:
+   - En la NOM-059: `registrar(ruta, "modelo: el mapa de <especie> se publica (NOM-059)", aprobado=True)`, con ese texto exacto.
+   - Si no está en la norma: `registrar(ruta, "modelo: el mapa de <especie> se publica (se colecta o se vende)", aprobado=True)`.
+
+   Si dice que no, no registres nada, no pidas los mapas y dile que tampoco comparta `07_modelos/<especie>/`. La línea
+   `localidades: …` de la Aprobación 6 no autoriza estos mapas, ni al revés.
+
+   Después pide los mapas al `modelador`; si la especie vive también fuera del área, dale el nombre para el título.
+8. **Aprobación.** Muestra otra vez el veredicto y, si los hay, los dos mapas (`mapa_idoneidad/05_mapas/mapa.png` y
+   `mapa_muestreo/05_mapas/mapa.png`; léelos con Read). Recuerda que las zonas para muestrear no consideran caminos, permisos,
+   propiedad ni seguridad. Ajusta lo que pida y, con el sí:
+   `registrar(ruta, "modelo aprobado: <especie> (<veredicto>)", aprobado=True)`.
+
+Al final vuelve a correr el `revisor`: su tema "Modelo" avisa si algo quedó atrasado o sin aprobar, y suma el modelo a los
+métodos. Dile al usuario que `07_modelos/<especie>/metodos.md` trae las referencias, los límites y la tabla ODMAP, con partes "por
+completar" que solo sabe el autor. Que las complete en una copia: si se repite el ajuste, el archivo se rehace.
+`02_depuracion/secreto_modelos.txt` no se enseña, no se borra y no se entrega.
+
 ## Al terminar
 
 Resume al usuario dónde quedó cada archivo, el párrafo de métodos y cómo regenerar el mapa con
-los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (modelos de
-distribución, zoonosis) se anota como pendiente para la versión 2.
+los scripts de `scripts/`. Lo que el usuario pida fuera de esta versión (p. ej. zoonosis) se anota
+como pendiente para la versión 2.
 
 Si hay mapa web público y es para un artículo, explica cómo depositarlo en un repositorio que dé un DOI (p. ej.
 Zenodo, figshare o Dryad). Lo hace el usuario con su cuenta; el plugin no sube nada a internet:

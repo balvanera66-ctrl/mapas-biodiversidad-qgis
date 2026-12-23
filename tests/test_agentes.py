@@ -1,10 +1,12 @@
+import ast
 import re
+import textwrap
 from pathlib import Path
 
 import yaml
 
 RAIZ = Path(__file__).resolve().parent.parent
-AGENTES = ("taxonomo", "depurador", "capas", "percepcion-remota", "cartografo", "revisor")
+AGENTES = ("taxonomo", "depurador", "capas", "percepcion-remota", "cartografo", "revisor", "modelador")
 SKILL = RAIZ / "skills" / "mapas-biodiversidad" / "SKILL.md"
 
 
@@ -31,7 +33,7 @@ def test_frontmatter_agentes():
     texto = SKILL.read_text(encoding="utf-8")
     for agente in AGENTES:
         assert agente in texto, f"SKILL.md no menciona {agente}"
-    assert [int(n) for n in re.findall(r"^## Aprobación (\d) — ", texto, re.M)] == [1, 2, 3, 4, 5, 6, 7]
+    assert [int(n) for n in re.findall(r"^## Aprobación (\d) — ", texto, re.M)] == [1, 2, 3, 4, 5, 6, 7, 8]
 
 
 def test_fuentes_existe():
@@ -119,3 +121,54 @@ def test_fragmentos_del_depurador_sin_keyerror_ni_concat_vacio():
 def test_depurador_lee_campo_con_su_fuente():
     paso2 = (RAIZ / "agents" / "depurador.md").read_text(encoding="utf-8").split("## Paso 2")[1].split("## Paso 3")[0]
     assert "leer_csv_campo(ORIG / archivo, fuente=fuente)" in paso2
+
+
+def _definiciones(modulo: str) -> dict:
+    """{función: nombres de sus argumentos} del archivo de un módulo; así también sirve para los de QGIS."""
+    archivo = RAIZ / (modulo.replace(".", "/") + ".py")
+    arbol = ast.parse(archivo.read_text(encoding="utf-8"))
+    d = {n.name: {a.arg for a in n.args.args + n.args.kwonlyargs} for n in arbol.body if isinstance(n, ast.FunctionDef)}
+    for n in arbol.body:  # lo que el módulo importa también se puede importar de él
+        if isinstance(n, ast.ImportFrom):
+            d.update({a.asname or a.name: None for a in n.names})
+    return d
+
+
+def test_codigo_de_la_skill_y_del_modelador_usa_nombres_que_existen():
+    for archivo in (SKILL, RAIZ / "agents" / "modelador.md"):
+        texto = archivo.read_text(encoding="utf-8")
+        bloques = [textwrap.dedent(b) for b in re.findall(r"```python\n(.*?)```", texto, re.S)]
+        bloques += re.findall(r'python -X utf8 -c "(.*?)"\n', texto, re.S)
+        assert len(bloques) >= 4
+        for codigo in bloques:
+            arbol, importados = ast.parse(codigo), {}
+            for n in ast.walk(arbol):
+                if isinstance(n, ast.ImportFrom) and n.module.startswith("mapasbio"):
+                    existen = _definiciones(n.module)
+                    for a in n.names:
+                        assert a.name in existen, f"{archivo.name}: {n.module}.{a.name}"
+                        importados[a.name] = existen[a.name]
+            for n in ast.walk(arbol):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and importados.get(n.func.id) is not None:
+                    assert {k.arg for k in n.keywords} <= importados[n.func.id], f"{archivo.name}: {n.func.id}"
+        for nombre in re.findall(r"mapasbio((?:\.\w+)+)\(", texto):  # citados en el texto
+            *modulo, funcion = nombre[1:].split(".")
+            assert funcion in _definiciones(".".join(["mapasbio", *modulo])), f"{archivo.name}: {nombre}"
+
+
+def test_aprobacion_8_en_orden():
+    skill = SKILL.read_text(encoding="utf-8")
+    ap8 = " ".join(skill.split("## Aprobación 8 — ")[1].split("\n## ")[0].split())
+    pasos = ["3.11", "[modelos]", "**Especie.**", "¿La especie pudo llegar a toda esta área?", "¿Vive también fuera de ella?",
+             "¿El uso es comercial?", "| Decisión |", "mapasbio.modelo.linea_modelo(ruta,", "¿Se colecta o se vende?",
+             "modelo: el mapa de <especie> se publica (NOM-059)", '"modelo aprobado: <especie> (<veredicto>)"']
+    assert all(p in ap8 for p in pasos), [p for p in pasos if p not in ap8]
+    assert [ap8.index(p) for p in pasos] == sorted(ap8.index(p) for p in pasos)
+    assert "modelos de distribución, zoonosis" not in " ".join(skill.split())  # ya no es un pendiente
+
+
+def test_modelador_dice_los_limites():
+    texto = " ".join((RAIZ / "agents" / "modelador.md").read_text(encoding="utf-8").split())
+    for frase in ("no es probabilidad de presencia", "atrasado(", "secreto_modelos.txt", "Nunca cambies las variables, el grupo o el área",
+                  "caminos, permisos, propiedad ni seguridad", "opciones_mapa.json", "15 capas", "`cumple`"):
+        assert frase in texto, frase

@@ -4,7 +4,7 @@ Plugin de [Claude Code](https://claude.com/claude-code) para elaborar mapas de b
 
 ## Qué hace
 
-Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, depurador, capas, percepción remota, cartógrafo y revisor) hacen el trabajo en fases:
+Una skill coordinadora (`mapas-biodiversidad`) y siete subagentes (taxónomo, depurador, capas, percepción remota, cartógrafo, revisor y modelador) hacen el trabajo en fases:
 
 | Fase | Qué pasa |
 |---|---|
@@ -16,13 +16,14 @@ Una skill coordinadora (`mapas-biodiversidad`) y seis subagentes (taxónomo, dep
 | 5. Mapa | Composición en QGIS; exporta PNG a 300 ppp, PDF y `.qgz`. |
 | 6. Revisión | Lista de problemas por gravedad y párrafo de métodos. |
 | 7. Mapas web (opcional) | Un archivo HTML para compartir: privado, con puntos exactos, o público, en cuadrícula. |
+| 8. Modelo de distribución (opcional) | Dónde hay clima adecuado para una especie y dónde conviene buscarla, con validación, métodos y dos mapas. |
 
-**Seis aprobaciones.** El flujo se detiene seis veces y espera tu "sí": (1) plan del proyecto, (2) nombres dudosos y sinónimos, (3) registros a excluir, (4) capas y SRC, (5) vista previa del mapa, (6) problemas de la revisión que se corrigen. Si pides mapas web hay una séptima. Nada se excluye y ningún nombre se cambia sin tu aprobación, y todo queda en `bitacora.md`. Los datos originales (`00_originales/`) nunca se modifican.
+**Seis aprobaciones.** El flujo se detiene seis veces y espera tu "sí": (1) plan del proyecto, (2) nombres dudosos y sinónimos, (3) registros a excluir, (4) capas y SRC, (5) vista previa del mapa, (6) problemas de la revisión que se corrigen. Si pides mapas web hay una séptima, y si pides un modelo de distribución, una octava. Nada se excluye y ningún nombre se cambia sin tu aprobación, y todo queda en `bitacora.md`. Los datos originales (`00_originales/`) nunca se modifican.
 
 ## Requisitos
 
 - QGIS LTR 3.28 o más reciente (Windows 11 es la plataforma principal).
-- Python 3.9 o más reciente (3.9 es el mínimo del paquete, porque es el de QGIS 3.28; las pruebas corren en 3.11).
+- Python 3.9 o más reciente (3.9 es el mínimo del paquete, porque es el de QGIS 3.28; las pruebas corren en 3.11). Los modelos de distribución piden 3.11 o más reciente.
 - [Claude Code](https://claude.com/claude-code).
 - Conexión a internet para las descargas y la validación taxonómica.
 
@@ -36,7 +37,7 @@ En Claude Code:
 ```
 
 
-El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS.
+El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS. Los modelos de distribución necesitan además el extra `modelos` (`python -m pip install -e "<carpeta del plugin>[modelos]"`), que la skill también pide permiso para instalar; sin él, todo lo demás funciona.
 
 ### Que QGIS pueda importar `mapasbio`
 
@@ -101,6 +102,25 @@ internet; al terminar te explica cómo depositarlo en un repositorio con DOI.
 - No esconde lo que ya es público: muchos registros están con coordenadas exactas en GBIF o iNaturalist.
 - Si el uso es comercial, lista los registros y las capas que no lo permiten. No es una opinión legal.
 
+## Modelos de distribución
+
+A partir de tus registros depurados y del clima, el modelo (Maxent, con el paquete `elapid`) estima dónde hay condiciones
+adecuadas para una especie. Tú apruebas antes el área, las variables y el grupo de comparación. El resultado queda en
+`07_modelos/<especie>/`:
+
+- un mapa de idoneidad y otro de zonas para muestrear: buen clima donde nadie ha registrado el grupo de la especie;
+- `metodos.md`, con el párrafo para el artículo, los límites, las referencias y la tabla ODMAP;
+- la validación, con un veredicto: útil, débil, no usar o no se modela. Si no se debe usar, lo dice y no hace mapas.
+
+Ten en cuenta:
+
+- Es idoneidad climática relativa, de 0 a 1. No es probabilidad de presencia, ni abundancia, ni prueba de que la especie esté ahí.
+- Compara la especie con los lugares donde se ha registrado su grupo en GBIF, para no confundir dónde vive con dónde se busca.
+- Usa el clima de CHELSA 1981–2010 (~1 km). No incluye vegetación, uso de suelo ni clima futuro.
+- Las zonas para muestrear no consideran caminos, permisos, propiedad ni seguridad.
+- Solo vale dentro del área de estudio, y necesita registros en al menos 20 cuadros de ~1 km.
+- La primera vez baja 15 capas de clima recortadas a tu área.
+
 ## Estructura de un proyecto
 
 ```
@@ -109,11 +129,12 @@ mi-proyecto/
 ├── bitacora.md         acciones y aprobaciones, con fecha
 ├── 00_originales/      datos crudos; nunca se modifican
 ├── 01_taxonomia/       nombres.csv, nom059.csv
-├── 02_depuracion/      registros_marcados.csv, limpio.csv, exclusiones.json, instituciones_*.csv
+├── 02_depuracion/      registros_marcados.csv, limpio.csv, exclusiones.json, instituciones_*.csv; secreto_modelos.txt (no lo compartas)
 ├── 03_capas/           raster/, vector/, capas.json
 ├── 04_satelite/        escenas y productos
 ├── 05_mapas/           mapa.png, mapa.pdf, mapa.qgz, mapa.json, creditos.csv
 ├── 06_web/             PRIVADO_mapa.html, publico_mapa.html, titulares.csv, fondo/
+├── 07_modelos/         una carpeta por especie: idoneidad, zonas para muestrear, metodos.md y mapas
 ├── scripts/            scripts numerados para regenerar el mapa
 └── informes/           informes de cada fase, areas_uicn.csv y revision.md
 ```
@@ -139,7 +160,7 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 
 ## Hoja de ruta (versión 2)
 
-- Modelos de distribución y análisis estadísticos sobre los datos limpios.
+- Análisis estadísticos sobre los datos limpios.
 - Zoonosis: casos por municipio o estado y mapas de coropletas.
 
 ## Contribuir

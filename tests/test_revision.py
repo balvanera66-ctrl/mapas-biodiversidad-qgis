@@ -1,11 +1,15 @@
+import hashlib
 import json
 import re
+import shutil
 import sys
 
 import pandas as pd
 import pytest
+import test_modelo as tm
+from test_modelo import mundo  # noqa: F401
 
-from mapasbio import web
+from mapasbio import modelo, web
 from mapasbio.mapa_opciones import guardar_opciones, huella_fondo
 from mapasbio.proyecto import crear_proyecto, registrar
 from mapasbio.revision import FRASE_IA, FRASE_ALTERNA, escribir_informe, redactar_metodos, revisar_proyecto
@@ -859,3 +863,185 @@ def test_web_cabe_en_la_tabla_del_informe(tmp_path):
     with open(p / "02_depuracion" / "limpio.csv", "a", encoding="utf-8") as f:
         f.write("2,Hyla nueva,20.7,-89.1,2012,snib,cc-by,alguien\n")
     assert all("\n" not in x["detalle"] for x in revisar_proyecto(p))
+
+
+# --- modelos de distribución (sin elapid: modelo.json sale de la propuesta) ---
+
+_PARRAFO = "Se estimó la idoneidad de *Rara ficticia* con CHELSA-bioclim 2.1.\n\nSe validó por zonas."
+_PUBLICAR = "modelo: el mapa de Rara ficticia se publica (NOM-059)"
+
+
+@pytest.fixture(scope="module")
+def _modelo_base(tmp_path_factory, mundo):  # noqa: F811
+    with pytest.MonkeyPatch.context() as m:
+        tm.clima_virtual(m, mundo)
+        ruta = tm.proyecto(tmp_path_factory.mktemp("modelo"))
+        p = tm.proponer(ruta)
+    tm.aprobar(ruta)
+    destino = modelo.carpeta(ruta, tm.ESPECIE)
+    _json(destino / "modelo.json", {**p, "fecha_grupo": p["fecha"], "veredicto": "útil", "motivos": []})
+    (destino / "metodos.md").write_text(f"# Métodos\n\nVeredicto: **útil**.\n\n## Párrafo\n\n{_PARRAFO}\n\n## Límites\n\n- uno\n",
+                                        encoding="utf-8")
+    return ruta
+
+
+@pytest.fixture
+def con_modelo(_modelo_base, tmp_path, monkeypatch):
+    """(proyecto, carpeta del modelo), aprobado y al día."""
+    for paquete in ("elapid", "sklearn", "scipy", "matplotlib", "geopandas"):
+        monkeypatch.setitem(sys.modules, paquete, None)
+    ruta = tmp_path / "copia"
+    shutil.copytree(_modelo_base, ruta)
+    return ruta, modelo.carpeta(ruta, tm.ESPECIE)
+
+
+def _cambiar_modelo(carpeta, **cambios):
+    archivo = carpeta / "modelo.json"
+    _json(archivo, {**json.loads(archivo.read_text(encoding="utf-8")), **cambios})
+
+
+def _mapas(carpeta, cuales=("idoneidad", "muestreo")):
+    for cual in cuales:
+        (carpeta / f"mapa_{cual}").mkdir(exist_ok=True)
+        (carpeta / f"mapa_{cual}" / "modelo.sha256").write_text(
+            hashlib.sha256((carpeta / "modelo.json").read_bytes()).hexdigest(), encoding="utf-8")
+
+
+def _problemas_modelo(ruta):
+    ps = [(x["gravedad"], x["detalle"]) for x in revisar_proyecto(ruta) if x["tema"] == "Modelo"]
+    assert all("\n" not in d for _, d in ps)
+    return ps
+
+
+def test_modelo_al_dia_no_avisa(con_modelo):
+    ruta, carpeta = con_modelo
+    assert _problemas_modelo(ruta) == []
+    _mapas(carpeta)
+    # los mapas son proyectos de QGIS aparte: lo que llevan dentro no se revisa
+    _json(carpeta / "mapa_idoneidad" / "03_capas" / "capas.json", "roto")
+    _json(carpeta / "mapa_idoneidad" / "modelo.json", {})
+    assert _problemas_modelo(ruta) == []
+
+
+def test_modelo_atrasado(con_modelo):
+    ruta, _ = con_modelo
+    tm.cambiar_limpio(ruta, lambda df: df.iloc[1:])
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "MEDIA" and tm.ESPECIE in detalle and "atrasado" in detalle
+    assert detalle.index("proponer") < detalle.index("aprobar") < detalle.index("ajustar")
+
+
+@pytest.mark.parametrize("romper", [
+    lambda d: _json(d / "propuesta.json", {"especie": tm.ESPECIE}),  # de una versión anterior: KeyError en atrasado
+    lambda d: _json(d / "propuesta.json", []),
+    lambda d: (d / "propuesta.json").write_text("{", encoding="utf-8"),
+    lambda d: (d / "propuesta.json").unlink(),
+    lambda d: (d / "esfuerzo.tif").write_bytes(b"x"),
+    lambda d: (d.parents[1] / "proyecto.yaml").write_text("a: [", encoding="utf-8")])
+def test_modelo_que_no_se_puede_comprobar_es_media_y_no_excepcion(con_modelo, romper):
+    ruta, carpeta = con_modelo
+    romper(carpeta)
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "MEDIA" and tm.ESPECIE in detalle
+
+
+def test_modelo_sin_aprobar(con_modelo):
+    ruta, carpeta = con_modelo
+    linea = json.loads((carpeta / "modelo.json").read_text(encoding="utf-8"))["linea"]
+    _quitar_de_la_bitacora(ruta, linea)
+    registrar(ruta, linea)  # anotada, no aprobada
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "ALTA" and tm.ESPECIE in detalle and linea in detalle
+    assert redactar_metodos(ruta).endswith(FRASE_ALTERNA)
+
+
+def test_modelo_con_bitacora_ilegible_no_repite_la_causa(con_modelo):
+    ruta, carpeta = con_modelo
+    (ruta / "bitacora.md").write_bytes(b"\xff")
+    _cambiar_modelo(carpeta, nom059="A")
+    _mapas(carpeta)
+    assert _problemas_modelo(ruta) == []
+    assert ("ALTA", "Bitácora") in _temas(ruta)
+    _cambiar_modelo(carpeta, comercial=True)  # sin bitácora no se sabe qué registros entraban: no se afirma que esté atrasado
+    p = json.loads((carpeta / "propuesta.json").read_text(encoding="utf-8"))
+    _json(carpeta / "propuesta.json", {**p, "comercial": True})
+    tm.cambiar_limpio(ruta, lambda df: df.assign(license="cc-by-nc"))
+    _mapas(carpeta)
+    assert _problemas_modelo(ruta) == []
+
+
+@pytest.mark.parametrize("contenido", [
+    b"{", b"\xff\xfe", b"[]", b"{}", {"linea": None}, {"veredicto": "bueno"}, {"veredicto": ["útil"]}, {"especie": 3},
+    {"comercial": "no"}, {"nom059": False}, {"grupo": "Arachnida"}])
+def test_modelo_json_danado(con_modelo, contenido):
+    ruta, carpeta = con_modelo
+    if isinstance(contenido, dict):
+        _cambiar_modelo(carpeta, **contenido)
+    else:
+        (carpeta / "modelo.json").write_bytes(contenido)
+    _mapas(carpeta)
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "ALTA" and "Rara_ficticia" in detalle and "modelo.json" in detalle
+    assert redactar_metodos(ruta).endswith(FRASE_ALTERNA)
+
+
+@pytest.mark.parametrize("romper", [
+    lambda d: (d / "mapa_muestreo" / "modelo.sha256").unlink(),
+    lambda d: (d / "mapa_muestreo" / "modelo.sha256").write_bytes(b"\xff"),
+    lambda d: (d / "modelo.json").write_bytes((d / "modelo.json").read_bytes() + b"\n")])
+def test_mapa_que_no_es_del_modelo(con_modelo, romper):
+    ruta, carpeta = con_modelo
+    _mapas(carpeta)
+    romper(carpeta)
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "ALTA" and tm.ESPECIE in detalle and "mapa_muestreo" in detalle and "mapas_modelo" in detalle
+
+
+@pytest.mark.parametrize("veredicto", ["no usar", "no se modela"])
+def test_mapas_de_un_modelo_que_no_sirve(con_modelo, veredicto):
+    ruta, carpeta = con_modelo
+    _mapas(carpeta, ["idoneidad"])  # quedaron de una corrida anterior
+    _cambiar_modelo(carpeta, veredicto=veredicto, nom059="A")
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "ALTA" and tm.ESPECIE in detalle and f"«{veredicto}»" in detalle and "mapa_idoneidad" in detalle
+    shutil.rmtree(carpeta / "mapa_idoneidad")
+    assert _problemas_modelo(ruta) == []
+
+
+def test_modelo_debil(con_modelo):
+    ruta, carpeta = con_modelo
+    _cambiar_modelo(carpeta, veredicto="débil")
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "MEDIA" and tm.ESPECIE in detalle and "débil" in detalle
+
+
+def test_mapa_del_modelo_de_una_especie_en_la_nom059(con_modelo):
+    ruta, carpeta = con_modelo
+    _cambiar_modelo(carpeta, nom059="A")
+    assert _problemas_modelo(ruta) == []  # sin mapas no hay qué publicar
+    _mapas(carpeta)
+    [(gravedad, detalle)] = _problemas_modelo(ruta)
+    assert gravedad == "ALTA" and tm.ESPECIE in detalle and f"«{_PUBLICAR}»" in detalle
+    registrar(ruta, _PUBLICAR, aprobado=True)
+    assert _problemas_modelo(ruta) == []
+
+
+def test_sin_modelos_no_avisa(tmp_path, monkeypatch):
+    p = _limpio(tmp_path)
+    antes = redactar_metodos(p)
+    monkeypatch.setitem(sys.modules, "mapasbio.modelo", None)  # importarlo fallaría
+    monkeypatch.delattr("mapasbio.modelo", raising=False)
+    _json(p / "07_modelos" / "Rara_ficticia" / "propuesta.json", {})  # solo la propuesta
+    assert revisar_proyecto(p) == [] and redactar_metodos(p) == antes
+    shutil.rmtree(p / "07_modelos")
+    assert revisar_proyecto(p) == [] and redactar_metodos(p) == antes
+
+
+def test_metodos_suman_modelo(con_modelo):
+    ruta, carpeta = con_modelo
+    m = redactar_metodos(ruta)
+    assert m.count(_PARRAFO) == 1 and "## " not in m and "- uno" not in m
+    assert m.count("CHELSA") == 1  # el clima bajado no se cita otra vez como capa del mapa
+    assert m.index(_PARRAFO) < m.index("Los mapas se elaboraron")  # la declaración de IA sigue al final
+    (carpeta / "metodos.md").unlink()
+    assert "Falta el párrafo del modelo de *Rara ficticia*" in redactar_metodos(ruta)

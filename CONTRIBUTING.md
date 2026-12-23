@@ -14,6 +14,16 @@ python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
+Las que ajustan modelos de distribución necesitan `elapid` (Python 3.11 o más reciente) y se omiten si no está. Para correrlas sin tocar tu Python, usa un entorno aparte (`.venv/` está ignorado por git). En Git Bash:
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -e ".[test,modelos]"
+.venv/Scripts/python -m pytest -q tests/test_maxent.py tests/test_modelo.py
+```
+
+`mapasbio` debe poder importarse sin `elapid`: impórtalo dentro de las funciones. Proponer un modelo y revisarlo tampoco lo necesitan. Corre siempre también las pruebas con un Python que no lo tenga.
+
 Las pruebas que necesitan PyQGIS están en `tests/qgis/`, marcadas con `qgis`, y se omiten si QGIS no está disponible. El Python de QGIS no trae pytest. No se le instala nada: pytest va en la carpeta `.venv-qgis/Lib/site-packages` del repositorio (ignorada por git), que el lanzador `correr_en_qgis.py` agrega a la ruta de búsqueda. Desde la carpeta del repositorio, en Git Bash:
 
 ```bash
