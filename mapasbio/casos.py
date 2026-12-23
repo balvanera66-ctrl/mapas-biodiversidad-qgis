@@ -36,14 +36,17 @@ def _norm(texto: str) -> str:
     return " ".join("".join(c for c in sin if not unicodedata.combining(c)).lower().split())
 
 
-def _leer_csv(datos: bytes, **opciones) -> pd.DataFrame:
+def _leer_csv(datos: bytes, nombre: str, **opciones) -> pd.DataFrame:
     try:
         texto = datos.decode("utf-8-sig")
     except UnicodeDecodeError:
         texto = datos.decode("latin-1")
     cabecera = texto.partition("\n")[0]
     sep = max((",", ";", "\t"), key=cabecera.count)  # empate: coma
-    return pd.read_csv(io.StringIO(texto), sep=sep, dtype=str, keep_default_na=False, **opciones)
+    df = pd.read_csv(io.StringIO(texto), sep=sep, dtype=str, keep_default_na=False, **opciones)
+    if not isinstance(df.index, pd.RangeIndex):  # pandas tomó las primeras columnas como índice y corrió las demás
+        raise ValueError(f"{nombre}: hay filas con más campos que el encabezado (¿una coma de más al final?).")
+    return df
 
 
 def _csv_de(archivo: Path) -> bytes:
@@ -97,7 +100,7 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
                              "intentarlo.") from e
         crudo = pd.read_excel(archivo, dtype=str, keep_default_na=False)
     else:
-        crudo = _leer_csv(archivo.read_bytes(), skip_blank_lines=False)
+        crudo = _leer_csv(archivo.read_bytes(), donde, skip_blank_lines=False)
     crudo = crudo.fillna("")
     crudo.columns = [_norm(c).replace(" ", "_") for c in crudo.columns]
     crudo = crudo[crudo.apply(lambda c: c.str.strip()).ne("").any(axis=1)]  # el índice conserva la fila original
@@ -106,7 +109,8 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
 
     col_casos = next((c for c in _COL_CASOS if c in crudo), None)
     col_anio = next((c for c in _COL_ANIO if c in crudo), None)
-    fechas = [c for c in crudo if c.startswith("fecha")]
+    # la fecha de corte o de actualización es de la tabla, no de un paciente
+    fechas = [c for c in crudo if c.startswith("fecha") and not c.startswith(("fecha_corte", "fecha_actualizacion"))]
     paciente = bool(fechas) or "folio" in crudo
 
     col_clave = next((c for c in _COL_CLAVE if c in crudo), None)
@@ -116,6 +120,15 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
         if len(posibles) != 1:
             raise ValueError(f"{donde}: no se sabe cuál es la columna de la clave del INEGI; llámala «clave».")
         col_clave = posibles[0]
+
+    if col_casos is None:
+        conocidas = {col_clave, col_anio, "folio", *_COL_NOMBRE, *_COL_DESGLOSE}
+        for c in crudo:
+            llenos = crudo[c].str.strip()[lambda v: v != ""]
+            if (c not in conocidas and not c.startswith("fecha") and len(llenos)
+                    and llenos.str.fullmatch(r"-?\d+(?:[.,]\d+)*").all()):
+                raise ValueError(f"{donde}: falta la columna de casos y «{c}» trae números; si son los casos, "
+                                 "llámala «casos».")
 
     if col_anio:
         anios = _enteros(crudo[col_anio], "el año", donde, r"(?:19|20)\d\d")
@@ -154,7 +167,7 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
             i = repetida[repetida].index[0]
             raise ValueError(f"{donde}, fila {i + 2}: fila repetida para la clave {df.clave[i]} en {df.anio[i]}.")
     else:
-        if not paciente and not df.duplicated().any():
+        if not paciente:
             raise ValueError(f"{donde}: falta la columna de casos; llámala «casos».")
         df["casos"] = 1
         avisos.append(f"no hay columna de casos: se tomó una fila por paciente y se contaron {len(df)} filas")
@@ -184,7 +197,7 @@ def leer_anuario(archivos: dict[int, Path], enfermedad: str | list[str]) -> tupl
     buscadas = {_norm(n) for n in pedidas}
     partes, todos, sumados = [], {}, {}
     for anio, archivo in sorted(archivos.items()):
-        crudo = _leer_csv(_csv_de(archivo))
+        crudo = _leer_csv(_csv_de(archivo), Path(archivo).name)
         for columna in ("CVE_ESTADO", "DES_DIAGNO", "ACUMULADO", "PERIODO"):
             if columna not in crudo:
                 raise ValueError(f"Falta la columna {columna} en el Anuario {anio} ({Path(archivo).name}).")
@@ -222,7 +235,7 @@ def leer_dengue(archivo: Path, estatus: str = "confirmados") -> tuple[pd.DataFra
     if estatus not in _ESTATUS:
         raise ValueError(f"estatus «{estatus}» no válido: usa «confirmados» o «confirmados_y_probables».")
     columnas = ["ENTIDAD_RES", "MUNICIPIO_RES", "FECHA_SIGN_SINTOMAS", "ESTATUS_CASO"]
-    crudo = _leer_csv(_csv_de(archivo), usecols=lambda c: c in columnas)
+    crudo = _leer_csv(_csv_de(archivo), Path(archivo).name, usecols=lambda c: c in columnas)
     for columna in columnas:
         if columna not in crudo:
             raise ValueError(f"Falta la columna {columna} en {Path(archivo).name}.")

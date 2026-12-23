@@ -93,6 +93,30 @@ def test_sin_columna_de_casos(tmp_path):
         casos.leer_tabla(_csv(tmp_path, "clave,anio,cantidad\n06001,2023,5\n06002,2023,8\n"), "municipio")
 
 
+@pytest.mark.parametrize("texto, columna", [
+    ("clave,anio,sexo,cantidad\n06001,2023,H,40\n06001,2023,M,35\n", "cantidad"),
+    ("clave,anio,cantidad,fecha_corte\n06001,2023,40,2024-01-31\n", "cantidad"),
+    ("folio,clave,anio,cantidad\n1,06001,2023,40\n", "cantidad"),
+])
+def test_agregada_no_es_de_pacientes(tmp_path, texto, columna):
+    with pytest.raises(ValueError, match=f"«{columna}».*«casos»"):
+        casos.leer_tabla(_csv(tmp_path, texto), "municipio")
+
+
+@pytest.mark.parametrize("fecha", ["fecha_corte", "fecha_actualizacion_base"])
+def test_fecha_de_la_tabla_no_es_de_paciente(tmp_path, fecha):
+    with pytest.raises(ValueError, match="columna de casos"):
+        casos.leer_tabla(_csv(tmp_path, f"clave,anio,{fecha}\n06001,2023,2024-01-31\n"), "municipio")
+
+
+def test_coma_de_mas(tmp_path):
+    with pytest.raises(ValueError, match="más campos que el encabezado"):
+        casos.leer_tabla(_csv(tmp_path, "clave,anio,casos\n06001,2023,4,\n06002,2023,5,\n"), "municipio")
+    archivo = _csv(tmp_path, "ENTIDAD_RES,MUNICIPIO_RES,FECHA_SIGN_SINTOMAS,ESTATUS_CASO\n06,001,2019-02-01,2,\n")
+    with pytest.raises(ValueError, match="más campos que el encabezado"):
+        casos.leer_dengue(archivo)
+
+
 def test_no_especificado(tmp_path):
     df, avisos = casos.leer_tabla(_csv(tmp_path, "clave,anio,casos\n06001,2023,1\n06999,2023,4\n99999,2023,2\n"
                                                  "34334,2023,3\n"), "municipio")
@@ -110,9 +134,9 @@ def test_una_fila_por_paciente(tmp_path):
     assert _filas(df) == [("06001", 2023, 2), ("06002", 2022, 1)]
     assert any("una fila por paciente" in a for a in avisos)
     assert "Paciente" not in str(avisos) and "P-7" not in str(avisos)
-    # claves repetidas sin columna de casos, ni folio ni fecha
-    df, avisos = casos.leer_tabla(_csv(tmp_path, "clave,anio\n06001,2023\n06001,2023\n"), "municipio")
-    assert _filas(df) == [("06001", 2023, 2)]
+    # claves repetidas sin columna de casos, ni folio ni fecha: no se supone que son pacientes
+    with pytest.raises(ValueError, match="columna de casos"):
+        casos.leer_tabla(_csv(tmp_path, "clave,anio\n06001,2023\n06001,2023\n"), "municipio")
     # el año no sale de la fecha de nacimiento
     with pytest.raises(ValueError, match="columna del año"):
         casos.leer_tabla(_csv(tmp_path, "folio,clave,fecha_nacimiento\n1,06001,1980-01-01\n"), "municipio")
