@@ -1,8 +1,8 @@
 """Modelo de distribución de una especie: propuesta, corrida con lo aprobado y resultados en 07_modelos/ (sin QGIS).
 
 La salida es idoneidad climática relativa; no es probabilidad de presencia. Nada de lo que se escribe aquí lleva las
-coordenadas ni los identificadores de los registros: solo conteos y mapas. Eso no los hace seguros: con idoneidad.tif y
-modelo.json, quien ya tenga casi todos los registros puede repetir el ajuste y deducir el cuadro de ~1 km de los que falten.
+coordenadas ni los identificadores de los registros: solo conteos y mapas. Eso no los hace seguros: con idoneidad.tif,
+zonas_muestreo.csv y modelo.json, quien ya tenga casi todos los registros puede repetir el ajuste y deducir el cuadro de ~1 km de los que falten.
 """
 from __future__ import annotations
 
@@ -756,7 +756,7 @@ def _metodos(m: dict, importancia: pd.DataFrame | None, zonas: list[dict] | None
             "El clima fuera de lo observado (confianza 3) se busca variable por variable: no detecta combinaciones nuevas de "
             "valores que por separado sí se observaron.",
             "Los archivos del modelo no llevan escritas las coordenadas ni los identificadores de los registros, pero con "
-            "idoneidad.tif (o su copia en mapa_idoneidad/) y modelo.json, quien ya tenga casi todos los registros puede deducir "
+            "idoneidad.tif (o su copia en mapa_idoneidad/), zonas_muestreo.csv y modelo.json, quien ya tenga casi todos los registros puede deducir "
             "el cuadro de ~1 km de los que falten. No se ha medido si también se puede con los mapas en PNG o PDF."]
         if (importancia["importancia"] < 0.01).any():
             limites.append("Que una variable casi no pese no significa que ese clima no importe para la especie, solo que aquí "

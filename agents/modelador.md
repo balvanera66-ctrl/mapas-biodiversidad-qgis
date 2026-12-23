@@ -170,7 +170,7 @@ finally:
   registros puede deducir el cuadro de ~1 km de los que falten. No se ha medido si también se puede con los mapas en PNG o PDF:
   no digas que son seguros.
 - El coordinador pregunta si hay registros sin publicar o con ubicación reservada. Si los hay y el modelo los usa, la carpeta no se
-  entrega, ni ninguno de sus `.tif`, `.json` o `.qgz`. Si todos son públicos, se puede entregar.
+  entrega, ni ninguno de sus `.tif`, `.json`, `.csv` (tampoco `zonas_muestreo.csv`) o `.qgz`. Si todos son públicos, se puede entregar.
 - Tampoco se entrega mientras tenga mapas de una corrida anterior, ni si el usuario decidió no publicar los mapas: trae la misma
   información.
 - `02_depuracion/secreto_modelos.txt` no se enseña, no se borra y no se entrega. Protege los registros: con él se podría

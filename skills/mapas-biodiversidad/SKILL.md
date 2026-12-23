@@ -449,15 +449,22 @@ Tú haces las preguntas y registras las respuestas; el `modelador` hace el traba
      COPIA = Path(r"<copia del proyecto>")
      limpio = COPIA / "02_depuracion" / "limpio.csv"
      df = aplicar_correcciones(pd.read_csv(limpio, dtype=str, keep_default_na=False, encoding="utf-8"), leer(COPIA, MANUALES))
-     reservados = df["fuente"].isin(["<fuente>"])  # o df["id_registro"].isin(["<id>", ...])
+     COLUMNA, LISTA = "fuente", ["<fuente>"]  # o "id_registro", ["<id>", ...]
+     faltan = sorted(set(LISTA) - set(df[COLUMNA]))
+     if faltan or not LISTA:
+         raise SystemExit(f"No se quitó nada: no están en {COLUMNA}: {faltan}. Hay: {sorted(set(df[COLUMNA]))[:20]}")
+     reservados = df[COLUMNA].isin(LISTA)
+     print(f"Se quitan {reservados.sum()} de {len(df)} registros")
      df[~reservados].to_csv(limpio, index=False, encoding="utf-8")
      (COPIA / MANUALES).unlink(missing_ok=True)  # ya están aplicadas
      registrar(COPIA, f"copia para el modelo: se quitaron {reservados.sum()} registros reservados")
      ```
 
-     De la copia solo se entrega `07_modelos/<especie>/`: lo demás todavía trae los registros reservados. Del párrafo de métodos
+     Los puntos agregados a mano en QGIS tienen la fuente `manual`: pregunta si también son reservados. Confirma con el usuario
+     cuántos se quitaron antes de seguir. De la copia solo se entrega `07_modelos/<especie>/`: lo demás todavía trae los registros reservados. Del párrafo de métodos
      que salga ahí se usa solo la parte del modelo; el resto habla de los registros del proyecto original.
-   - **Con todos.** Entonces no se entrega la carpeta `07_modelos/<especie>/` ni ninguno de sus `.tif`, `.json` o `.qgz`.
+   - **Con todos.** Entonces no se entrega la carpeta `07_modelos/<especie>/` ni ninguno de sus `.tif`, `.json`, `.csv` o `.qgz`:
+     tampoco `zonas_muestreo.csv`, que también sirve para reconocer el registro que falta.
 
    Registra la respuesta en el proyecto original y, si hay copia, también en ella:
    `registrar(ruta, "registros reservados en el modelo de <especie>: <respuesta>", aprobado=True)`, donde la respuesta es

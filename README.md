@@ -119,7 +119,7 @@ Ten en cuenta:
 - Usa el clima de CHELSA 1981–2010 (~1 km). No incluye vegetación, uso de suelo ni clima futuro.
 - Las zonas para muestrear no consideran caminos, permisos, propiedad ni seguridad.
 - Solo vale dentro del área de estudio, y necesita registros en al menos 20 cuadros de ~1 km.
-- Los archivos del modelo no llevan escritas las coordenadas de tus registros, pero con `idoneidad.tif`, su copia dentro de
+- Los archivos del modelo no llevan escritas las coordenadas de tus registros, pero con `idoneidad.tif`, `zonas_muestreo.csv`, su copia dentro de
   `mapa_idoneidad/` y `modelo.json`, alguien que ya tenga casi todos los registros puede deducir el cuadro de ~1 km de los que
   falten. No se ha medido si también se puede con los mapas en PNG o PDF. Si tienes registros sin publicar o con ubicación
   reservada, Claude te pregunta antes: el modelo se hace solo con los públicos o la carpeta no se entrega.
