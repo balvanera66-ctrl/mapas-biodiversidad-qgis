@@ -2,6 +2,8 @@
 
 El resultado va también en la página pública: nunca debe contener los registros. Por eso se omite toda capa
 puntual, de una carpeta de registros, dibujada con marcadores o con vértices o centros iguales a los registros.
+Eso no reconoce un ráster de densidad, una rejilla de presencia ni otras capas derivadas: la página pública pide
+además que el usuario apruebe por su nombre todas las capas de fondo.json.
 """
 from __future__ import annotations
 
@@ -39,6 +41,9 @@ LADO = 4096  # píxeles del lado mayor de cada imagen
 CALIDAD = 80
 TOLERANCIA_M = 500
 MAX_VECTOR = 1_500_000  # bytes de un GeoJSON; si pasa, la capa va como imagen
+VERTICE_M = 1  # un vértice a esta distancia de un registro es el registro
+CENTRO_M = 5  # y el centro de un anillo cualquiera
+CENTRO_CIRCULO = 0.01  # parte del radio: hecho en un SRC y guardado en otro, el centro de un círculo se desplaza
 _REHACER = "vuelve a correr componer_mapa y luego exportar_fondo"
 
 
@@ -80,59 +85,90 @@ def _capas_del_mapa(proyecto: Path, item: QgsLayoutItemMap, opciones: dict) -> l
     return pares
 
 
-def _anillos(capa: QgsVectorLayer):
-    """Coordenadas (n × 2) de cada línea o anillo de la capa, leídas del WKB (con millones de vértices, pedirlos
-    a QGIS uno por uno tarda minutos)."""
+def _anillos_wkb(wkb: bytes, nombre: str):
+    """Coordenadas (n × 2) de cada línea o anillo de una geometría 2D en WKB (con millones de vértices, pedirlos a
+    QGIS uno por uno tarda minutos)."""
     import numpy as np
+    pos = 0
+    while pos < len(wkb):
+        tipo, n = struct.unpack_from("<II", wkb, pos + 1)
+        pos += 9
+        if tipo == 1:  # un punto suelto en un archivo de geometrías mezcladas: no lleva conteo
+            yield np.frombuffer(wkb, "<f8", 2, pos - 4).reshape(1, 2)
+            pos += 12
+        elif tipo == 2:
+            yield np.frombuffer(wkb, "<f8", 2 * n, pos).reshape(-1, 2)
+            pos += 16 * n
+        elif tipo in (3, 17):  # polígono o triángulo
+            for _ in range(n):
+                m, = struct.unpack_from("<I", wkb, pos)
+                yield np.frombuffer(wkb, "<f8", 2 * m, pos + 4).reshape(-1, 2)
+                pos += 4 + 16 * m
+        elif tipo not in (4, 5, 6, 7, 16):  # multi, colección y TIN: sus partes siguen, cada una con encabezado
+            raise ValueError(f"La capa {nombre} tiene un tipo de geometría que no se puede revisar (WKB {tipo}): "
+                             "conviértela a polígonos o líneas simples en QGIS, o quítala con sin_capas.")
+
+
+def _anillos(capa: QgsVectorLayer):
     for f in capa.getFeatures(QgsFeatureRequest().setNoAttributes()):
-        if not f.hasGeometry():
-            continue
-        abstracta = f.geometry().constGet().segmentize()  # también arcos
-        abstracta.dropZValue()
-        abstracta.dropMValue()
-        wkb, pos = bytes(abstracta.asWkb()), 0
-        while pos < len(wkb):
-            tipo, n = struct.unpack_from("<II", wkb, pos + 1)
-            pos += 9
-            if tipo == 1:  # un punto suelto en un archivo de geometrías mezcladas: no lleva conteo
-                yield np.frombuffer(wkb, "<f8", 2, pos - 4).reshape(1, 2)
-                pos += 12
-            elif tipo == 2:
-                yield np.frombuffer(wkb, "<f8", 2 * n, pos).reshape(-1, 2)
-                pos += 16 * n
-            elif tipo == 3:
-                for _ in range(n):
-                    m, = struct.unpack_from("<I", wkb, pos)
-                    yield np.frombuffer(wkb, "<f8", 2 * m, pos + 4).reshape(-1, 2)
-                    pos += 4 + 16 * m
-            # 4 a 7 (multi y colecciones): sus partes vienen enseguida, cada una con su encabezado
+        if f.hasGeometry():
+            abstracta = f.geometry().constGet().segmentize()  # también arcos
+            abstracta.dropZValue()
+            abstracta.dropMValue()
+            yield from _anillos_wkb(bytes(abstracta.asWkb()), capa.name())
+
+
+def _metros_por_unidad(capa: QgsVectorLayer, xy):
+    """(n × 2) metros que mide una unidad del SRC de la capa, en x y en y, en cada coordenada."""
+    import numpy as np
+    if not capa.crs().isGeographic():
+        return np.full(xy.shape, QgsUnitTypes.fromUnitToUnitFactor(capa.crs().mapUnits(), QgsUnitTypes.DistanceMeters))
+    lat = np.radians(np.clip(xy[:, 1], -89, 89))
+    return np.column_stack([111412.84 * np.cos(lat) - 93.5 * np.cos(3 * lat), 111132.95 - 559.82 * np.cos(2 * lat)])
+
+
+def _alguno_cerca(xy, puntos, escala, tolerancia_m: float) -> bool:
+    """True si alguna coordenada de xy está a tolerancia_m o menos de un punto."""
+    import numpy as np
+    celda = tolerancia_m / escala.min(axis=0)  # mide al menos la tolerancia: basta mirar las celdas vecinas
+
+    def claves(celdas):
+        return celdas[:, 0] * 2 ** 32 + celdas[:, 1]
+
+    propias = np.floor(puntos / celda).astype(np.int64)
+    vecinas = np.unique(np.concatenate([claves(propias + [i, j]) for i in (-1, 0, 1) for j in (-1, 0, 1)]))
+    candidatas = xy[np.isin(claves(np.floor(xy / celda).astype(np.int64)), vecinas)]
+    return any((np.hypot(*((c - puntos) * escala).T) <= tolerancia_m).any() for c in candidatas)
 
 
 def _hecha_con_registros(capa: QgsVectorLayer, registros: QgsVectorLayer, qp: QgsProject) -> bool:
-    """True si un vértice o el centro de un anillo cae (a medio metro) en un registro: polígono convexo,
-    recorrido o círculos alrededor de los puntos, que dejarían leer la localidad exacta.
+    """True si un vértice o el centro de un anillo coincide con un registro: polígono convexo, recorrido o círculos
+    alrededor de los puntos, que dejarían leer la localidad exacta.
 
-    shortcut: no reconoce círculos ya unidos entre sí, contornos suavizados ni ráster de densidad; si llegan a
-    usarse, preguntar al usuario de dónde salió cada capa."""
+    shortcut: no reconoce círculos ya unidos entre sí, contornos suavizados, rejillas de presencia, Voronoi ni
+    ráster; los cubre la aprobación por nombre de todas las capas de fondo.json que exige la página pública."""
     import numpy as np
-    celda = 0.5 * QgsUnitTypes.fromUnitToUnitFactor(QgsUnitTypes.DistanceMeters, capa.crs().mapUnits())
-
-    def claves(xy):
-        # el desfase evita que una coordenada redonda caiga justo en el borde de una celda
-        c = np.floor(xy / celda + 0.3719).astype(np.int64)
-        return c[:, 0] * 2 ** 32 + c[:, 1]
-
     a_capa = QgsCoordinateTransform(registros.crs(), capa.crs(), qp)
     puntos = [a_capa.transform(f.geometry().asPoint()) for f in registros.getFeatures() if f.hasGeometry()]
     if not puntos:
         return False
-    buscadas = np.unique(claves(np.array([[p.x(), p.y()] for p in puntos])))
+    puntos = np.array([[p.x(), p.y()] for p in puntos])
+    escala = _metros_por_unidad(capa, puntos)
 
     def alguno(lote) -> bool:
         xy = np.concatenate(lote)
-        inicios = np.cumsum([0] + [len(a) for a in lote[:-1]])
+        largos = np.array([len(a) for a in lote])
+        inicios = np.cumsum(largos) - largos
         centros = (np.minimum.reduceat(xy, inicios) + np.maximum.reduceat(xy, inicios)) / 2
-        return bool(np.isin(claves(np.concatenate([xy, centros])), buscadas).any())
+        if _alguno_cerca(xy, puntos, escala, VERTICE_M) or _alguno_cerca(centros, puntos, escala, CENTRO_M):
+            return True
+        # Círculos: todos los vértices casi a la misma distancia del centro. Con menos de 8 lados no se sabe (los
+        # de cualquier rectángulo también lo están). El 0.85 admite círculos hechos en grados, que son elipses.
+        radios = np.hypot(*((xy - np.repeat(centros, largos, axis=0))
+                            * np.repeat(_metros_por_unidad(capa, centros), largos, axis=0)).T)
+        menor, mayor = np.minimum.reduceat(radios, inicios), np.maximum.reduceat(radios, inicios)
+        return any((np.hypot(*((centros[i] - puntos) * escala).T) <= CENTRO_CIRCULO * mayor[i]).any()
+                   for i in np.flatnonzero((largos > 8) & (menor >= 0.85 * mayor)))
 
     lote, n = [], 0
     for anillo in _anillos(capa):
@@ -153,22 +189,27 @@ def _capas_de_simbolo(simbolo):
             yield from _capas_de_simbolo(sl.subSymbol())
 
 
-def _con_registros(capa, proyecto: Path, qp: QgsProject) -> bool:
-    """True si la capa es, o puede dejar ver, los registros."""
+def _motivo_para_omitir(capa, proyecto: Path, qp: QgsProject) -> str | None:
+    """Por qué la capa es, o puede dejar ver, los registros; None si puede salir."""
     archivo = _archivo(capa.source())
     partes = [p.lower() for p in archivo.parts]
-    if archivo.name.lower() == "registros.gpkg" or "02_depuracion" in partes or "00_originales" in partes \
-            or ("05_mapas", "estado") in zip(partes, partes[1:]):
-        return True
+    if archivo.name.lower() == "registros.gpkg":
+        return "es la capa de registros"
+    if "02_depuracion" in partes or "00_originales" in partes or ("05_mapas", "estado") in zip(partes, partes[1:]):
+        return "está en una carpeta de registros"
     if not isinstance(capa, QgsVectorLayer):
-        return False
+        return None
+    if capa.geometryType() == QgsWkbTypes.PointGeometry:
+        return "es una capa de puntos"
     if capa.geometryType() not in (QgsWkbTypes.PolygonGeometry, QgsWkbTypes.LineGeometry):
-        return True  # puntos, o una geometría que QGIS no reconoce
+        return "su tipo de geometría no se reconoce"
     # un generador de geometría puede dibujar cualquier cosa (también otra capa); el centroide, un marcador
     if any(sl.layerType() in ("GeometryGenerator", "CentroidFill")
            for s in capa.renderer().symbols(QgsRenderContext()) for sl in _capas_de_simbolo(s)):
-        return True
-    return _hecha_con_registros(capa, _abrir(proyecto / "05_mapas" / "registros.gpkg")[0], qp)
+        return "su estilo puede dibujar puntos u otra capa"
+    if _hecha_con_registros(capa, _abrir(proyecto / "05_mapas" / "registros.gpkg")[0], qp):
+        return "un vértice o centro coincide con un registro"
+    return None
 
 
 def _color(capa):
@@ -271,6 +312,29 @@ def _dibujar(ajustes: QgsMapSettings, capas: list, fondo: QColor, archivo: Path)
         raise RuntimeError(f"No se pudo guardar la imagen {archivo.name}")
 
 
+def _cambiar_carpeta(nuevo: Path, destino: Path) -> None:
+    """Pone nuevo en el lugar de destino; si no se puede, destino queda completo como estaba."""
+    anterior = destino.with_name("fondo_anterior")
+    try:
+        if anterior.exists() and not destino.exists():  # la corrida pasada se cortó a la mitad del cambio
+            anterior.replace(destino)
+        if anterior.exists():
+            shutil.rmtree(anterior)
+        if destino.exists():
+            destino.replace(anterior)
+        try:
+            nuevo.replace(destino)
+        except OSError:
+            if anterior.exists():
+                anterior.replace(destino)
+            raise
+    except OSError as e:
+        raise ValueError(f"No se pudo reemplazar {destino}: cierra los archivos de esa carpeta (fondo.jpg, los "
+                         "GeoJSON o la propia carpeta) en el visor, el navegador, QGIS o el Explorador y vuelve a "
+                         f"correr exportar_fondo. La exportación anterior quedó como estaba. ({e})") from None
+    shutil.rmtree(anterior, ignore_errors=True)
+
+
 def exportar_fondo(ruta_proyecto: Path, sin_capas: list[str] = ()) -> Path:
     """Escribe 06_web/fondo/ (imágenes, GeoJSON y fondo.json) y devuelve la ruta de fondo.json.
 
@@ -299,8 +363,9 @@ def exportar_fondo(ruta_proyecto: Path, sin_capas: list[str] = ()) -> Path:
     rotas = [c["nombre"] for c, capa in pares if not capa.isValid()]
     if rotas:
         raise ValueError(f"No se pudieron abrir estas capas del mapa: {', '.join(rotas)}")
-    omitidas = {id(c): c["nombre"] for c, capa in pares if _con_registros(capa, proyecto, qp)}
-    pares = [(c, capa) for c, capa in pares if id(c) not in omitidas]
+    motivos = [_motivo_para_omitir(capa, proyecto, qp) for _, capa in pares]
+    omitidas = [{"nombre": c["nombre"], "motivo": m} for (c, _), m in zip(pares, motivos) if m]
+    pares = [par for par, m in zip(pares, motivos) if not m]
 
     de_fondo = [i for i, (c, capa) in enumerate(pares)
                 if c.get("leyenda", True) is False or not isinstance(capa, QgsVectorLayer)]
@@ -344,11 +409,9 @@ def exportar_fondo(ruta_proyecto: Path, sin_capas: list[str] = ()) -> Path:
         # Leaflet, nivel z: 156543.03 / 2^z metros por píxel en el ecuador, la misma unidad de EPSG:3857
         zoom_max = math.floor(math.log2(4 * 2 * math.pi * 6378137 / 256 / ajustes.mapUnitsPerPixel()))
         (nuevo / "fondo.json").write_text(json.dumps({
-            "imagenes": imagenes, "vectores": vectores, "capas": capas, "omitidas": list(omitidas.values()),
+            "imagenes": imagenes, "vectores": vectores, "capas": capas, "omitidas": omitidas,
             "zoom_max": zoom_max, "huella": huella}, ensure_ascii=False, indent=2), encoding="utf-8")
-        if destino.exists():
-            shutil.rmtree(destino)
-        nuevo.replace(destino)
+        _cambiar_carpeta(nuevo, destino)
     finally:
         shutil.rmtree(nuevo, ignore_errors=True)
     return destino / "fondo.json"

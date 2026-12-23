@@ -25,6 +25,7 @@ from mapasbio.qgis import mapa, web  # noqa: E402
 PUNTOS = [(21.0123, -89.0456), (20.8111, -88.7222), (21.2333, -89.3444)]  # lat, lon
 EXTENSION = [-90.5, 19.5, -87.5, 22.5]
 FONDO, ANP = "#c8e1f0", "#1b9e77"
+COINCIDE = "un vértice o centro coincide con un registro"
 
 
 def _cuadro(x0, y0, x1, y1):
@@ -97,6 +98,10 @@ def _parecido(color, esperado, margen=6):
     return max(abs(color.red() - r), abs(color.green() - g), abs(color.blue() - b)) <= margen
 
 
+def _omitidas(datos):
+    return [(o["nombre"], o["motivo"]) for o in datos["omitidas"]]
+
+
 def _todo_el_texto(raiz):
     return "".join(a.read_text(encoding="utf-8") for a in (raiz / "06_web" / "fondo").iterdir()
                    if a.suffix in (".json", ".geojson"))
@@ -142,7 +147,7 @@ def test_vector_simplificado_sin_atributos_y_con_su_color(basico):
 
 def test_los_registros_no_salen_por_ningun_lado(basico):
     raiz, datos, _ = basico
-    assert datos["omitidas"] == ["Sitios visitados"]
+    assert _omitidas(datos) == [("Sitios visitados", "es una capa de puntos")]
     assert sorted(a.name for a in (raiz / "06_web" / "fondo").iterdir()) == ["anp.geojson", "fondo.jpg", "fondo.json"]
     for la, lo in PUNTOS:
         assert _parecido(_pixel(raiz, datos["imagenes"][0], la, lo), FONDO)
@@ -167,7 +172,10 @@ def test_capas_puntuales_y_de_carpetas_de_registros_se_omiten(tmp_path):
                                                 {"type": "Point", "coordinates": [-89.0456, 21.0123]}])}]
     raiz = _proyecto(tmp_path / "p", extra)
     datos = _exportar(raiz)
-    assert datos["omitidas"] == ["multi", "zona", "crudo", "copia", "mezcla"]  # sin "nombre": el que les da componer_mapa
+    assert _omitidas(datos) == [  # sin "nombre": el que les da componer_mapa
+        ("multi", "es una capa de puntos"), ("zona", "está en una carpeta de registros"),
+        ("crudo", "está en una carpeta de registros"), ("copia", "está en una carpeta de registros"),
+        ("mezcla", COINCIDE)]
     assert _parecido(_pixel(raiz, datos["imagenes"][0], 21.0123, -89.0456), FONDO)
     assert "89.04" not in _todo_el_texto(raiz)
 
@@ -184,8 +192,96 @@ def test_poligonos_hechos_con_los_registros_se_omiten(tmp_path):
                 {"ruta": _geojson(r, "eoo", [contorno]), "nombre": "Extensión", "leyenda": False},
                 {"ruta": _geojson(r, "ruta", [linea]), "nombre": "Recorrido"}]
     datos = _exportar(_proyecto(tmp_path / "p", extra))
-    assert datos["omitidas"] == ["Zonas", "Extensión", "Recorrido"]
+    assert _omitidas(datos) == [("Zonas", COINCIDE), ("Extensión", COINCIDE), ("Recorrido", COINCIDE)]
     assert [c["nombre"] for c in datos["capas"]] == ["Mar", "ANP federales"]
+
+
+def _en_otro_src(geometria, origen, destino):
+    from qgis.core import QgsCoordinateReferenceSystem as Src, QgsCoordinateTransform
+
+    geometria.transform(QgsCoordinateTransform(Src(origen), Src(destino), QgsProject()))
+    return geometria
+
+
+def test_circulos_hechos_en_otro_src_se_omiten(tmp_path):
+    # al guardarlos en grados el centro se desplaza: 0.3 m con 10 km de radio y 8 m con 50 km
+    from qgis.core import QgsGeometry
+
+    def circulos(radio, hechos="EPSG:6372"):
+        puntos = [_en_otro_src(QgsGeometry.fromPointXY(QgsPointXY(lo, la)), "EPSG:4326", hechos) for la, lo in PUNTOS]
+        return [json.loads(_en_otro_src(p.buffer(radio, 8), hechos, "EPSG:4326").asJson(15)) for p in puntos]
+    datos = _exportar(_proyecto(tmp_path / "p", lambda r: [
+        {"ruta": _geojson(r, f"c{i}", [c])} for i, c in enumerate(
+            circulos(2000) + circulos(10000) + circulos(20000) + circulos(50000) + circulos(10000, "EPSG:32616"))]))
+    assert _omitidas(datos) == [(f"c{i}", COINCIDE) for i in range(15)]
+
+
+def test_poligono_ajeno_con_un_registro_cerca_del_centro_si_sale(tmp_path):
+    # como un estado: grande, irregular y con un registro a 1 km del centro; y un marco cuadrado, a 200 m
+    lat, lon = PUNTOS[0]
+    c = (lon + 1000 / 103_900, lat)
+    radios = [0.5, 0.31, 0.44, 0.25, 0.5, 0.38, 0.47, 0.29, 0.5, 0.33, 0.41, 0.5, 0.27, 0.45, 0.36, 0.3]
+    anillo = [[c[0] + r * math.cos(i * math.pi / 8), c[1] + r * math.sin(i * math.pi / 8)]
+              for i, r in enumerate(radios)]
+    x, y = lon + 200 / 103_900, lat
+    datos = _exportar(_proyecto(tmp_path / "p", lambda r: [
+        {"ruta": _geojson(r, "estado", [{"type": "Polygon", "coordinates": [anillo + anillo[:1]]}])},
+        {"ruta": _geojson(r, "marco", [_cuadro(x - 0.6, y - 0.6, x + 0.6, y + 0.6)])}]))
+    assert datos["omitidas"] == []
+
+
+def test_distancia_a_un_registro_sin_huecos_entre_celdas():
+    import numpy as np
+    puntos = np.array([[10.0, 20.0], [-3.7, 5.2]])
+    escala = np.ones((2, 2))
+    for angulo in np.linspace(0, 2 * math.pi, 60):
+        d = np.array([[math.cos(angulo), math.sin(angulo)]])
+        for p in puntos:
+            assert web._alguno_cerca(p + 0.99 * d, puntos, escala, 1)
+            assert not web._alguno_cerca(p + 1.01 * d, puntos, escala, 1)
+
+
+def test_anillos_de_triangulos_y_tipos_desconocidos():
+    import struct
+
+    lados = [(0, 0), (1, 0), (0, 1), (0, 0)]
+    triangulo = struct.pack("<BIII8d", 1, 17, 1, 4, *[v for p in lados for v in p])
+    tin = struct.pack("<BII", 1, 16, 2) + triangulo * 2
+    assert [a.tolist() for a in web._anillos_wkb(tin, "x")] == [[list(p) for p in lados]] * 2
+    with pytest.raises(ValueError, match="La capa Raros tiene un tipo de geometría.*99"):
+        list(web._anillos_wkb(struct.pack("<BII", 1, 99, 1), "Raros"))
+
+
+def test_archivo_abierto_conserva_la_exportacion_anterior(tmp_path):
+    raiz = _proyecto(tmp_path / "p")
+    _exportar(raiz)
+    carpeta = raiz / "06_web" / "fondo"
+    antes = {a.name: a.read_bytes() for a in carpeta.iterdir()}
+    with open(carpeta / "fondo.jpg", "rb"):
+        with pytest.raises(ValueError, match="cierra los archivos.*fondo.jpg"):
+            web.exportar_fondo(raiz, sin_capas=["Mar"])
+    assert {a.name: a.read_bytes() for a in carpeta.iterdir()} == antes
+    assert [a.name for a in (raiz / "06_web").iterdir()] == ["fondo"]
+    assert [c["nombre"] for c in _exportar(raiz, sin_capas=["Mar"])["capas"]] == ["ANP federales"]
+
+
+def test_si_falla_poner_la_nueva_vuelve_la_anterior(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    nuevo, destino = tmp_path / "fondo_nuevo", tmp_path / "fondo"
+    for c in (nuevo, destino):
+        c.mkdir()
+        (c / "x").write_text(c.name, encoding="utf-8")
+    original = Path.replace
+
+    def falla(self, a):
+        if self.name == "fondo_nuevo":
+            raise PermissionError("abierto")
+        return original(self, a)
+    monkeypatch.setattr(Path, "replace", falla)
+    with pytest.raises(ValueError, match="quedó como estaba"):
+        web._cambiar_carpeta(nuevo, destino)
+    assert (destino / "x").read_text(encoding="utf-8") == "fondo"
 
 
 def test_estilo_que_dibuja_puntos_se_omite(tmp_path):
@@ -201,7 +297,7 @@ def test_estilo_que_dibuja_puntos_se_omite(tmp_path):
                  "estilo": _estilo(r, "marco", simbolo)}]
     raiz = _proyecto(tmp_path / "p", extra)
     datos = _exportar(raiz)
-    assert datos["omitidas"] == ["Marco"]
+    assert _omitidas(datos) == [("Marco", "su estilo puede dibujar puntos u otra capa")]
     assert _parecido(_pixel(raiz, datos["imagenes"][0], *PUNTOS[0]), FONDO)
 
 
