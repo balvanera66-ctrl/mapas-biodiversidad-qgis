@@ -129,10 +129,17 @@ def test_rampa_y_zonas(hecho):
     assert funcion.sourceColorRamp().color1().name() == "#440154" and funcion.sourceColorRamp().color2().name() == "#fde725"
     p, _ = _leer(res["muestreo"])
     capa = p.mapLayersByName("Zonas para muestrear")[0]
-    assert [c.value for c in capa.renderer().classes()] == [1]
+    assert [(c.value, c.label) for c in capa.renderer().classes()] == [(1, "Idóneo y sin registros del grupo en GBIF")]
     bloque = capa.renderer().block(1, capa.extent(), 60, 60)
     alfas = {bloque.color(f, c) >> 24 for f in range(60) for c in range(60)}
     assert alfas == {0, 255}
+
+
+def test_proyecto_yaml_solo_lo_que_usa_el_mapa(hecho):
+    _, destino, _, _ = hecho
+    for cual in ("idoneidad", "muestreo"):
+        assert yaml.safe_load((destino / f"mapa_{cual}" / "proyecto.yaml").read_text(encoding="utf-8")) == {
+            "src": "EPSG:32616", "autor": "Ana Pérez", "institucion": "UNAM", "fuentes": ["GBIF"]}
 
 
 def test_no_toca_05_mapas(hecho):

@@ -92,7 +92,7 @@ def _estilo(cual: str, capa: Path, qml: Path) -> None:
         pintar.setClassificationMax(1)
     elif cual == "muestreo":  # solo el valor 1: lo que no está en las clases queda transparente
         pintar = QgsPalettedRasterRenderer(capa.dataProvider(), 1, [QgsPalettedRasterRenderer.Class(
-            1, QColor("#D55E00"), "Idóneo y sin registros del grupo")])
+            1, QColor("#D55E00"), "Idóneo y sin registros del grupo en GBIF")])
     else:
         simbolo = QgsFillSymbol.createSimple({"style": "no", "outline_color": "#222222", "outline_width": "0.2"})
         if cual == "limites_idoneidad":  # con centro blanco: así se ve sobre el morado, sobre el amarillo y sobre el papel
@@ -248,7 +248,8 @@ def mapas_modelo(ruta: Path, especie: str) -> dict[str, dict]:
             _abrir(ruta / capa)
     cfg = cargar_config(ruta)
     bbox = (cfg.get("area") or {}).get("bbox") or []  # el mismo orden que el mapa del proyecto
-    cfg = {**cfg, "especies": [especie],
+    # solo lo que usa el mapa: la carpeta puede compartirse
+    cfg = {**{k: cfg[k] for k in ("autor", "institucion", "fuentes") if k in cfg},
            "src": cfg.get("src") or elegir_src(bbox if len(bbox) == 4 else m["area"]["bbox"])[0]}
     for cual in _MAPAS:
         _revisar_src(origen / f"mapa_{cual}", cfg["src"])
