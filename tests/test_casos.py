@@ -68,6 +68,11 @@ def test_ceros_perdidos(tmp_path):
     assert any("se completaron 2 claves con ceros" in a for a in avisos)
 
 
+def test_aviso_en_singular(tmp_path):
+    avisos = casos.leer_tabla(_csv(tmp_path, "clave,anio,casos\n6001,2023,2\n"), "municipio")[1]
+    assert "se completó 1 clave con ceros a la izquierda" in avisos
+
+
 def test_clave_sin_nombre_de_columna(tmp_path):
     df, avisos = casos.leer_tabla(_csv(tmp_path, "territorio,anio,casos\n06001,2023,1\n"), "municipio")
     assert "se usó la columna «territorio» como clave del INEGI" in avisos

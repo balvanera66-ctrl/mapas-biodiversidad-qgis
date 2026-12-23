@@ -174,7 +174,8 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
     if por_descarte:
         avisos.append(f"se usó la columna «{col_clave}» como clave del INEGI")
     if (claves != original).any():
-        avisos.append(f"se completaron {claves[claves != original].nunique()} claves con ceros a la izquierda")
+        n = claves[claves != original].nunique()
+        avisos.append(("se completó 1 clave" if n == 1 else f"se completaron {n} claves") + " con ceros a la izquierda")
     df = pd.DataFrame({"clave": claves, "anio": anios})
 
     if col_casos:
@@ -528,7 +529,9 @@ def _calcular(ruta: Path, d: dict) -> dict:
     conteos = df.groupby("clave").casos.sum()
     con_filas = set(conteos.index)
     if d["fuente"] == "tabla" and set(dentro) - con_filas:
-        avisos.append(f"{len(set(dentro) - con_filas)} unidades sin filas en la tabla se cuentan con 0 casos")
+        n = len(set(dentro) - con_filas)
+        avisos.append(("1 unidad sin filas en la tabla se cuenta" if n == 1 else
+                       f"{n} unidades sin filas en la tabla se cuentan") + " con 0 casos")
 
     poblacion = {}
     if d["poblacion"]:
@@ -564,7 +567,9 @@ def _calcular(ruta: Path, d: dict) -> dict:
         avisos.append(f"unidades sin población (tasa vacía): {', '.join(sin_dato)}")
     inestables = [f["clave"] for f in filas if "inestable" in f["aviso"]]
     if inestables:
-        avisos.append(f"{len(inestables)} unidades con 1 a {_INESTABLE - 1} casos en total: su tasa es inestable")
+        n = len(inestables)
+        avisos.append(f"{n} {'unidad' if n == 1 else 'unidades'} con 1 a {_INESTABLE - 1} casos en total: su tasa es "
+                      "inestable")
 
     registros, datos_registros, lineas_modelo, anios_reg = {}, [], [], []
     for especie in d["especies"]:

@@ -287,6 +287,8 @@ def mapa_zoonosis(ruta: Path, carpeta: Path) -> dict:
                 opciones[k] = v
     opciones = {k: v for k, v in opciones.items() if v is not None}
     opciones.setdefault("extension", calculado["extension"])
+    if del_modelo:  # también si el título se editó a mano
+        opciones["titulo"] = modelo._titulo(opciones["titulo"], del_modelo[1]["veredicto"] == "débil")
     escribir_atomico(destino / modelo._CALCULADO, lambda t: t.write_text(
         json.dumps(calculado, ensure_ascii=False), encoding="utf-8"))
     if not primera:

@@ -38,7 +38,7 @@ En Claude Code:
 ```
 
 
-El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS. Los modelos de distribución necesitan además el extra `modelos` (`python -m pip install -e "<carpeta del plugin>[modelos]"`), que la skill también pide permiso para instalar; sin él, todo lo demás funciona. Para las tasas de los mapas de casos hace falta el extra `zoonosis` (`openpyxl`), que se instala igual.
+El código Python vive en el paquete `mapasbio`. Para Python normal, la skill pide permiso antes de instalarlo (`python -m pip install -e "<carpeta del plugin>"`). Ese comando es solo para el Python normal del sistema, nunca para el de QGIS. Los modelos de distribución necesitan además el extra `modelos` (`python -m pip install -e "<carpeta del plugin>[modelos]"`), que la skill también pide permiso para instalar; sin él, todo lo demás funciona. Para las tasas de los mapas de casos y para leer tablas en Excel hace falta el extra `zoonosis` (`openpyxl`), que se instala igual.
 
 ### Que QGIS pueda importar `mapasbio`
 
