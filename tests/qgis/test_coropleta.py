@@ -66,6 +66,11 @@ def _textos(layout):
     return [str(t) for n in _nodos(layout.itemById("leyenda")) for t in n]
 
 
+def _capas(layout):
+    """Nombres de las capas en la leyenda."""
+    return [n.name() for n in layout.itemById("leyenda").model().rootGroup().findLayers()]
+
+
 def _simbolos(res):
     p, _ = _leer(res)
     capa = p.mapLayersByName(TASA)[0]
@@ -90,7 +95,7 @@ def test_coropleta(hecho):
     textos = _textos(layout)
     for t in ("0", "> 0 a 2", "> 2 a 5", "> 5 a 9", "> 9 a 20", "> 20 a 40", "Sin dato"):
         assert t in textos, textos
-    assert layout.itemById("leyenda").title() == "Simbología" and TASA in textos
+    assert layout.itemById("leyenda").title() == "Leyenda" and _capas(layout) == ["Registros", TASA]
     assert "Chagas" in layout.itemById("titulo").text()
     fuentes = layout.itemById("fuentes").text()
     assert "Marco Geoestadístico" in fuentes and "no mide relación" in fuentes and "tabla propia" in fuentes
@@ -103,7 +108,7 @@ def test_casos_en_vez_de_tasa(tmp_path):
     raiz, carpeta = _proyecto(tmp_path, medida="casos", cortes=(1, 4, 9))
     _, layout = _leer(coropleta.mapa_zoonosis(raiz, carpeta))
     textos = _textos(layout)
-    assert CASOS in textos
+    assert _capas(layout) == [CASOS]
     assert [t for t in textos if t in ("0", "1", "2–4", "5–9", "Sin dato")] == ["0", "1", "2–4", "5–9", "Sin dato"], textos
 
 
@@ -131,11 +136,12 @@ def test_varias_especies(hecho):
     assert puntos.splitlines()[0] == "id_registro,especie,lat,lon" and "Otra especie" not in puntos
 
 
-@pytest.mark.parametrize("del_mapa, sale", [({}, 1.2), ({"tamano_punto": 0.8}, 0.8), ({"tamano_punto": 3}, 1.2)])
+@pytest.mark.parametrize("del_mapa, sale", [({}, 1.2), ({"tamano_punto": 0.8, "leyenda": {"titulo": "Simbología"}}, 0.8), ({"tamano_punto": 3}, 1.2)])
 def test_puntos_chicos(tmp_path, del_mapa, sale):
     raiz, carpeta = _proyecto(tmp_path, ESPECIES[:1])
     (raiz / "05_mapas" / "opciones_mapa.json").write_text(json.dumps(del_mapa), encoding="utf-8")
-    p, _ = _leer(coropleta.mapa_zoonosis(raiz, carpeta))
+    p, layout = _leer(coropleta.mapa_zoonosis(raiz, carpeta))
+    assert layout.itemById("leyenda").title() == del_mapa.get("leyenda", {}).get("titulo", "Leyenda")
     assert leer_opciones(carpeta / "mapa")["tamano_punto"] == sale
     assert p.mapLayersByName("Registros")[0].renderer().categories()[0].symbol().size() == sale
 
@@ -245,7 +251,7 @@ def test_repetir_conserva_lo_manual(tmp_path):
     assert layout.itemById("titulo").text() == "Mi título"
     assert p.mapLayersByName("Mis estados")
     # lo que sale de la propuesta sí cambia
-    assert p.mapLayersByName(CASOS) and "21–40" in _textos(layout)
+    assert CASOS in _capas(layout) and "21–40" in _textos(layout)
     assert "> 0 a 2" not in _textos(layout)
     del p, layout
 
