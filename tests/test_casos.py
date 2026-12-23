@@ -69,7 +69,8 @@ def test_ceros_perdidos(tmp_path):
 
 
 def test_clave_sin_nombre_de_columna(tmp_path):
-    df, _ = casos.leer_tabla(_csv(tmp_path, "territorio,anio,casos\n06001,2023,1\n"), "municipio")
+    df, avisos = casos.leer_tabla(_csv(tmp_path, "territorio,anio,casos\n06001,2023,1\n"), "municipio")
+    assert "se usó la columna «territorio» como clave del INEGI" in avisos
     assert list(df.clave) == ["06001"]
     with pytest.raises(ValueError, match="columna de la clave"):
         casos.leer_tabla(_csv(tmp_path, "a,b,anio,casos\n06001,7,2023,1\n"), "municipio")

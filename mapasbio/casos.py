@@ -129,7 +129,8 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
     paciente = bool(fechas) or "folio" in crudo
 
     col_clave = next((c for c in _COL_CLAVE if c in crudo), None)
-    if col_clave is None:
+    por_descarte = col_clave is None
+    if por_descarte:
         otras = {col_casos, col_anio, "folio", *fechas, *_COL_NOMBRE, *_COL_DESGLOSE}
         posibles = [c for c in crudo if c not in otras and crudo[c].str.strip().str.fullmatch(r"\d{1,5}").all()]
         if len(posibles) != 1:
@@ -170,6 +171,8 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
                          f"{nivel}.")
     claves = original.str.zfill(2 if nivel == "estado" else 5)
     avisos = []
+    if por_descarte:
+        avisos.append(f"se usó la columna «{col_clave}» como clave del INEGI")
     if (claves != original).any():
         avisos.append(f"se completaron {claves[claves != original].nunique()} claves con ceros a la izquierda")
     df = pd.DataFrame({"clave": claves, "anio": anios})
