@@ -32,8 +32,8 @@ Solo conteos agregados: nunca copies al informe ni al chat filas, folios, fechas
 Usa la edición del **último año del periodo**: con otra, un municipio creado después saldría con 0 casos, un cero falso. Si el
 INEGI no publicó edición de ese año, la más cercana anterior, y dilo en el informe. `referencias/fuentes.md` dice cómo buscarla.
 
-Baja **solo los estados que toca el área** (URL y cita en `referencias/fuentes.md`; el nacional de 2024 pesa 3.1 GB). Antes di cuáles
-son y cuánto pesan, y espera el permiso. Cada ZIP va a `00_originales/capas/` y se extrae en su propia carpeta vacía. Junta
+Baja **solo los estados que toca el área** (URL y cita en `referencias/fuentes.md`; el nacional de 2024 pesa 3.1 GB). Si el coordinador no
+te pasó el permiso para esos estados, devuélvele la lista de estados y pesos y termina el encargo. Cada ZIP va a `00_originales/capas/` y se extrae en su propia carpeta vacía. Junta
 los shapefiles `conjunto_de_datos/NNmun.shp` (o `NNent.shp`, si el nivel es estado) en un GeoPackage, también si es un solo
 estado. Script `scripts/NN_limites.py`, con el lanzador:
 
@@ -85,7 +85,8 @@ Python normal. Compruébalo con
 ### Diagnósticos del Anuario
 
 El Anuario parte algunas enfermedades en varios diagnósticos (Chagas: aguda y crónica; dengue: tres). Antes de proponer,
-lista los nombres y que el usuario elija cuáles sumar. Baja un ZIP por año (con permiso):
+lista los nombres (baja un ZIP por año, con permiso). Si el coordinador no te dijo cuáles sumar, devuélvele la lista de
+diagnósticos y termina el encargo.
 
 ```python
 import zipfile
@@ -170,7 +171,9 @@ python -X utf8 -c "
 from pathlib import Path
 from mapasbio.casos import atrasado, carpeta
 RUTA = Path(r'<ruta del proyecto>')
-print('ATRASADO' if atrasado(RUTA, carpeta(RUTA, '<enfermedad>', list(range(2020, 2024)))) else 'al día')
+CARPETA = carpeta(RUTA, '<enfermedad>', list(range(2020, 2024)))
+print(CARPETA)
+print('ATRASADO' if atrasado(RUTA, CARPETA) else 'al día')
 "
 ```
 
@@ -186,7 +189,7 @@ app = iniciar_qgis()
 try:
     from mapasbio.qgis.coropleta import mapa_zoonosis
     RUTA = Path(r"<ruta del proyecto>")
-    CARPETA = RUTA / "08_zoonosis" / "<enfermedad>_<periodo>"
+    CARPETA = Path(r"<carpeta que imprimió la comprobación>")
     r = mapa_zoonosis(RUTA, CARPETA)
     registrar(RUTA, f"mapa de zoonosis exportado -> {CARPETA.name}/mapa/; faltantes: {r['faltantes'] or 'ninguno'}")
     print(r)
