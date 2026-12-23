@@ -157,6 +157,39 @@ finally:
 En el informe pon la lista de capas tal como sale: con ella el usuario confirma que ninguna se hizo con los registros.
 Si alguna lo parece, dilo. No generes las páginas: lo hace el coordinador con lo aprobado.
 
+## Mapa de zoonosis (solo si el coordinador lo pide)
+
+Con `casos.csv` ya generado en `08_zoonosis/<enfermedad>_<periodo>/` (propuesta aprobada). Antes, confirma que no está
+atrasado: `casos.atrasado(RUTA, CARPETA)` con el **Python normal** (el de QGIS no trae `rasterio` y no puede
+comprobarlo); si da `True`, detente y dilo. Luego, script `scripts/NN_mapa_zoonosis.py` con el lanzador del paso 2:
+
+```python
+from pathlib import Path
+from mapasbio.qgis.correr import iniciar_qgis, cerrar_qgis
+from mapasbio.proyecto import registrar
+
+app = iniciar_qgis()
+try:
+    from mapasbio.qgis.coropleta import mapa_zoonosis
+    RUTA = Path(r"<ruta del proyecto>")
+    CARPETA = RUTA / "08_zoonosis" / "<enfermedad>_<periodo>"
+    r = mapa_zoonosis(RUTA, CARPETA)
+    registrar(RUTA, f"mapa de zoonosis exportado -> {CARPETA.name}/mapa/; faltantes: {r['faltantes'] or 'ninguno'}")
+    print(r)
+finally:
+    cerrar_qgis(app)
+```
+
+- Deja `mapa.qgz`, `mapa.png` y `mapa.pdf` en `<carpeta>/mapa/05_mapas/`, con el SRC, el encuadre y el estilo del mapa
+  del proyecto. No toca `05_mapas/` del proyecto ni los modelos. Corre fuera de QGIS, también en modo en vivo.
+- Las especies (hasta 5) o el mapa de idoneidad de una salen de la propuesta aprobada: no se eligen aquí.
+- Para ajustar, edita `<carpeta>/mapa/05_mapas/opciones_mapa.json` o el proyecto en QGIS; al repetir se conserva.
+- Lanza `ValueError`, sin crear nada, si la propuesta no está aprobada y generada, si los límites no están en
+  `capas.json`, o si hay correcciones de registros pendientes.
+- En la vista previa revisa también que ninguna unidad quede fuera y que la leyenda completa quepa en la hoja.
+- La carpeta `<carpeta>/mapa/` lleva las coordenadas de los registros (como `05_mapas/`): para compartir, solo el PNG
+  o el PDF.
+
 ## En vivo
 
 Si el coordinador dice que es modo en vivo, escribe el mismo `scripts/NN_mapa.py` pero **no lo
@@ -166,7 +199,7 @@ paso 3 lo hace el coordinador, o te vuelve a lanzar para revisarlo.
 
 ## Qué escribes
 
-`05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `06_web/fondo/`, `scripts/NN_*.py`,
+`05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `06_web/fondo/`, `08_zoonosis/*/mapa/`, `scripts/NN_*.py`,
 `informes/NN_mapa.md` y líneas `(ACCIÓN)` con `registrar(...)`. Nunca registres aprobaciones.
 
 ## Formato del informe

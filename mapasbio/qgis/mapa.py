@@ -152,7 +152,7 @@ def _extension_en(capa, crs, proyecto_qgis) -> QgsRectangle:
 
 
 def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: bool = False,
-                mostrar_n: bool = True) -> None:
+                mostrar_n: bool = True, paleta=PALETA) -> None:
     indice = capa.fields().indexOf(campo)
     if indice < 0:
         raise ValueError(f"La capa de puntos no tiene la columna '{campo}' para la leyenda.")
@@ -160,7 +160,7 @@ def _simbologia(capa: QgsVectorLayer, campo: str, tamano: float = 2.4, cursiva: 
     # shortcut: con más de 8 categorías los colores se repiten; usar formas distintas si hace falta.
     for i, valor in enumerate(sorted(capa.uniqueValues(indice), key=str)):
         simbolo = QgsMarkerSymbol.createSimple({
-            "name": "circle", "color": PALETA[i % len(PALETA)], "outline_color": "#333333",
+            "name": "circle", "color": paleta[i % len(paleta)], "outline_color": "#333333",
             "outline_width": "0.2", "size": str(tamano)})
         etiqueta = f"<i>{valor}</i>" if cursiva else str(valor)
         if mostrar_n:  # el N de cada categoría en la leyenda
@@ -241,6 +241,10 @@ def _validar_estilo(opciones: dict, proyecto: Path) -> None:
     if opciones.get("color_puntos") is not None and not (
             isinstance(opciones["color_puntos"], str) and QColor(opciones["color_puntos"]).isValid()):
         mal("color_puntos", "color como \"#c05cd6\"")
+    paleta = opciones.get("paleta_puntos")
+    if paleta is not None and not (isinstance(paleta, list) and paleta
+                                   and all(isinstance(c, str) and QColor(c).isValid() for c in paleta)):
+        mal("paleta_puntos", "lista de colores como [\"#0072B2\", \"#009E73\"]")
     for clave in ("texto_registros", "autor_extra"):
         if opciones.get(clave) is not None and not isinstance(opciones[clave], str):
             mal(clave, "texto")
@@ -887,7 +891,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             raise ValueError(f"No hay puntos que mapear en {opciones['puntos']}.")
         campo = opciones.get("campo_categoria", "especie")
         _simbologia(temporal, campo, float(opciones.get("tamano_punto", 2.4)),
-                    bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)))
+                    bool(opciones.get("cursiva", campo == "especie")), bool(opciones.get("mostrar_n", True)),
+                    opciones.get("paleta_puntos") or PALETA)
         if opciones.get("color_puntos"):  # un solo color para todas las categorías
             rend = temporal.renderer()
             for i, cat in enumerate(rend.categories()):
@@ -932,7 +937,8 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
             etiquetas = [c.label() for c in temporal.renderer().categories()]
             actuales = [c.label() for c in puntos.renderer().categories()] if hasattr(puntos.renderer(), "categories") \
                 else etiquetas
-            if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n", "color_puntos") \
+            if nueva_capa or cambio("puntos", "campo_categoria", "tamano_punto", "cursiva", "mostrar_n", "color_puntos",
+                                     "paleta_puntos") \
                     or actuales != etiquetas:
                 avisar(not nueva_capa and "registros" in escrito and _estilo_hash(puntos) != escrito["registros"],
                        "simbología de Registros rehecha desde las opciones")

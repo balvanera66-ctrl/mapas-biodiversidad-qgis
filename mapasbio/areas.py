@@ -10,7 +10,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from rasterio.warp import transform
 
 from mapasbio.correcciones import MANUALES, aplicar_correcciones, coordenada_valida, leer
 from mapasbio.proyecto import escribir_atomico
@@ -51,6 +50,7 @@ def _en_metros(lat: np.ndarray, lon: np.ndarray):
     # longitudes relativas a la primera: una especie a caballo de ±180° no se centra al otro lado del mundo
     lon0 = lon[0] + (((lon - lon[0] + 180) % 360) - 180).mean()
     crs = f"+proj=laea +lat_0={lat.mean()} +lon_0={lon0} +datum=WGS84 +units=m"
+    from rasterio.warp import transform  # aquí: web.py lo importa en el Python de QGIS, sin rasterio
     x, y = transform("EPSG:4326", crs, lon.tolist(), lat.tolist())
     return np.asarray(x), np.asarray(y)
 

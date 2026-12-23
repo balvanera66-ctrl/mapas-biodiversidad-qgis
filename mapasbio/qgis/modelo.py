@@ -140,8 +140,8 @@ def _deja_fuera(destino: Path, raster: Path) -> bool:
         y + dy * int(filas.min())))
 
 
-def _opciones(ruta: Path, destino: Path, especie: str, texto: str, raster: Path, calculado: dict) -> dict:
-    """Las del mapa del proyecto que valen aquí, con las capas y los textos del modelo."""
+def _heredadas(ruta: Path, destino: Path) -> dict:
+    """Las opciones del mapa del proyecto que valen en un mapa derivado (sin sus capas ni sus textos)."""
     del_mapa = leer_opciones(ruta)
     o = {k: del_mapa[k] for k in _ESTILO if del_mapa.get(k) is not None}
     if "extension" not in o:  # escala y barra eran para el encuadre de los puntos
@@ -156,15 +156,45 @@ def _opciones(ruta: Path, destino: Path, especie: str, texto: str, raster: Path,
         copia.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(imagen, copia)
         o["norte_imagen"] = copia.relative_to(destino).as_posix()
+    return o
+
+
+def _dos_renglones(o: dict, arriba: str, abajo: str) -> str:
+    """El título de dos renglones; ajusta en `o` el formato para que quepan."""
     # dos renglones en el alto del título (mm): el segundo, a 0.55 del primero
     alto = (o.get("posiciones") or {}).get("titulo", [0, 0, 0, None])[3] or 12
     formato = o.get("titulo_formato") or {}
     tamano = min(formato.get("tamano", 18), int(alto / 0.66))
     o["titulo_formato"] = {**formato, "tamano": tamano}
+    return f'{arriba}\n<span style="font-size:{round(tamano * 0.55)}pt">{abajo}</span>'
+
+
+def _opciones(ruta: Path, destino: Path, especie: str, texto: str, raster: Path, calculado: dict) -> dict:
+    """Las del mapa del proyecto que valen aquí, con las capas y los textos del modelo."""
+    o = _heredadas(ruta, destino)
+    titulo = _dos_renglones(o, f"<i>{especie}</i>", texto)
     capas = [{"ruta": f"03_capas/raster/{raster.name}", "nombre": texto, "estilo": f"03_capas/raster/{raster.stem}.qml"},
              {"ruta": "03_capas/vector/limites.gpkg", "nombre": "Límites", "estilo": "03_capas/vector/limites.qml"}]
     return {**{k: v for k, v in calculado.items() if v}, **o, "mostrar_puntos": False, "capas": capas,
-            "titulo": f'<i>{especie}</i>\n<span style="font-size:{round(tamano * 0.55)}pt">{texto}</span>'}
+            "titulo": titulo}
+
+
+def _contexto(ruta: Path, destino: Path, src: str) -> tuple[Path, dict] | None:
+    """(copia en `destino` del mapa de contexto del proyecto, su registro), si tiene."""
+    contexto = leer_opciones(ruta).get("contexto")
+    if not contexto:
+        return None
+    capa, tipo = _abrir(ruta / contexto)
+    nombre = f"contexto_{Path(contexto.split('|')[0]).stem}{'.gpkg' if tipo == 'vector' else '.tif'}"
+    copia = reproyectar(ruta / contexto, src, destino / "03_capas" / "vector" / nombre)
+    capa.saveNamedStyle(str(copia.with_suffix(".qml")))  # junto a la capa: QGIS lo aplica al abrirla
+    return copia, _capa_registrada(ruta, contexto)
+
+
+def _fuente_idoneidad(m: dict) -> tuple[str, str]:
+    """(fuente, licencia) del mapa de idoneidad de modelo.json."""
+    return ("CHELSA-bioclim 2.1, 1981-2010 (Brun et al. 2022, https://doi.org/10.16904/envidat.332) y registros de "
+            f"{m['grupo']['nombre']} en GBIF, {m['fecha_grupo']}", "clima: CC0 1.0; GBIF: la de cada conjunto de datos")
 
 
 def _mapa(ruta: Path, origen: Path, m: dict, cual: str, cfg: dict) -> dict:
@@ -175,18 +205,12 @@ def _mapa(ruta: Path, origen: Path, m: dict, cual: str, cfg: dict) -> dict:
     limites = reproyectar(ruta / m["tierra"], src, destino / "03_capas" / "vector" / "limites.gpkg")
     _estilo(cual, raster, raster.with_suffix(".qml"))
     _estilo(f"limites_{cual}", limites, limites.with_suffix(".qml"))
-    registrar_capa(destino, raster, src, "CHELSA-bioclim 2.1, 1981-2010 (Brun et al. 2022, "
-                   f"https://doi.org/10.16904/envidat.332) y registros de {m['grupo']['nombre']} en GBIF, {m['fecha_grupo']}",
-                   "clima: CC0 1.0; GBIF: la de cada conjunto de datos")
+    registrar_capa(destino, raster, src, *_fuente_idoneidad(m))
     capas = [(limites, _capa_registrada(ruta, m["tierra"]))]
-    contexto = leer_opciones(ruta).get("contexto")
+    contexto = _contexto(ruta, destino, src)
     if contexto:
-        capa, tipo = _abrir(ruta / contexto)
-        nombre = f"contexto_{Path(contexto.split('|')[0]).stem}{'.gpkg' if tipo == 'vector' else '.tif'}"
-        copia = reproyectar(ruta / contexto, src, destino / "03_capas" / "vector" / nombre)
-        capa.saveNamedStyle(str(copia.with_suffix(".qml")))  # junto a la capa: QGIS lo aplica al abrirla
-        capas.append((copia, _capa_registrada(ruta, contexto)))
-        contexto = copia.relative_to(destino).as_posix()
+        capas.append(contexto)
+        contexto = contexto[0].relative_to(destino).as_posix()
     for capa, registro in capas:
         registrar_capa(destino, capa, src, registro["fuente"], registro["licencia"])
     escribir_atomico(destino / "proyecto.yaml", lambda t: t.write_text(
