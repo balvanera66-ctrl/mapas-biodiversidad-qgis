@@ -122,7 +122,10 @@ En `07_modelos/<especie>/`:
 - `idoneidad.tif`: de 0 a 1. **No es probabilidad de presencia**; la leyenda dice "Idoneidad climática relativa".
 - `confianza.tif`, con tres clases: confiable, cambia mucho entre zonas de validación, y clima fuera de lo observado (el
   grupo no se ha registrado en esas condiciones, así que el modelo adivina).
-- `zonas_muestreo.tif` y `.csv`: idoneidad por encima del corte, zona confiable y ningún registro del grupo en el cuadro.
+- `zonas_muestreo.tif` y `.csv`: idoneidad por encima del corte, zona confiable y ningún registro del grupo en el cuadro
+  ni en sus 8 vecinos (*corregido al probar con datos reales: el píxel de GBIF, de ~0.6 km, no coincide con el cuadro
+  del clima; 82 % de los registros cae en su celda exacta y 96 % en ella o en una vecina. Sin contar los vecinos, 637 de
+  los 2 440 cuadros de la especie salían en zonas «sin registros»; con ellos, 135, y se pierde 7 % de la superficie*).
   La tabla agrupa por cuadros de ~10 km y los ordena por superficie e idoneidad. No considera caminos, permisos,
   propiedad ni seguridad: lo dice la propia tabla.
 - `variables.csv` y gráficas de respuesta: cuánto pesa cada variable y en qué sentido.

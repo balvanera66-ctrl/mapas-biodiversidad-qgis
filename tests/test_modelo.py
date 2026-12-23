@@ -594,7 +594,10 @@ def test_zonas_de_muestreo(corrido):
     ruta, m = corrido
     a, t, *_ = leer(ruta, "idoneidad.tif")
     c, e, z = (leer(ruta, n)[0] for n in ("confianza.tif", "esfuerzo.tif", "zonas_muestreo.tif"))
-    esperado = (a >= np.float32(m["corte"])) & (c == 1) & (e == 0)
+    cerca = np.zeros(e.shape, bool)
+    for f, k in zip(*np.nonzero(e)):
+        cerca[max(f - 1, 0):f + 2, max(k - 1, 0):k + 2] = True
+    esperado = (a >= np.float32(m["corte"])) & (c == 1) & ~cerca
     assert ((z == 1) == esperado).all() and (z[np.isnan(a)] == 255).all() and set(np.unique(z)) == {0, 1, 255}
     tabla = pd.read_csv(modelo.carpeta(ruta, ESPECIE) / "zonas_muestreo.csv")
     orden = tabla["km2"] * tabla["idoneidad_media"]
@@ -621,6 +624,16 @@ def test_cada_prediccion_en_su_celda(monkeypatch):
     modelo_ = Fijo(lambda x: (x["b"] - 2 * x["a"]).to_numpy())
     idoneidad, _ = modelo._predecir(modelo_, [modelo_], pila, dominio, pd.DataFrame({"a": [0.0], "b": [0.0]}))
     assert (idoneidad[dominio] == (pila[1] - 2 * pila[0])[dominio]).all() and np.isnan(idoneidad[~dominio]).all()
+
+
+def test_cerca_del_grupo():
+    """El cuadro y sus 8 vecinos, sin dar la vuelta en los bordes de la rejilla."""
+    pytest.importorskip("scipy")
+    visto = np.zeros((6, 7), bool)
+    visto[0, 0] = visto[3, 4] = True
+    esperado = np.zeros((6, 7), bool)
+    esperado[:2, :2] = esperado[2:5, 3:6] = True
+    assert (modelo._cerca_del_grupo(visto) == esperado).all()
 
 
 def test_confianza(monkeypatch):
@@ -659,6 +672,7 @@ def test_cuadros_propios_en_zonas(corrido):
     assert m["cuadros_propios_en_zonas"] == dentro > 0
     texto = (modelo.carpeta(ruta, ESPECIE) / "metodos.md").read_text(encoding="utf-8")
     assert f"{dentro} cuadros donde el proyecto tiene registros de la especie" in texto
+    assert "ni en sus 8 vecinos" in texto and "redondeado a 2 decimales (mínimo 0.01)" in texto
 
 
 def test_modelo_json(corrido):
@@ -758,6 +772,12 @@ def test_metodos_odmap(corrido):
         assert esperado in texto, esperado
     assert "ecospat" not in texto and "None" not in texto and "nan" not in texto.split()
     assert not re.search(r"probabilidad de presencia", texto.replace("no es probabilidad de presencia", ""))
+
+
+@pytest.mark.parametrize("menor, se_dice", [(0.0099, True), (0.01, False)])
+def test_variable_que_casi_no_pesa(corrido, menor, se_dice):
+    importancia = pd.DataFrame({"variable": ["bio01", "bio12"], "nombre": ["a", "b"], "importancia": [0.2, menor]})
+    assert ("no significa que ese clima no importe" in modelo._metodos(corrido[1], importancia)) is se_dice
 
 
 def test_metodos_al_azar_prioridad_y_barras(corrido):

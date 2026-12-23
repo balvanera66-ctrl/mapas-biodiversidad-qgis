@@ -441,6 +441,12 @@ def _predecir(final, por_zona, pila, dominio, X_fondo) -> tuple[np.ndarray, np.n
     return idoneidad.reshape(dominio.shape), confianza.reshape(dominio.shape)
 
 
+def _cerca_del_grupo(visto: np.ndarray) -> np.ndarray:
+    """Celdas con registros del grupo y sus 8 vecinas: el píxel de GBIF (~0.6 km) no coincide con la celda del clima."""
+    from scipy.ndimage import binary_dilation
+    return binary_dilation(visto, np.ones((3, 3), bool))
+
+
 def _zonas_de_muestreo(idoneidad, zonas, transform) -> pd.DataFrame:
     """Las celdas de `zonas` por cuadros de 0.1°, de mayor a menor superficie × idoneidad media."""
     celdas = np.flatnonzero(zonas)
@@ -556,7 +562,7 @@ def ajustar(ruta: Path, especie: str) -> dict:
         # con todos sus decimales sería la predicción de una presencia, y en idoneidad.tif señalaría su celda
         m["corte"] = max(round(maxent.corte_10(final.predict(X[y == 1])), 2), 0.01)
         idoneidad, confianza = _predecir(final, por_zona, d.pila, d.dominio, X[y == 0])
-        zonas = (idoneidad >= np.float32(m["corte"])) & (confianza == 1) & ~d.esfuerzo
+        zonas = (idoneidad >= np.float32(m["corte"])) & (confianza == 1) & ~_cerca_del_grupo(d.esfuerzo)
         m["cuadros_propios_en_zonas"] = int(zonas.ravel()[d.celdas].sum())
         tabla, importancia = _zonas_de_muestreo(idoneidad, zonas, d.transform), _importancia(final, X, y)
         csv = lambda t: lambda archivo: t.to_csv(archivo, index=False, encoding="utf-8")  # noqa: E731
@@ -599,8 +605,9 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
              "el rectángulo {:g}, {:g}, {:g}, {:g} (oeste, sur, este, norte)".format(*area["bbox"]))
     variables = ", ".join(f"{n} ({v})" for v, n in m["variables"].items())
     fuera = ", ".join(f"{q['variable']} (por {q['se_parece_a']})" for q in m["variables_quitadas"]) or "ninguna"
-    registros = (f"De {reg['total']} registros con coordenadas {'se usaron' if modelado else 'quedaron'} {reg['usados']}, que ocupan {reg['cuadros']} cuadros "
-                 f"de ~1 km (uno por cuadro; {reg['repetidos_en_su_cuadro']} repetidos). Se quitaron: {quitados}.")
+    registros = (f"De {reg['total']} registros con coordenadas {'se usaron' if modelado else 'quedaron'} {reg['usados']}, "
+                 f"que ocupan {reg['cuadros']} cuadros de ~1 km (uno por cuadro; {reg['repetidos_en_su_cuadro']} repetidos). "
+                 f"Se quitaron: {quitados}.")
     sin_dato = (f"{reg['sin_incertidumbre']} de los {reg['usados']} registros que quedaron están sin incertidumbre declarada: "
                 "pueden estar a más de 1 km de su cuadro.")
     usadas, celdas = m["comparacion"]["usadas"], m["comparacion"]["celdas"]
@@ -609,7 +616,8 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
     proporcion = (f"La especie es {grupo['proporcion'] * 100:.1f} % de los registros de {grupo['nombre']} en GBIF; se cuenta en "
                   "el rectángulo que encierra el área.")
     clima = "CHELSA-bioclim 2.1, promedio 1981-2010, ~1 km"
-    preparado = (f"área: {donde}, {area['km2']} km² de tierra firme ({m['tierra']}); clima: {clima} (Brun et al. 2022a, 2022b)")
+    preparado = (f"área: {donde}, {area['km2']} km² de tierra firme ({m['tierra']}); clima: {clima} "
+                 "(Brun et al. 2022a, 2022b)")
     seleccion = (f"De 15 variables se dejaron {len(m['variables'])}: {variables}; se quitaron las que se parecen a otra ya "
                  "elegida (correlación mayor de 0.7 en valor absoluto, medida en hasta 100 000 celdas del área al azar)."
                  + (f" Se dio prioridad a {', '.join(m['prioridad'])}." if m["prioridad"] else ""))
@@ -641,7 +649,8 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
     prediccion = "No hay mapas: el veredicto no lo permite."
     if con_mapas:
         prediccion = (f"Idoneidad climática relativa, de 0 a 1 (no es probabilidad de presencia), con todas las presencias y el "
-                      f"ajuste elegido. Corte: {m['corte']:.2f} (10 % más bajo de las presencias).")
+                      f"ajuste elegido. Corte: {m['corte']:.2f} (10 % más bajo de las presencias), redondeado a 2 "
+                      "decimales (mínimo 0.01).")
         parrafo.append(prediccion)
     limites = [
         "El clima es de 1981-2010 y muchos registros pueden ser más recientes.", sin_dato,
@@ -662,10 +671,18 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
                        "climas del área y el clima no la distinga, o que los registros o las variables no basten para "
                        "describir dónde vive.")
     if con_mapas:
-        limites.append("zonas_muestreo.csv no considera caminos, permisos, propiedad ni seguridad.")
+        limites += [
+            "Las zonas para muestrear tienen idoneidad por encima del corte, confianza 1 y ningún registro del grupo en el "
+            "cuadro ni en sus 8 vecinos. Se piden también los vecinos porque el píxel del mapa de GBIF (~0.6 km) no coincide con "
+            "el cuadro del clima (~1 km), y un registro puede quedar en el de al lado.",
+            "zonas_muestreo.csv no considera caminos, permisos, propiedad ni seguridad."]
+        if (importancia["importancia"] < 0.01).any():
+            limites.append("Que una variable casi no pese no significa que ese clima no importe para la especie, solo que aquí "
+                           "no agrega información a las demás.")
     if m["cuadros_propios_en_zonas"]:
         limites.append(f"Las zonas para muestrear incluyen {m['cuadros_propios_en_zonas']} cuadros donde el proyecto "
-                       "tiene registros de la especie y el mapa de GBIF no tiene ninguno del grupo: ahí ya se ha encontrado.")
+                       "tiene registros de la especie y el mapa de GBIF no tiene ninguno del grupo, ni en los 8 vecinos: ahí ya "
+                       "se ha encontrado.")
     odmap = [
         ("Visión general", "Autoría y contacto", _POR_COMPLETAR), ("Visión general", "Objetivo del estudio", _POR_COMPLETAR),
         ("Visión general", "Especie", f"*{m['especie']}*"), ("Visión general", "Área", f"{donde}, {area['km2']} km²"),
@@ -695,7 +712,8 @@ def _metodos(m: dict, importancia: pd.DataFrame | None) -> str:
     partes += [
         "## Límites", "\n".join(f"- {x}" for x in limites),
         "## Tabla ODMAP", "Apartados de ODMAP (Zurell et al. 2020).",
-        "\n".join(["| Apartado | Elemento | Contenido |", "|---|---|---|", *(f"| {' | '.join(x.replace('|', barra) for x in f)} |" for f in odmap)]),
+        "\n".join(["| Apartado | Elemento | Contenido |", "|---|---|---|",
+                   *(f"| {' | '.join(x.replace('|', barra) for x in f)} |" for f in odmap)]),
         "## Referencias", "\n".join([
             "- Brun, P., Zimmermann, N. E., Hari, C., Pellissier, L. y Karger, D. N. (2022a). CHELSA-BIOCLIM+ A novel set of "
             "global climate-related predictors at kilometre-resolution. EnviDat. https://doi.org/10.16904/envidat.332",
