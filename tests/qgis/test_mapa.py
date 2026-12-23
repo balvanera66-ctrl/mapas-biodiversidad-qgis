@@ -2,6 +2,7 @@ import csv
 import json
 import shutil
 import struct
+import sys
 import zipfile
 
 import pytest
@@ -11,7 +12,7 @@ pytest.importorskip("qgis.core")
 
 import yaml  # noqa: E402
 from osgeo import gdal  # noqa: E402
-from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, edit  # noqa: E402
+from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer, edit  # noqa: E402
 from qgis.PyQt.QtGui import QImage  # noqa: E402
 
 from mapasbio.mapa_opciones import guardar_opciones  # noqa: E402
@@ -1020,6 +1021,62 @@ def test_ediciones_sin_registrar_no_se_borran_con_los_puntos(tmp_path, caso):
     r = mapa.componer_mapa(raiz, exportar=False)  # repetir tampoco lo borra
     assert (raiz / "05_mapas" / "registros.gpkg").stat().st_size == antes
     assert any("sin registrar" in x for x in r["manuales"])
+
+
+def _encender(raiz):
+    guardar_opciones(raiz, {**json.loads((raiz / "05_mapas/opciones_mapa.json").read_text(encoding="utf-8")),
+                            "mostrar_puntos": True})
+    return mapa.componer_mapa(raiz, exportar=False)
+
+
+def _lugares(gpkg):
+    capa = QgsVectorLayer(str(gpkg), "x", "ogr")
+    return {(round(f.geometry().asPoint().x()), round(f.geometry().asPoint().y())) for f in capa.getFeatures()}
+
+
+def test_encender_los_puntos_aparta_las_ediciones_sin_registrar(tmp_path):
+    raiz, _ = _apagar_puntos(tmp_path, **_EDICIONES["capa_quitada"])
+    carpeta = raiz / "05_mapas"
+    apartado = carpeta / "registros_por_revisar_2.gpkg"
+    (carpeta / "registros_por_revisar.gpkg").write_text("de otra vez", encoding="utf-8")
+    r = _encender(raiz)
+    assert (300000, 2300000) in _lugares(apartado)  # la edición sigue ahí
+    assert (300000, 2300000) not in _lugares(carpeta / "registros.gpkg") and len(_lugares(carpeta / "registros.gpkg")) == 2
+    assert (carpeta / "registros_por_revisar.gpkg").read_text(encoding="utf-8") == "de otra vez"  # nunca se pisa
+    aviso = next(x for x in r["manuales"] if "registros_por_revisar_2.gpkg" in x)
+    assert "sin registrar" in aviso and "antes de borrarlo" in aviso
+    assert aviso in (raiz / "bitacora.md").read_text(encoding="utf-8")
+    assert not any("por_revisar" in x for x in mapa.componer_mapa(raiz, exportar=False)["manuales"])
+
+    guardar_opciones(raiz, {**json.loads((carpeta / "opciones_mapa.json").read_text(encoding="utf-8")),
+                            "mostrar_puntos": False})
+    r = mapa.componer_mapa(raiz, exportar=False)
+    assert not (carpeta / "registros.gpkg").exists() and apartado.exists()
+    for nombre in ("registros_por_revisar.gpkg", "registros_por_revisar_2.gpkg"):
+        assert any(f"05_mapas/{nombre}" in x and "no compartas" in x for x in r["manuales"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="bloqueo de archivo de Windows")
+def test_encender_los_puntos_con_la_edicion_abierta_se_detiene(tmp_path):
+    raiz, _ = _apagar_puntos(tmp_path, **_EDICIONES["capa_quitada"])
+    guardar_opciones(raiz, {**json.loads((raiz / "05_mapas/opciones_mapa.json").read_text(encoding="utf-8")),
+                            "mostrar_puntos": True})
+
+    def archivos():
+        return {f: f.read_bytes() for f in raiz.rglob("*") if f.is_file()}
+
+    antes = archivos()
+    with open(raiz / "05_mapas" / "registros.gpkg", "rb"):
+        with pytest.raises(ValueError, match="registros.gpkg.*cierra QGIS"):
+            mapa.componer_mapa(raiz, exportar=False)
+    assert archivos() == antes
+
+
+@pytest.mark.parametrize("con_ids", [True, False])
+def test_encender_los_puntos_sin_ediciones_no_aparta_nada(tmp_path, con_ids):
+    raiz, _ = _apagar_puntos(tmp_path, con_ids)
+    r = _encender(raiz)
+    assert not list((raiz / "05_mapas").glob("*por_revisar*")) and not any("revisar" in x for x in r["manuales"])
 
 
 @pytest.mark.parametrize("con_ids", [True, False])

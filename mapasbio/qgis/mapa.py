@@ -96,6 +96,7 @@ _MM = QgsUnitTypes.LayoutMillimeters
 _PROPIEDAD = "mapasbio/proyecto"
 # las copias de estado/ guardan rutas relativas a 05_mapas: solo abren bien en el lugar de mapa.qgz
 _RECUPERAR = "copia 05_mapas/estado/{} encima de 05_mapas/mapa.qgz para recuperarlo"
+_POR_REVISAR = "registros_por_revisar"  # un registros.gpkg apartado por si trae ediciones sin registrar
 _ALINEACIONES = {"izquierda": Qt.AlignLeft, "centro": Qt.AlignHCenter, "derecha": Qt.AlignRight}
 # opciones de estilo: elemento de la composición que tocan y qué se avisa si pisan algo hecho a mano
 _ESTILO = {"titulo_formato": ("titulo", "formato del título"), "marco_mapa": ("mapa", "marco del mapa"),
@@ -579,24 +580,56 @@ def _es_copia(proyecto: Path) -> bool:
     return True
 
 
+def _demostrado(proyecto: Path) -> bool:
+    """_es_copia, con los archivos ya sueltos; lo que no se puede leer (dañado, con otra estructura...) no se demuestra."""
+    _soltar_archivos()
+    try:
+        return _es_copia(proyecto)
+    except Exception:
+        return False
+    finally:
+        _soltar_archivos()
+
+
+def _apartar_registros(proyecto: Path) -> list[str]:
+    """Al volver a poner los puntos, un registros.gpkg que se quedó con posibles ediciones sin registrar cambia de nombre
+    en vez de reescribirse. Da los avisos, también de los apartados antes (la corrida que los apartó pudo fallar)."""
+    gpkg = proyecto / "05_mapas" / "registros.gpkg"
+
+    def aviso(archivo: Path) -> str:
+        return (f"(MANUAL) revisar a mano: 05_mapas/{archivo.name} es una capa de registros anterior y puede traer ediciones "
+                "hechas a mano sin registrar: compáralo con la capa Registros antes de borrarlo")
+
+    previos = [aviso(f) for f in sorted(gpkg.parent.glob(f"{_POR_REVISAR}*.gpkg"))]
+    if not gpkg.exists() or _demostrado(proyecto):
+        return previos
+    n, nuevo = 1, gpkg.with_name(f"{_POR_REVISAR}.gpkg")
+    while nuevo.exists():
+        n += 1
+        nuevo = gpkg.with_name(f"{_POR_REVISAR}_{n}.gpkg")
+    try:
+        gpkg.rename(nuevo)
+    except OSError:
+        raise ValueError(f"{gpkg.name} puede tener ediciones hechas a mano sin registrar y no se pudo apartar para no "
+                         "perderlas: quita del proyecto las capas que lo usan, cierra QGIS y los programas que lo tengan "
+                         "abierto y vuelve a correr componer_mapa desde la consola.") from None
+    for fin in ("-wal", "-shm"):  # lo que SQLite no alcanzó a pasar al archivo se va con él
+        if (resto := gpkg.with_name(gpkg.name + fin)).exists():
+            resto.rename(nuevo.with_name(nuevo.name + fin))
+    registrar(proyecto, aviso(nuevo))
+    return [*previos, aviso(nuevo)]
+
+
 def _borrar_registros(qp: QgsProject, proyecto: Path, avisar) -> None:
     """Un mapa sin puntos no guarda sus coordenadas: si se vuelven a poner, los archivos se rehacen con el CSV de
     "puntos" y las correcciones aprobadas. Solo se borra lo que se demuestra que es copia."""
     from mapasbio.correcciones import CAPA, PUNTOS, RECHAZADAS
 
     gpkg = "05_mapas/registros.gpkg"
-    _soltar_archivos()
-    if (proyecto / gpkg).exists():
-        try:
-            copia = _es_copia(proyecto)
-        except Exception:  # dañado, con otra estructura...: no se pudo demostrar
-            copia = False
-        _soltar_archivos()
-        if not copia:
-            avisar(True, f"{gpkg} se queda: tiene las coordenadas de los registros y puede tener ediciones hechas a mano "
-                         "sin registrar. Revísalo, no compartas la carpeta hasta entonces y guarda una copia antes de "
-                         "volver a poner los puntos, porque se reescribe")
-            return
+    if (proyecto / gpkg).exists() and not _demostrado(proyecto):
+        avisar(True, f"{gpkg} se queda: tiene las coordenadas de los registros y puede tener ediciones hechas a mano sin "
+                     "registrar. Revísalo y no compartas la carpeta hasta entonces")
+        return
     # una copia de la capa que el usuario dejó en el mapa sigue leyendo el archivo
     en_uso = (proyecto / gpkg).exists() and bool(_capas_previas(qp, None, proyecto))
     try:
@@ -606,7 +639,7 @@ def _borrar_registros(qp: QgsProject, proyecto: Path, avisar) -> None:
     except OSError:  # abierto en otro programa
         en_uso = True
     avisar(en_uso, f"{gpkg} todavía tiene las coordenadas de los registros: quita del proyecto las capas que lo usan, "
-                   "ciérralo en otros programas y vuelve a correr componer_mapa")
+                   "cierra QGIS y los programas que lo tengan abierto y vuelve a correr componer_mapa desde la consola")
 
 
 def _trae_registros(qgz: Path) -> bool:
@@ -690,7 +723,11 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
     if habia_qgz:  # sin mapa.qgz no hay a qué volver si falla: nada se pierde
         _sin_cambios_sin_guardar(qp, "rehacer el mapa")
     editadas = leer_opciones(proyecto)  # antes de sincronizar: lo que anote la sincronización no se repite
-    manuales = sincronizar_cambios(proyecto, qp) if habia_qgz else []  # antes de reescribir nada
+    apartados = []
+    if (leer_aplicado(proyecto) or {"opciones": {}})["opciones"].get("mostrar_puntos") is False \
+            and {**editadas, **(opciones or {})}.get("mostrar_puntos", True) is not False:
+        apartados = _apartar_registros(proyecto)  # antes de escribir nada: puede detenerse
+    manuales = apartados + (sincronizar_cambios(proyecto, qp) if habia_qgz else [])  # antes de reescribir nada
     _sin_pendientes(proyecto)
 
     existente = leer_opciones(proyecto)
@@ -1036,6 +1073,9 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         _borrar_registros(qp, proyecto, avisar)
         manuales += [f"{f.relative_to(proyecto).as_posix()} es un respaldo que guarda el mapa con puntos: no lo compartas"
                      for f in sorted(salida.rglob("*.qgz")) if f != qgz and _trae_registros(f)]
+        manuales += [f"05_mapas/{f.name} tiene coordenadas de los registros y puede traer ediciones hechas a mano sin "
+                     "registrar: no compartas la carpeta hasta revisarlo"
+                     for f in sorted(salida.glob(f"{_POR_REVISAR}*.gpkg"))]
     if v1:
         que = ("composición rehecha sin estado anterior (faltaba 05_mapas/estado/aplicado.json)" if habia_foto
                else "composición de la v1 rehecha")
