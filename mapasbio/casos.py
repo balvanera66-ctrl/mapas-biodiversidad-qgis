@@ -173,9 +173,16 @@ def leer_tabla(archivo: Path, nivel: str, nombres: dict[str, str] | None = None)
     return _contar(df, avisos)
 
 
-def leer_anuario(archivos: dict[int, Path], enfermedad: str) -> tuple[pd.DataFrame, list[str]]:
-    """Casos por estado y año de los ZIP del Anuario de Morbilidad; `enfermedad` es su DES_DIAGNO completo."""
-    partes, sin_nombre, todos = [], [], {}
+def leer_anuario(archivos: dict[int, Path], enfermedad: str | list[str]) -> tuple[pd.DataFrame, list[str]]:
+    """Casos por estado y año de los ZIP del Anuario de Morbilidad.
+
+    `enfermedad` es su DES_DIAGNO completo, o una lista de ellos para sumarlos (p. ej. Chagas aguda y crónica).
+    """
+    pedidas = [enfermedad] if isinstance(enfermedad, str) else list(enfermedad)
+    if not pedidas:
+        raise ValueError("Falta el nombre de la enfermedad.")
+    buscadas = {_norm(n) for n in pedidas}
+    partes, todos, sumados = [], {}, {}
     for anio, archivo in sorted(archivos.items()):
         crudo = _leer_csv(_csv_de(archivo))
         for columna in ("CVE_ESTADO", "DES_DIAGNO", "ACUMULADO", "PERIODO"):
@@ -184,26 +191,30 @@ def leer_anuario(archivos: dict[int, Path], enfermedad: str) -> tuple[pd.DataFra
         otros = set(crudo.PERIODO.str.strip()) - {str(anio)}
         if otros:
             raise ValueError(f"{Path(archivo).name} se pidió como {anio} y trae {', '.join(sorted(otros))}.")
-        todos[anio] = sorted(set(crudo.DES_DIAGNO))
-        filas = crudo[crudo.DES_DIAGNO.map(_norm) == _norm(enfermedad)]
-        if filas.empty:
-            sin_nombre.append(anio)
-            continue
+        todos[anio] = {_norm(n): n for n in sorted(set(crudo.DES_DIAGNO))}
+        filas = crudo[crudo.DES_DIAGNO.map(_norm).isin(buscadas)]
+        sumados.update(dict.fromkeys(filas.DES_DIAGNO))
         partes.append(pd.DataFrame({
             "clave": filas.CVE_ESTADO.str.strip().str.zfill(2), "anio": anio,
             "casos": _enteros(filas.ACUMULADO, "ACUMULADO", f"Anuario {anio}")}))
-    if sin_nombre or not partes:
-        palabras = {p for p in re.findall(r"\w{4,}", _norm(enfermedad)) if p != "enfermedad"}
+    errores = []
+    for pedida in pedidas:
+        faltan = [a for a, nombres in todos.items() if _norm(pedida) not in nombres]
+        if not faltan and todos:
+            continue
+        palabras = {p for p in re.findall(r"\w{4,}", _norm(pedida)) if p != "enfermedad"}
         parecidos = []
-        for anio, nombres in todos.items():
-            normales = {_norm(n): n for n in nombres}
+        for anio, normales in todos.items():
             hallados = [n for k, n in normales.items() if any(p in k for p in palabras)] or [
-                normales[k] for k in difflib.get_close_matches(_norm(enfermedad), normales, n=5, cutoff=0.5)]
+                normales[k] for k in difflib.get_close_matches(_norm(pedida), normales, n=5, cutoff=0.5)]
             parecidos.append(f"{anio}: {'; '.join(hallados) or 'ninguno parecido'}")
-        raise ValueError(f"«{enfermedad}» no está con ese nombre en el Anuario de "
-                         f"{', '.join(map(str, sin_nombre)) or 'ningún año'}. Nombres parecidos por año. "
-                         + " | ".join(parecidos))
-    return _contar(pd.concat(partes, ignore_index=True), [])
+        errores.append(f"«{pedida}» no está con ese nombre en el Anuario de "
+                       f"{', '.join(map(str, faltan)) or 'ningún año'}. Nombres parecidos por año. "
+                       + " | ".join(parecidos))
+    if errores:
+        raise ValueError(" ".join(errores))
+    avisos = [f"se sumaron los diagnósticos: {'; '.join(sumados)}"] if len(buscadas) > 1 else []
+    return _contar(pd.concat(partes, ignore_index=True), avisos)
 
 
 def leer_dengue(archivo: Path, estatus: str = "confirmados") -> tuple[pd.DataFrame, list[str]]:

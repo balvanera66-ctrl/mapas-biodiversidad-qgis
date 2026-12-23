@@ -140,6 +140,14 @@ def test_anuario():
     assert all(len(c) == 2 for c in casos.leer_anuario({2023: ANUARIO}, "leptospirosis")[0].clave)
 
 
+def test_anuario_varios_diagnosticos():
+    df, avisos = casos.leer_anuario({2023: ANUARIO}, [AGUDA.upper(), "leptospirosis", "Leptospirosis"])
+    assert _filas(df) == [("06", 2023, 3), ("14", 2023, 44), ("16", 2023, 7)]
+    assert len(avisos) == 1 and AGUDA in avisos[0] and "Leptospirosis" in avisos[0]
+    with pytest.raises(ValueError, match="«Rabia» no está.*2023"):
+        casos.leer_anuario({2023: ANUARIO}, [AGUDA, "Rabia"])
+
+
 def _anuario(tmp_path, anio, cambiar):
     """Copia de la muestra con las filas cambiadas por cambiar(dict)."""
     with zipfile.ZipFile(ANUARIO) as z:
