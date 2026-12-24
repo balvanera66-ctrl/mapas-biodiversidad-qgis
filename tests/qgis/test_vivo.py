@@ -169,3 +169,27 @@ def test_proyecto_destino_al_leer_en_vivo_acerca_a_los_registros(monkeypatch, tm
     assert len(lienzo.extensiones) == 1
     abierto.clear()  # sin esto, al recolectar los proyectos al final de la suite QGIS truena
     guardado.clear()
+
+
+def _estudio(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "proyecto.yaml").write_text("especies: []\n", encoding="utf-8")
+    script = tmp_path / "scripts" / "01_marca.py"
+    script.write_text("from pathlib import Path\n(Path(__file__).parent / 'corrio.txt').write_text('si')\n",
+                      encoding="utf-8")
+    return script
+
+
+@pytest.mark.parametrize("abierto, corre", [("otro.qgz", False), ("05_mapas/mapa.qgz", True), ("", True)])
+def test_correr_script_en_vivo_no_corre_con_otro_proyecto_abierto(con_ventana, monkeypatch, tmp_path, abierto, corre):
+    # prueba del paso 6: un script de capas con QgsProject.instance() habría cargado en el proyecto de otro estudio
+    script = _estudio(tmp_path)
+    qp = QgsProject()
+    qp.setFileName(str(tmp_path / abierto) if abierto else "")
+    monkeypatch.setattr(QgsProject, "instance", staticmethod(lambda: qp))
+    if corre:
+        vivo.correr_script(script)
+    else:
+        with pytest.raises(ValueError, match="otro.qgz"):
+            vivo.correr_script(script)
+    assert (script.parent / "corrio.txt").exists() is corre

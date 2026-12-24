@@ -43,6 +43,7 @@ def test_correr_script_en_vivo_queda_en_la_bitacora(tmp_path, monkeypatch):
     correr_script(tmp_path / "scripts" / "07_mapa.py")
     assert not (tmp_path / "bitacora.md").exists()  # sin QGIS abierto no se anota
     monkeypatch.setattr(vivo, "en_vivo", lambda: True)
+    monkeypatch.setattr(vivo, "_abierto", lambda: "")  # sin proyecto guardado abierto
     correr_script(tmp_path / "scripts" / "07_mapa.py")
     assert "script corrido en vivo: 07_mapa.py" in (tmp_path / "bitacora.md").read_text(encoding="utf-8")
 

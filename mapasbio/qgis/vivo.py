@@ -34,6 +34,13 @@ def linea_correr(script: Path) -> str:
     )
 
 
+def _abierto() -> str:
+    """Archivo del proyecto abierto en QGIS ("" si no se ha guardado)."""
+    from qgis.core import QgsProject
+
+    return QgsProject.instance().fileName()
+
+
 def correr_script(script: Path) -> None:
     """Corre un script de ``<proyecto>/scripts/`` como ``__main__``."""
     script = Path(script).resolve()
@@ -44,6 +51,11 @@ def correr_script(script: Path) -> None:
     if en_vivo():  # lo que el script cambie en el proyecto abierto queda trazado a él
         from mapasbio.proyecto import registrar
 
+        # aunque el script use QgsProject.instance() sin proyecto_destino, no toca el proyecto de otro estudio
+        abierto = _abierto()
+        if abierto and not _misma_ruta(abierto, script.parent.parent / "05_mapas" / "mapa.qgz"):
+            raise ValueError(f"En QGIS está abierto otro proyecto: {abierto}. Ciérralo (o abre el "
+                             f"05_mapas/mapa.qgz de este estudio) antes de correr {script.name}.")
         registrar(script.parent.parent, f"script corrido en vivo: {script.name}")
     argv = sys.argv
     sys.argv = [str(script)]  # dentro de QGIS sys.argv es el de QGIS; componer_mapa mira el script que corre
