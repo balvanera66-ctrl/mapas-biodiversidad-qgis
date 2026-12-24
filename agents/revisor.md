@@ -68,7 +68,8 @@ Agrega a la lista los problemas que la función no ve, con la misma forma
 `{"gravedad": "ALTA" | "MEDIA" | "BAJA", "tema": ..., "detalle": ...}`:
 
 - **Fuentes y citas:** ¿cada fuente de `proyecto.yaml` y de `capas.json` aparece en
-  `referencias/fuentes.md` con su forma de cita? ¿Hubo descarga de GBIF truncada sin DOI (ver
+  `<RAIZ_PLUGIN>/skills/mapas-biodiversidad/referencias/fuentes.md` (el de la skill: el proyecto no tiene uno)
+  con su forma de cita? Si una falta ahí, es BAJA y se dice cuál. ¿Hubo descarga de GBIF truncada sin DOI (ver
   informe de depuración)? Sin DOI de GBIF para un artículo es MEDIA: si hay registros de GBIF o
   iNaturalist en `limpio.csv` y no hay DOI de descarga, ¿existe `informes/gbif_derived_dataset.csv`
   (de `conteo_derived_dataset`) y su total coincide con los registros de fuente GBIF del mapa final:

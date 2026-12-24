@@ -228,3 +228,12 @@ def test_skill_comprueba_que_mapasbio_es_el_del_plugin():
     # prueba del paso 6: el Python normal usaba otra copia de mapasbio que la del plugin, sin aviso
     texto = SKILL.read_text(encoding="utf-8")
     assert "mapasbio.__file__" in texto and "otra copia" in texto
+
+
+def test_instrucciones_tras_la_prueba_del_paso_6():
+    # el revisor buscó fuentes.md dentro del proyecto; el cartógrafo no escribió su informe en vivo;
+    # recortar un solo lado de la extensión no quitaba las cuñas grises (se ensancha desde el centro)
+    revisor = (RAIZ / "agents" / "revisor.md").read_text(encoding="utf-8")
+    assert "<RAIZ_PLUGIN>/skills/mapas-biodiversidad/referencias/fuentes.md" in revisor
+    cartografo = (RAIZ / "agents" / "cartografo.md").read_text(encoding="utf-8")
+    assert "también en modo en vivo" in cartografo and "desde el centro" in cartografo

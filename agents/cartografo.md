@@ -65,6 +65,8 @@ try:
         # "contexto": "03_capas/vector/pais.gpkg",          # capa del mapa de ubicación
         # "siluetas": [{"imagen": "05_mapas/siluetas/rhinella.png", "credito": "Rhinella marina: <autor>, PhyloPic, CC BY 3.0"}],
         # "extension": [xmin, ymin, xmax, ymax],  # en el SRC del mapa; por omisión, los puntos con margen
+        #   se ensancha el lado corto desde el centro hasta la proporción del marco: para quitar cuñas sin datos en los
+        #   bordes, acerca los cuatro lados en esa proporción (recortar uno solo vuelve a abrir el contrario)
         # "posiciones": {"leyenda": [30, 132, None, None], "escala_numerica": [14, 200, 80, 5]},  # mm; None conserva el tamaño
         # Estilo (todas opcionales; sin ellas el mapa sale como siempre):
         # "titulo_formato": {"fuente": "Century Gothic", "tamano": 30, "negrita": True, "alineacion": "centro"},  # o "izquierda", "derecha"
@@ -168,6 +170,8 @@ paso 3 lo hace el coordinador, o te vuelve a lanzar para revisarlo.
 
 `05_mapas/` (mapa, siluetas, `creditos.csv`, `mapa.json`), `06_web/fondo/`, `scripts/NN_*.py`,
 `informes/NN_mapa.md` y líneas `(ACCIÓN)` con `registrar(...)`. Nunca registres aprobaciones.
+Escribe siempre el informe, también en modo en vivo (aunque el PNG definitivo salga cuando el coordinador corra
+tu script): lo que hay que revisar y los faltantes.
 
 ## Formato del informe
 
