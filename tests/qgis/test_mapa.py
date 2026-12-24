@@ -1183,3 +1183,12 @@ def test_pie_cita_solo_las_fuentes_de_los_puntos_dibujados(tmp_path):
     assert qp.read(str(res["qgz"]))
     fuentes = qp.layoutManager().layoutByName("Mapa").itemById("fuentes").text()
     assert fuentes.splitlines()[-1] == "Registros: GBIF"
+
+
+def test_recuadro_del_area_se_ve_en_el_mapa_de_ubicacion(resultado):
+    # prueba del paso 6: en un área chica frente a todo el país el relleno rojo claro de QGIS no se veía
+    qp = QgsProject()
+    assert qp.read(str(resultado[1]["qgz"]))
+    ubicacion = qp.layoutManager().layoutByName("Mapa").itemById("mapa_ubicacion")
+    capa = ubicacion.overviews().overview(0).frameSymbol().symbolLayer(0)
+    assert capa.strokeWidth() >= 0.8 and capa.strokeColor().alpha() == 255

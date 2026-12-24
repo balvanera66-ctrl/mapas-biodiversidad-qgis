@@ -17,6 +17,7 @@ from qgis.core import (
     QgsColorRampLegendNode,
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
+    QgsFillSymbol,
     QgsLayoutExporter,
     QgsLayoutItemLabel,
     QgsLayoutItemLegend,
@@ -1258,6 +1259,9 @@ def _armar_layout(qp, proyecto: Path, tamano: str, titulo: str, crs, cfg: dict, 
     recuadro = QgsLayoutItemMapOverview("extension", ubicacion)
     ubicacion.overviews().addOverview(recuadro)
     recuadro.setLinkedMap(mapa)
+    # el relleno claro de QGIS no se ve si el área es chica frente al país: borde rojo grueso
+    recuadro.setFrameSymbol(QgsFillSymbol.createSimple(
+        {"color": "213,0,0,60", "outline_color": "213,0,0,255", "outline_width": "0.8", "outline_width_unit": "MM"}))
 
     leyenda = QgsLayoutItemLegend(layout)
     leyenda.setId("leyenda")
