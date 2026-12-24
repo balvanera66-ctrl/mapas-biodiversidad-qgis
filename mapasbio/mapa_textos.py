@@ -41,6 +41,19 @@ def capas_por_omision(capas: list) -> list:
     return [c for c in capas if not es_original(c)]
 
 
+def fuentes_de_registros(proyecto: Path, puntos, por_omision: list) -> list:
+    """Fuentes de los registros que se dibujan (los puntos con las correcciones aprobadas y coordenadas válidas),
+    de la más a la menos usada; sin columna "fuente", las del plan (por_omision)."""
+    from mapasbio.correcciones import MANUALES, _leer_csv, aplicar_correcciones, coordenada_valida, leer
+
+    df = aplicar_correcciones(_leer_csv(Path(proyecto) / puntos), leer(proyecto, MANUALES))
+    if "fuente" not in df or not {"lat", "lon"} <= set(df.columns):
+        return list(por_omision)
+    df = df[[coordenada_valida(a, b) for a, b in zip(df["lat"], df["lon"])]]
+    usadas = df["fuente"].fillna("").astype(str).str.strip()
+    return list(usadas[usadas != ""].value_counts().index) or list(por_omision)
+
+
 def texto_fuentes(capas: list, fuentes_registros: list, creditos_siluetas: list = None) -> str:
     vistas = []
     for c in capas:

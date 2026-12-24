@@ -52,6 +52,7 @@ from mapasbio.mapa_textos import (  # noqa: F401  (ELEMENTOS_OBLIGATORIOS se ree
     ELEMENTOS_OBLIGATORIOS,
     PALETA,
     capas_por_omision,
+    fuentes_de_registros,
     guardar_resultado,
     intervalo_grados,
     leer_capas,
@@ -819,7 +820,10 @@ def componer_mapa(ruta_proyecto: Path, opciones: dict | None = None, exportar: b
         usadas.add(_ruta(proyecto, opciones["contexto"]).resolve())
     capas_mapa = [c for c in capas_json if _ruta(proyecto, c["ruta"]).resolve() in usadas]
     siluetas = opciones.get("siluetas") or []
-    fuentes = texto_fuentes(capas_mapa, cfg.get("fuentes") or [], [s["credito"] for s in siluetas])
+    de_registros = cfg.get("fuentes") or []
+    if con_puntos:  # las de los puntos que se dibujan, no las consultadas en el plan
+        de_registros = fuentes_de_registros(proyecto, opciones["puntos"], de_registros)
+    fuentes = texto_fuentes(capas_mapa, de_registros, [s["credito"] for s in siluetas])
     fuentes = _con_texto_registros(fuentes, opciones.get("texto_registros"))
     autor = texto_autor(cfg.get("autor", ""), cfg.get("institucion", ""), date.today().year)
 

@@ -1168,3 +1168,18 @@ def test_por_omision_igual(tmp_path):
         escritos.append(({k: v for k, v in aplicado["escrito"].items() if k not in _CON_IDS},
                          aplicado["extension"], aplicado["fuentes"], QImage(str(r["png"]))))  # el PNG lleva la hora: se compara la imagen
     assert escritos[0] == escritos[1]
+
+
+def test_pie_cita_solo_las_fuentes_de_los_puntos_dibujados(tmp_path):
+    # prueba del paso 6: con iNaturalist en el plan pero sin ningún punto suyo, el pie lo citaba
+    raiz = _proyecto(tmp_path)
+    cfg = yaml.safe_load((raiz / "proyecto.yaml").read_text(encoding="utf-8"))
+    cfg["fuentes"] = ["GBIF", "iNaturalist"]
+    (raiz / "proyecto.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    (raiz / "02_depuracion" / "limpio.csv").write_text(
+        "especie,lat,lon,fuente\nBufo marinus,21.0,-89.0,GBIF\nBufo marinus,21.2,-89.3,GBIF\n", encoding="utf-8")
+    res = mapa.componer_mapa(raiz, {"titulo": "Prueba", "puntos": "02_depuracion/limpio.csv"}, exportar=False)
+    qp = QgsProject()
+    assert qp.read(str(res["qgz"]))
+    fuentes = qp.layoutManager().layoutByName("Mapa").itemById("fuentes").text()
+    assert fuentes.splitlines()[-1] == "Registros: GBIF"

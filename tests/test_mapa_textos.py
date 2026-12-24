@@ -106,3 +106,19 @@ def test_capas_por_omision_sin_originales():
     # los originales registrados (p. ej. el clima de CHELSA) se citan pero no se dibujan
     capas = [{"ruta": "00_originales/capas/chelsa/bio01_ab.tif"}, {"ruta": "03_capas/vector/estados.gpkg"}]
     assert mt.capas_por_omision(capas) == capas[1:]
+
+
+def test_fuentes_de_los_registros_son_las_de_los_puntos_dibujados(tmp_path):
+    # prueba del paso 6: el pie decía «GBIF, iNaturalist» y los 5 puntos eran de GBIF
+    (tmp_path / "02_depuracion").mkdir()
+    (tmp_path / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,lat,lon,fuente\n1,20.6,-89,GBIF\n2,20.7,-89,iNaturalist\n3,20.8,-89,GBIF\n4,,,campo\n",
+        encoding="utf-8")
+    (tmp_path / "02_depuracion" / "correcciones_manuales.csv").write_text(
+        "id_registro,accion,lat_antes,lon_antes,lat,lon,especie,motivo,fecha\n2,borrar,20.7,-89,,,,x,2026-12-24\n",
+        encoding="utf-8")
+    plan = ["GBIF", "iNaturalist", "campo"]
+    assert mt.fuentes_de_registros(tmp_path, "02_depuracion/limpio.csv", plan) == ["GBIF"]  # sin coordenadas no se dibuja
+    (tmp_path / "02_depuracion" / "correcciones_manuales.csv").unlink()
+    (tmp_path / "02_depuracion" / "sin_fuente.csv").write_text("lat,lon\n20.6,-89\n", encoding="utf-8")
+    assert mt.fuentes_de_registros(tmp_path, "02_depuracion/sin_fuente.csv", plan) == plan
