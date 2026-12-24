@@ -155,7 +155,8 @@ def test_marca_fuera_de_fechas():
     df = _df([{"lat": 1.2345, "lon": 1.2345, "fecha": "2019-12-31"},
               {"lat": 1.2345, "lon": 2.2345, "fecha": "2020-01-01"},
               {"lat": 1.2345, "lon": 3.2345, "fecha": ""}])
-    assert _motivos(df, fechas=("2020-01-01", "2021-01-01")) == ["fuera_de_fechas", "", ""]
+    assert _motivos(df, fechas=("2020-01-01", "2021-01-01")) == ["fuera_de_fechas", "", "fecha_desconocida"]
+    assert _motivos(df) == ["", "", ""]  # sin filtro de fechas no se marca nada
 
 
 def test_marcar_no_quita_filas():
@@ -192,12 +193,12 @@ def test_guardar_depuracion(tmp_path):
     assert not list((tmp_path / "00_originales").iterdir())
 
 
-def test_fechas_no_iso_no_se_marcan_y_limite_superior_inclusivo():
+def test_fechas_no_iso_son_desconocidas_y_limite_superior_inclusivo():
     df = _df([{"lat": 1.2345, "lon": 1.2345, "fecha": "05/01/2020"},
               {"lat": 1.2345, "lon": 2.2345, "fecha": "2020-01-31"},
               {"lat": 1.2345, "lon": 3.2345, "fecha": "2020-01-31T10:30:00Z"},
               {"lat": 1.2345, "lon": 4.2345, "fecha": "2020-02-01"}])
-    assert _motivos(df, fechas=("2020-01-01", "2020-01-31")) == ["", "", "", "fuera_de_fechas"]
+    assert _motivos(df, fechas=("2020-01-01", "2020-01-31")) == ["fecha_desconocida", "", "", "fuera_de_fechas"]
 
 
 def _con_mar(df, en_mar):
@@ -619,3 +620,13 @@ def test_leer_csv_campo_de_gbif_marca_ocultas_por_information_withheld(tmp_path)
                  "X y,21,-89,\n", encoding="utf-8")
     d = leer_csv_campo(p, fuente="GBIF")
     assert d["coord_oculta"].tolist() == [True, False] and "informationWithheld" in d
+
+
+def test_fechas_incompletas_se_juzgan_por_todo_su_periodo():
+    # prueba del paso 6: con «desde 2000» pasaban al mapa 1984-05, 1938 y los registros sin fecha
+    filas = ["1984-05", "1938", "2005-03", "2000", "1999-12-15/2000-01-10", "1999-12-01/1999-12-31", "", "s/f"]
+    df = _df([{"lat": 1.2345, "lon": i + 1.2345, "fecha": f} for i, f in enumerate(filas)])
+    assert _motivos(df, fechas=("2000-01-01", None)) == [
+        "fuera_de_fechas", "fuera_de_fechas", "", "", "fecha_desconocida", "fuera_de_fechas",
+        "fecha_desconocida", "fecha_desconocida"]
+    assert _motivos(df, fechas=("2000-06-01", None))[3] == "fecha_desconocida"  # 2000 cruza el límite

@@ -18,7 +18,7 @@ from mapasbio.taxonomia import _limpiar
 
 MOTIVOS = ("coord_vacia", "fuera_de_rango", "coord_cero", "precision_baja",
            "duplicado", "atipico_geografico", "fuera_de_fechas", "coord_oculta", "incertidumbre_alta",
-           "base_no_silvestre")
+           "base_no_silvestre", "fecha_desconocida")
 # en_mar y fuera_del_area los marca el Python de QGIS (mapasbio.qgis.capas), no marcar_registros.
 # observacion_no_vigente la marca mapasbio.descarga.marcar_copias_no_vigentes (consulta iNaturalist).
 # cerca_de_* las marca mapasbio.sospechosas.marcar_sospechosas.
@@ -242,6 +242,22 @@ def _ids_unicos(df: pd.DataFrame) -> None:
                          "aprobación ni si ya hay correcciones a mano de esos registros.")
 
 
+def _periodo(fecha) -> tuple:
+    """(inicio, fin) que cubre una fecha completa, solo año y mes, solo año o un intervalo "a/b" de GBIF;
+    (NaT, NaT) si no se lee."""
+    texto = "" if pd.isna(fecha) else str(fecha).strip()
+    if "/" in texto:
+        a, _, b = texto.partition("/")
+        return _periodo(a)[0], _periodo(b)[1]
+    if re.fullmatch(r"\d{4}", texto):
+        return pd.Timestamp(f"{texto}-01-01"), pd.Timestamp(f"{texto}-12-31")
+    if re.fullmatch(r"\d{4}-\d{2}", texto):
+        inicio = pd.to_datetime(texto + "-01", errors="coerce", format="%Y-%m-%d")
+        return inicio, inicio + pd.offsets.MonthEnd(0)
+    dia = pd.to_datetime(texto[:10], errors="coerce", format="%Y-%m-%d")
+    return dia, dia
+
+
 def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
                      umbral_incertidumbre_m: float = 10000, decimales_duplicado: int = 4,
                      umbral_atipico_km: float = 100) -> pd.DataFrame:
@@ -311,12 +327,17 @@ def marcar_registros(df: pd.DataFrame, fechas: tuple[str, str] | None = None,
         atip[idx] = [(a, o) in lejos for a, o in zip(coords.a, coords.o)]
     m["atipico_geografico"] = atip
     fdt = pd.Series(False, index=out.index)
-    if fechas:
-        f = pd.to_datetime(out["fecha"].astype(str).str[:10], errors="coerce", format="%Y-%m-%d")
-        antes = f < pd.Timestamp(fechas[0]) if fechas[0] else False  # None: ese extremo queda abierto
-        despues = f > pd.Timestamp(fechas[1]) if fechas[1] else False
-        fdt = f.notna() & (antes | despues)
+    desconocida = pd.Series(False, index=out.index)
+    if fechas and any(fechas):
+        periodos = out["fecha"].map(_periodo)
+        ini, fin = periodos.str[0], periodos.str[1]
+        a0 = pd.Timestamp(fechas[0]) if fechas[0] else pd.Timestamp.min  # None: ese extremo queda abierto
+        a1 = pd.Timestamp(fechas[1]) if fechas[1] else pd.Timestamp.max
+        leida = ini.notna()
+        fdt = leida & ((fin < a0) | (ini > a1))  # todo el periodo de la fecha queda fuera
+        desconocida = ~fdt & ~(leida & (ini >= a0) & (fin <= a1))  # sin fecha legible o a caballo del límite
     m["fuera_de_fechas"] = fdt
+    m["fecha_desconocida"] = desconocida
     # columna coord_oculta de las descargas; leída de CSV y unida con campo puede ser texto o NaN
     oculta = out["coord_oculta"] if "coord_oculta" in out else pd.Series(False, index=out.index)
     oculta = oculta.astype(str).str.strip().str.lower().isin(["true", "1"])

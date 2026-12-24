@@ -192,7 +192,10 @@ cualquier orden; aun así, deja SNIB al final de `CRUDOS`.
 Si `leer_csv_campo` rechaza un CSV (grados-minutos-segundos, valores no numéricos, sin columna de
 latitud o longitud), **no lo corrijas tú**: muestra el mensaje y pregunta al usuario.
 
-Las fechas que no se pudieron leer no se marcan como `fuera_de_fechas`: repórtalas aparte.
+Con filtro de fechas, una fecha incompleta (solo año, o año y mes, o un intervalo `a/b`) se juzga por todo su
+periodo: si cae entera fuera es `fuera_de_fechas`; si no se puede leer, falta o cruza el límite, es
+`fecha_desconocida` (p. ej. «1938» con «desde 2000» es `fuera_de_fechas`; «2000» con «desde 2000-06-01», `fecha_desconocida`).
+Sin filtro de fechas no se marca ninguna. Reporta las `fecha_desconocida` con 2–3 ejemplos.
 
 ### Coordenadas sospechosas (`cerca_de_capital`, `cerca_de_centroide`, `cerca_de_institucion`)
 

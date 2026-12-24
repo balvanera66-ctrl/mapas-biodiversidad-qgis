@@ -174,7 +174,9 @@ Este plugin usa IA y no lo oculta. El revisor redacta, en el párrafo de método
 - `atipico_geografico` marca registros a más de 100 km (`umbral_atipico_km`) del registro más cercano de la misma especie; no compara contra un mapa de distribución.
 - `en_mar` no marca puntos a menos de 2 km (`margen_m`) de la costa de la capa de tierra; con Natural Earth 1:10m una isla pequeña puede quedar fuera de la capa.
 - La revisión de la distribución del nombre aceptado (`revisar_en_area`) se basa en los conteos de GBIF del género en el área: detecta separaciones como la de *Rhinella horribilis*, pero la decisión se confirma en el catálogo del grupo.
-- `fuera_de_fechas` solo revisa fechas en formato ISO (AAAA-MM-DD); las demás no se verifican.
+- `fuera_de_fechas` lee fechas ISO completas (AAAA-MM-DD), solo año y mes (AAAA-MM), solo año (AAAA) e intervalos
+  `a/b`; con filtro de fechas, las que no se leen, faltan o cruzan el límite quedan como `fecha_desconocida`.
+  Otros formatos (p. ej. 05/01/2020) no se interpretan: también salen como `fecha_desconocida`.
 - Las citas y licencias de `skills/mapas-biodiversidad/referencias/fuentes.md` deben verificarse en cada sitio antes de publicar.
 
 ## Hoja de ruta (versión 2)

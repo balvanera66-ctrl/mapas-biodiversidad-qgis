@@ -36,7 +36,7 @@ MARCAS = {
     "coord_vacia": "sin coordenadas", "fuera_de_rango": "coordenadas fuera de rango",
     "coord_cero": "coordenadas en 0, 0", "precision_baja": "coordenadas con pocos decimales",
     "duplicado": "posible duplicado", "atipico_geografico": "lejos de los demás registros",
-    "fuera_de_fechas": "fuera del periodo de estudio", "coord_oculta": "coordenada oculta por la fuente",
+    "fuera_de_fechas": "fuera del periodo de estudio", "fecha_desconocida": "fecha desconocida o incompleta", "coord_oculta": "coordenada oculta por la fuente",
     "incertidumbre_alta": "incertidumbre alta", "base_no_silvestre": "fósil o ejemplar en cautiverio",
     "en_mar": "en el mar", "fuera_del_area": "fuera del área de estudio",
     "observacion_no_vigente": "observación de iNaturalist no vigente", "cerca_de_capital": "cerca de una capital",

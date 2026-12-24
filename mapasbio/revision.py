@@ -802,6 +802,8 @@ def _umbrales(p) -> dict:
     if isinstance(f, list) and len(f) == 2 and all(isinstance(x, str) or x is None for x in f) and any(f):
         out["fuera_de_fechas"] = ("fuera del periodo " + (f"del {f[0]} al {f[1]}" if all(f) else
                                   f"desde el {f[0]}" if f[0] else f"hasta el {f[1]}"))
+        out["fecha_desconocida"] = ("sin fecha legible, o con fecha incompleta (solo año, o año y mes) que no permite "
+                                    "saber si cae dentro del periodo")
     return {k: v + "; " for k, v in out.items()}
 
 
