@@ -130,7 +130,15 @@ def _arbol_hash(grupo) -> str:
     # la ruta (barras) y el orden personalizado cambian al guardar y releer el proyecto sin que nadie edite
     texto = re.sub(r"<custom-order.*?(?:/>|</custom-order>)", "",
                    re.sub(r' source="[^"]*"', "", doc.toString()), flags=re.S)
-    return _sha1_xml(texto)
+    # QGIS con ventana guarda en cada capa su nombre en caché ("cached_name"); sin ventana queda <Option/>
+    arbol = ET.fromstring(texto)
+    for mapa in arbol.iter("Option"):
+        for opcion in [o for o in mapa if o.get("name") == "cached_name"]:
+            mapa.remove(opcion)
+        if mapa.get("type") == "Map" and len(mapa) == 0:
+            mapa.attrib.clear()
+            mapa.text = None  # el salto de línea que quedaba dentro lo hacía distinto de <Option/>
+    return _sha1_xml(ET.tostring(arbol, encoding="unicode"))
 
 
 def guardar_foto(proyecto: Path, foto: dict) -> Path:

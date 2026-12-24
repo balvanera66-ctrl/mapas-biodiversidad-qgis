@@ -360,3 +360,19 @@ def test_capas_previas_no_resuelve_fuentes_que_no_son_registros(tmp_path, monkey
     monkeypatch.setattr(Path, "resolve", resolve)
     capas = mapa._capas_previas(qp, qp.layoutManager().layoutByName("Mapa"), raiz)
     assert larga not in capas and qp.mapLayersByName("Registros")[0] in capas
+
+
+def test_huella_de_leyenda_ignora_el_nombre_en_cache_de_qgis_con_ventana(tmp_path):
+    # QGIS con ventana agrega "cached_name" a cada capa del árbol de la leyenda sin que nadie edite nada
+    raiz = _proyecto(tmp_path)
+    res = mapa.componer_mapa(raiz, {"titulo": "Prueba", "puntos": raiz / "02_depuracion" / "limpio.csv"}, exportar=False)
+    qp = _leer(res["qgz"])
+    leyenda = qp.layoutManager().layoutByName("Mapa").itemById("leyenda")
+    leyenda.setAutoUpdateModel(False)
+    raiz_arbol = leyenda.model().rootGroup()
+    antes = estado.foto(qp, raiz)["leyenda"]
+    for nodo in raiz_arbol.findLayers():
+        nodo.setCustomProperty("cached_name", nodo.name())
+    assert estado.foto(qp, raiz)["leyenda"] == antes
+    raiz_arbol.findLayers()[0].setCustomProperty("legend/title-label", "Otro texto")  # esto sí lo edita el usuario
+    assert estado.foto(qp, raiz)["leyenda"] != antes

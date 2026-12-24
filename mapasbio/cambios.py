@@ -4,6 +4,8 @@ from __future__ import annotations
 import copy
 
 TOLERANCIA_MM = 0.1
+# QGIS les da el tamaño según cómo mida el texto (distinto con ventana y sin ella): de ellas solo cuenta el lugar
+AUTO_TAMANO = ("QgsLayoutItemScaleBar", "QgsLayoutItemLegend")
 IDS_CONOCIDOS = {"titulo", "mapa", "norte", "escala", "mapa_ubicacion", "leyenda", "src", "fuentes", "autor",
                  "escala_numerica"}
 
@@ -58,7 +60,11 @@ def diferencias(antes: dict, ahora: dict) -> list[dict]:
         out.append(_dif("elemento_quitado", uid, ea[uid], None, ea[uid].get("id", "")))
     for uid in ea.keys() & eb.keys():
         a, b = ea[uid], eb[uid]
-        if not _igual_pos(a["pos"], b["pos"]):
+        if b.get("tipo") in AUTO_TAMANO:
+            if not _igual_pos(a["pos"][:2], b["pos"][:2]):
+                out.append({**_dif("posicion", uid, a["pos"], b["pos"][:2] + [None, None], b.get("id", "")),
+                            "elemento": b})
+        elif not _igual_pos(a["pos"], b["pos"]):
             out.append({**_dif("posicion", uid, a["pos"], b["pos"], b.get("id", "")), "elemento": b})
         if a.get("texto") != b.get("texto"):
             out.append({**_dif("texto", uid, a.get("texto"), b.get("texto"), b.get("id", "")), "elemento": b})

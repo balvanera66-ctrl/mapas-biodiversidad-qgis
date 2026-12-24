@@ -202,3 +202,28 @@ def test_linea_bitacora_de_elemento_con_nombre():
     a, b = _foto(), _foto()
     del b["elementos"]["u3"]
     assert cambios.linea_bitacora(cambios.diferencias(a, b)[0]) == "(MANUAL) elemento quitado: escala"
+
+
+def _con_tipos_reales():
+    f = _foto()
+    f["elementos"]["u1"]["tipo"] = "QgsLayoutItemLegend"
+    f["elementos"]["u3"]["tipo"] = "QgsLayoutItemScaleBar"
+    return f
+
+
+def test_escala_y_leyenda_que_solo_cambian_de_tamano_no_son_cambios_a_mano():
+    # QGIS mide el texto distinto con ventana y sin ella: las dos se dimensionan solas
+    a, b = _con_tipos_reales(), _con_tipos_reales()
+    b["elementos"]["u3"]["pos"] = [5.0, 190.0, 39.56, 8.0]
+    b["elementos"]["u1"]["pos"] = [10.0, 20.0, 50.0, 61.3]
+    assert cambios.diferencias(a, b) == []
+
+
+def test_escala_movida_guarda_solo_el_lugar():
+    a, b = _con_tipos_reales(), _con_tipos_reales()
+    b["elementos"]["u3"]["pos"] = [20.0, 177.0, 39.56, 8.0]
+    difs = cambios.diferencias(a, b)
+    assert [(d["tipo"], d["id"]) for d in difs] == [("posicion", "escala")]
+    nuevas, _ = cambios.aplicar_diferencias({}, difs)
+    assert nuevas["posiciones"]["escala"] == [20.0, 177.0, None, None]
+    assert cambios.linea_bitacora(difs[0]) == "(MANUAL) escala movida a x=20.0, y=177.0"
