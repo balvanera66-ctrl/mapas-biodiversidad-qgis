@@ -222,3 +222,9 @@ def test_lista_del_doi_cuenta_los_registros_del_mapa_final():
     assert "aplicar_correcciones" in bloque and "MANUALES" in bloque
     revisor = (RAIZ / "agents" / "revisor.md").read_text(encoding="utf-8")
     assert "correcciones_manuales.csv" in revisor[revisor.index("gbif_derived_dataset.csv"):][:600]
+
+
+def test_skill_comprueba_que_mapasbio_es_el_del_plugin():
+    # prueba del paso 6: el Python normal usaba otra copia de mapasbio que la del plugin, sin aviso
+    texto = SKILL.read_text(encoding="utf-8")
+    assert "mapasbio.__file__" in texto and "otra copia" in texto

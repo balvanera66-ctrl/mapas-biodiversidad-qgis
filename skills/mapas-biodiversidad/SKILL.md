@@ -36,8 +36,15 @@ siempre de forma explícita a cada subagente como `RAIZ_PLUGIN`, en forma Window
 normales (`C:/Users/...`; conviértela una vez con `cygpath -m "<ruta>"`).
 
 - **Python normal** (taxonomía, descargas, depuración, SRC, satélite, modelos, casos, revisión): comprueba con
-  `python -c "import mapasbio"`. Si falla, pide permiso al usuario antes de instalar
-  (`python -m pip install -e "<RAIZ_PLUGIN>"`). Corre los scripts con `python -X utf8`: sin eso, en Git Bash los
+
+  ```bash
+  python -X utf8 -c "import mapasbio, pathlib; print(pathlib.Path(mapasbio.__file__).resolve().parents[1])"
+  ```
+
+  Si falla, pide permiso al usuario antes de instalar (`python -m pip install -e "<RAIZ_PLUGIN>"`). Si imprime otra carpeta
+  que `RAIZ_PLUGIN`, el Python normal usa otra copia de `mapasbio` que la del plugin (el lanzador de QGIS usa la de
+  `RAIZ_PLUGIN`) y sus versiones pueden no coincidir: díselo al usuario con las dos rutas y pide permiso para
+  `python -m pip install -e "<RAIZ_PLUGIN>"`; si prefiere la otra copia, anótalo en la bitácora. Corre los scripts con `python -X utf8`: sin eso, en Git Bash los
   acentos salen rotos.
 - **Python de QGIS** (cargar puntos, reproyectar, recortar, marcar puntos en el mar, componer y
   exportar el mapa). **Usa solo el lanzador `correr_en_qgis.py`**, en Bash (Git Bash), en una
