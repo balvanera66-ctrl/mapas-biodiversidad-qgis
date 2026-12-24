@@ -1213,3 +1213,16 @@ def test_metodos_suman_zoonosis(tmp_path):
     assert intro in m and "Chagas, 2023-2023" in m and "100 000" in m and "Jenks" in m and "## " not in m
     assert "08_zoonosis/Chagas_2023-2023/metodos.md" in m
     assert m.index(intro) < m.index("Los mapas se elaboraron")
+
+
+def test_metodos_cuenta_marcas_conservadas_despues_de_las_correcciones(tmp_path):
+    # prueba del paso 6: con 26 borrados a mano decía "13 precision_baja" cuando en el mapa quedaba 1
+    p = _limpio(tmp_path)
+    (p / "02_depuracion" / "limpio.csv").write_text(
+        "id_registro,lat,lon,marca_precision_baja\n1,20.6,-89,True\n2,20.7,-89,True\n3,20.8,-89,False\n",
+        encoding="utf-8")
+    (p / "02_depuracion" / "correcciones_manuales.csv").write_text(
+        "id_registro,accion,lat_antes,lon_antes,lat,lon,especie,motivo,fecha\n"
+        "2,borrar,20.7,-89,,,,sin fecha,2026-12-24\n", encoding="utf-8")
+    m = redactar_metodos(p)
+    assert "precision_baja (1 registro)" in m

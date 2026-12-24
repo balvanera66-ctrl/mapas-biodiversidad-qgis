@@ -691,11 +691,17 @@ def redactar_metodos(ruta: Path, version_qgis: Optional[str] = None) -> str:
 
     limpio, _ = _csv(ruta / "02_depuracion" / "limpio.csv", ["lat", "lon"])
     if limpio is not None:
+        # las marcas que quedan en el mapa: sin los registros borrados o movidos a mano
+        man_m, _ = _csv(ruta / "02_depuracion" / "correcciones_manuales.csv", ["id_registro", "accion"])
+        try:
+            en_mapa = aplicar_correcciones(limpio, man_m) if man_m is not None and len(man_m) else limpio
+        except (ValueError, KeyError):
+            en_mapa = limpio
         conservadas = []
         for k in MOTIVOS_EXCLUIBLES:
             col = f"marca_{k}"
-            if col in limpio:
-                n = int(limpio[col].astype(str).str.lower().isin(["true", "1"]).sum())
+            if col in en_mapa:
+                n = int(en_mapa[col].astype(str).str.lower().isin(["true", "1"]).sum())
                 if n:
                     conservadas.append(f"{k} ({_n(n, 'registro', 'registros')})")
         if conservadas:

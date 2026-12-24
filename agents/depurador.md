@@ -353,17 +353,19 @@ registrar(RUTA, f"depuración: limpio.csv con {len(limpio)} de {len(marcado)} re
 ```
 
 **Lista para el DOI de GBIF (derived dataset).** Con datos de la API no hay DOI de descarga; GBIF
-asigna uno si el usuario registra un "derived dataset" con cuántos registros de `limpio.csv` vienen
-de cada `datasetKey`. Script `scripts/NN_gbif_derived_dataset.py` (Python normal, consulta GBIF):
+asigna uno si el usuario registra un "derived dataset" con cuántos registros del mapa final (`limpio.csv`
+más las correcciones a mano aprobadas) vienen de cada `datasetKey`. Córrelo otra vez si se aprueban correcciones. Script `scripts/NN_gbif_derived_dataset.py` (Python normal, consulta GBIF):
 
 ```python
 import pandas as pd
 from pathlib import Path
+from mapasbio.correcciones import MANUALES, aplicar_correcciones, leer
 from mapasbio.descarga import conteo_derived_dataset
 from mapasbio.proyecto import registrar
 
 RUTA = Path(r"<ruta del proyecto>")
 limpio = pd.read_csv(RUTA / "02_depuracion" / "limpio.csv", encoding="utf-8", dtype={"id_registro": str})
+limpio = aplicar_correcciones(limpio, leer(RUTA, MANUALES))  # los del mapa final: sin los borrados a mano
 # gbif_registros_usados.csv (gbifID, datasetKey) de una corrida anterior evita consultar uno por uno
 tabla = conteo_derived_dataset(limpio, usados=RUTA / "informes" / "gbif_registros_usados.csv")  # datasetKey, count, titulo
 tabla.to_csv(RUTA / "informes" / "gbif_derived_dataset.csv", index=False, encoding="utf-8")

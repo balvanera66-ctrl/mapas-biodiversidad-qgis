@@ -213,3 +213,12 @@ def test_aprobacion_9_en_orden():
         for frase in ("[zoonosis]", "no mide relación", "solo trae el año en curso", "3.1 GB", "53 MB", "ponzoñosos"):
             assert frase in texto, frase
     assert "atrasado(" in epi and "mapa_zoonosis" not in (RAIZ / "agents" / "cartografo.md").read_text(encoding="utf-8")
+
+
+def test_lista_del_doi_cuenta_los_registros_del_mapa_final():
+    # prueba del paso 6: sin las correcciones a mano la lista citaba 31 registros y el mapa tenía 5
+    texto = (RAIZ / "agents" / "depurador.md").read_text(encoding="utf-8")
+    bloque = next(b for b in re.findall(r"```python\n(.*?)```", texto, re.S) if "conteo_derived_dataset" in b)
+    assert "aplicar_correcciones" in bloque and "MANUALES" in bloque
+    revisor = (RAIZ / "agents" / "revisor.md").read_text(encoding="utf-8")
+    assert "correcciones_manuales.csv" in revisor[revisor.index("gbif_derived_dataset.csv"):][:600]

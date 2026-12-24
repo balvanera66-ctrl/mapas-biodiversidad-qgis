@@ -71,8 +71,8 @@ Agrega a la lista los problemas que la función no ve, con la misma forma
   `referencias/fuentes.md` con su forma de cita? ¿Hubo descarga de GBIF truncada sin DOI (ver
   informe de depuración)? Sin DOI de GBIF para un artículo es MEDIA: si hay registros de GBIF o
   iNaturalist en `limpio.csv` y no hay DOI de descarga, ¿existe `informes/gbif_derived_dataset.csv`
-  (de `conteo_derived_dataset`) y su total coincide con los registros de fuente GBIF de
-  `limpio.csv` (menos los que GBIF ya no tiene, si la bitácora los lista)? Las observaciones de la
+  (de `conteo_derived_dataset`) y su total coincide con los registros de fuente GBIF del mapa final:
+  `limpio.csv` con las correcciones de `02_depuracion/correcciones_manuales.csv` (menos los que GBIF ya no tiene, si la bitácora los lista)? Las observaciones de la
   API de iNaturalist **no** van en esa lista (GBIF solo tiene parte de ellas): no es un error que
   falten; sí lo es que estén sumadas (p. ej. una fila de iNaturalist con más registros que los de
   GBIF de ese conjunto en `limpio.csv`), MEDIA. Si no existe la lista, recomienda generarla y
