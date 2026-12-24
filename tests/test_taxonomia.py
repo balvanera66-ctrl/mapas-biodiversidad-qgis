@@ -161,6 +161,8 @@ def test_revisar_en_area_detecta_separacion():
     avisos = revisar_en_area(filas, [-92.5, 17.8, -86.7, 21.7], _gbif_area({"4S7NB": 919, "4S7NY": 244}))
     assert filas[0]["estado"] == "REVISAR" and len(avisos) == 1
     assert "Rhinella horribilis: 919" in filas[0]["nota"] and "Rhinella marina: 244" in filas[0]["nota"]
+    # prueba del paso 6: con el ajolote (Ambystoma altamirani en el área) la nota sugería solo separación o error
+    assert "otra especie del género que vive en el área" in filas[0]["nota"]
 
 
 def test_revisar_en_area_sin_problema():

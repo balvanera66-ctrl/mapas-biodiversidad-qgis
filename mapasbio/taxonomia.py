@@ -111,7 +111,8 @@ def revisar_en_area(filas: list[dict], bbox: list[float], obtener=requests.get, 
         otro = (otro.get("usage") or {}).get("canonicalName", clave)
         f["estado"] = "REVISAR"
         f["nota"] = (f"en el área (GBIF): {f['nombre_aceptado']}: {propio}, {otro}: {otros[clave]} "
-                     f"de {total} registros del género; posible separación reciente o nombre de otra región")
+                     f"de {total} registros del género; puede ser solo otra especie del género que vive en el área, "
+                     "una separación reciente o un nombre de otra región: confirmar en el catálogo del grupo")
         avisos.append(f"{f['nombre_original']}: {f['nota']}")
     return avisos
 

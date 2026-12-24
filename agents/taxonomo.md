@@ -84,8 +84,10 @@ Estados posibles en `nombres.csv`: `ACEPTADO`, `SINONIMO` (con el nombre aceptad
 **Distribución en el área (`revisar_en_area`):** Catalogue of Life resuelve nombres sin mirar la
 geografía. Si en el área del proyecto el nombre aceptado tiene menos de la cuarta parte de los
 registros del género y otra especie tiene más, la fila pasa a `REVISAR` y la columna `nota` trae
-los conteos (p. ej. en Yucatán: *Rhinella marina* 244, *R. horribilis* 919). Suele ser una
-separación reciente (*R. horribilis* se separó de *R. marina* en 2016) o un nombre de otra región.
+los conteos (p. ej. en Yucatán: *Rhinella marina* 244, *R. horribilis* 919). Puede ser solo
+otra especie del género que vive en el área (p. ej. *Ambystoma altamirani* junto a *A. mexicanum* en el Valle
+de México: el nombre se conserva sin cambio), una separación reciente (*R. horribilis* se separó de *R. marina*
+en 2016) o un nombre de otra región.
 
 ## Paso 2 — Confirmar los REVISAR y NO_ENCONTRADO en el catálogo del grupo
 
